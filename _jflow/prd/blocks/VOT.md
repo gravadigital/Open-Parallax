@@ -44,7 +44,7 @@ last_failure: VOT-E21
 | VOT-E11 | El ranking no incluye cada propuesta asignada una vez, repite posiciones, no las numera de 1 a m, incluye una propuesta no asignada o de otro evento, o cita otra asignación | `400`, con el motivo (y la cantidad esperada y la recibida si no coinciden) | initial |
 | VOT-E12 | La asignación o una propuesta del ranking no existen | `404` | initial |
 | VOT-E13 | No hay borrador guardado | `404 DRAFT_NOT_FOUND` | initial |
-| VOT-E14 | El borrador o el ranking, o sus identificadores, no son válidos | borrador: `400 INVALID_PAYLOAD`, `INVALID_ATTACHMENT_ID`, `INVALID_PARTICIPANT_ID` o `INVALID_EVENT_ID`; ranking: `400` sin código, «Invalid request payload» o «Invalid … format» | initial |
+| VOT-E14 | El borrador o el ranking, o sus identificadores, no son válidos | borrador: `400 INVALID_PAYLOAD`, `INVALID_ATTACHMENT_ID` o `INVALID_EVENT_ID`; ranking: `400` sin código, «Invalid request payload» o «Invalid … format» | #641 |
 | VOT-E15 | El evento no tiene configuración de votación | `404 CONFIG_NOT_FOUND` | initial |
 | VOT-E16 | Ya hay una configuración (paso separado) | `409 CONFIG_EXISTS` | initial |
 | VOT-E17 | Ya hay asignaciones (paso separado) | `409 ASSIGNMENTS_EXIST` | initial |

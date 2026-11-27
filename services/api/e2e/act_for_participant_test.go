@@ -101,3 +101,57 @@ func testNobodyActsForAParticipant(t *testing.T) {
 	r = do(t, http.MethodPost, base+"/ranking-votes", target.Token, ranking)
 	expect(t, r, http.StatusCreated, "the participant sends their ranking")
 }
+
+// The draft's own validation is all that is left once the participant is the caller: a
+// malformed participant id is stopped before it by the permission check (400 BAD_REQUEST), and a
+// bad draft answers INVALID_PAYLOAD or INVALID_ATTACHMENT_ID.
+func TestDraftValidationForTheParticipant(t *testing.T) {
+	t.Run("[INS-E18][VOT-E14] a malformed participant id answers BAD_REQUEST and a bad draft its own code", testDraftValidationForTheParticipant)
+}
+
+func testDraftValidationForTheParticipant(t *testing.T) {
+	author := signUp(t, "Autora")
+	eventID := createEvent(t, author)
+	r := do(t, http.MethodPatch, "/api/v1/events/"+eventID+"/stage", author.Token, map[string]any{
+		"stage": "participation", "estimated_end_date": date(7),
+	})
+	expect(t, r, http.StatusOK, "open registration")
+	participants := make([]user, 3)
+	for i := range participants {
+		p := signUp(t, fmt.Sprintf("Evaluadora%d", i+1))
+		r := do(t, http.MethodPost, "/api/v1/events/"+eventID+"/register", "", map[string]any{
+			"participant_name": fmt.Sprintf("Evaluadora %d", i+1), "participant_email": p.Email,
+		})
+		expect(t, r, http.StatusCreated, "register "+p.Email)
+		upload(t, eventID, p, fmt.Sprintf("propuesta-%d.txt", i+1), fmt.Sprintf("Propuesta número %d", i+1))
+		participants[i] = p
+	}
+	r = do(t, http.MethodPatch, "/api/v1/events/"+eventID+"/stage", author.Token, map[string]any{
+		"stage": "voting", "estimated_end_date": date(14),
+		"voting_config": map[string]any{"attachments_per_evaluator": 2},
+	})
+	expect(t, r, http.StatusOK, "open voting")
+	me := participants[0]
+	events := "/api/v1/events/" + eventID + "/participants/"
+
+	for _, method := range []string{http.MethodGet, http.MethodPut} {
+		r = do(t, method, events+"not-a-uuid/vote-draft", me.Token, map[string]any{"rankings": []any{}})
+		expect(t, r, http.StatusBadRequest, method+" draft with a malformed participant id")
+		if code := str(r.Body, "error"); code != "BAD_REQUEST" {
+			t.Fatalf("%s draft with a malformed participant id: error %q, want BAD_REQUEST: %s", method, code, r.Raw)
+		}
+	}
+
+	r = do(t, http.MethodPut, events+me.ID+"/vote-draft", me.Token, map[string]any{})
+	expect(t, r, http.StatusBadRequest, "draft without rankings")
+	if code := str(r.Body, "code"); code != "INVALID_PAYLOAD" {
+		t.Fatalf("draft without rankings: code %q, want INVALID_PAYLOAD: %s", code, r.Raw)
+	}
+	r = do(t, http.MethodPut, events+me.ID+"/vote-draft", me.Token, map[string]any{
+		"rankings": []map[string]any{{"attachment_id": "not-a-uuid", "rank": 1}},
+	})
+	expect(t, r, http.StatusBadRequest, "draft with a malformed attachment id")
+	if code := str(r.Body, "code"); code != "INVALID_ATTACHMENT_ID" {
+		t.Fatalf("draft with a malformed attachment id: code %q, want INVALID_ATTACHMENT_ID: %s", code, r.Raw)
+	}
+}

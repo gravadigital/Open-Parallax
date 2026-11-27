@@ -1309,7 +1309,8 @@ paths:
         '400':
           x-failure: [INS-E18, EVE-E21, INS-E7, INS-E8, INS-E9, INS-E10, INS-E11]
           description: |
-            `MISSING_PARAMETERS`, `INVALID_EVENT_ID`, `INVALID_PARTICIPANT_ID`,
+            `BAD_REQUEST` (forma `{error, message}`, del middleware de permisos: identificador del
+            participante con formato inválido), `INVALID_EVENT_ID`,
             `INVALID_EVENT_STAGE` (+ `current_stage`), `NO_FILE`,
             `DESCRIPTION_TOO_LONG`, `FILE_TOO_LARGE` (+ `max_size` string, `received_size` int),
             `INVALID_FILE_TYPE` (+ `received_type`, `allowed_types` con descripciones
@@ -1961,8 +1962,8 @@ paths:
                       updated_at: { type: string, format: date-time }
                   code: { type: string, example: DRAFT_SAVED }
         '400':
-          x-failure: [VOT-E14]
-          description: '`INVALID_EVENT_ID`, `INVALID_PARTICIPANT_ID`, `INVALID_PAYLOAD`, `INVALID_ATTACHMENT_ID`, `BAD_REQUEST` (id con formato inválido, del middleware de permisos)'
+          x-failure: [VOT-E14, INS-E18]
+          description: '`INVALID_EVENT_ID`, `INVALID_PAYLOAD`, `INVALID_ATTACHMENT_ID`; `BAD_REQUEST` (identificador del participante con formato inválido, del middleware de permisos)'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '401':
           $ref: '#/components/responses/MiddlewareUnauthorized'
@@ -2014,8 +2015,8 @@ paths:
                       created_at: { type: string, format: date-time }
                       updated_at: { type: string, format: date-time }
         '400':
-          x-failure: [VOT-E14]
-          description: '`INVALID_PARTICIPANT_ID`, `BAD_REQUEST` (id con formato inválido, del middleware de permisos)'
+          x-failure: [INS-E18]
+          description: '`BAD_REQUEST` (identificador del participante con formato inválido, del middleware de permisos)'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '401':
           $ref: '#/components/responses/MiddlewareUnauthorized'

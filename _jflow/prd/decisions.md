@@ -14,6 +14,7 @@
 | DEC-08 | Idiomas | Interfaz en español neutro (sin voseo ni modismos rioplatenses) e inglés, con selector que se recuerda en el navegador | — | — | web | initial |
 | DEC-09 | Resultados y avance públicos | Los resultados (en Resultados) y el avance de la votación, con quién envió su ranking, se ven sin sesión y solo para leer | — | — | RES, VOT | initial |
 | DEC-10 | Propuestas duplicadas existentes | Al desplegar se conserva la propuesta más reciente de cada inscrito en cada evento y se eliminan las demás, registro y archivo, sin avisarle; si un archivo no se puede borrar, se registra en el log y el despliegue sigue | Conservar la primera; frenar la migración y resolver a mano; borrar solo los registros; frenar el arranque si el almacenamiento no responde | Es la última que subió el inscrito y la que ve en el evento; esos eventos solo pueden estar en Participación, así que no hay votos que perder; el archivo que queda sin borrar está en un bucket privado y nadie puede descargarlo | INS-05, INV-13 | #662 |
+| DEC-11 | Actuar en nombre de un inscrito | Nadie lo hace: solo el propio inscrito sube su propuesta, ve su asignación y su borrador, guarda su borrador y envía su ranking; el autor y los administradores tampoco. Lo guardado antes queda como está | Conservarlo para el autor o para los administradores; conservar solo las lecturas; registrar desde ahora quién escribe cada voto y propuesta | Permite fabricar votos y alterar el resultado de la evaluación entre pares | INS, VOT, INS-E18 | #641 |
 
 ## Technical
 

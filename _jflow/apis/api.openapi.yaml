@@ -1325,7 +1325,7 @@ paths:
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '404':
           x-failure: [EVE-E22, INS-E14]
-          description: '`EVENT_NOT_FOUND`, `PARTICIPANT_NOT_FOUND`, `NOT_FOUND` (evento inexistente, del middleware de permisos)'
+          description: '`EVENT_NOT_FOUND`, `PARTICIPANT_NOT_FOUND`'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '409':
           x-failure: [INS-E15]
@@ -1818,7 +1818,7 @@ paths:
           content: { application/json: { schema: { $ref: '#/components/schemas/LegacyError' } } }
         '404':
           x-failure: [EVE-E22, VOT-E9]
-          description: 'Evento inexistente; `NO_ASSIGNMENT` si el participante no tiene asignación (forma ApiError), `NOT_FOUND` (evento inexistente, del middleware de permisos)'
+          description: 'Evento inexistente; `NO_ASSIGNMENT` si el participante no tiene asignación (forma ApiError)'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '500':
           x-failure: [VOT-E20]
@@ -1900,7 +1900,7 @@ paths:
           content: { application/json: { schema: { $ref: '#/components/schemas/LegacyError' } } }
         '404':
           x-failure: [EVE-E22, VOT-E12]
-          description: Evento, asignación o propuesta inexistente, `NOT_FOUND` (evento inexistente, del middleware de permisos)
+          description: Evento, asignación o propuesta inexistente
           content: { application/json: { schema: { $ref: '#/components/schemas/LegacyError' } } }
         '500':
           x-failure: [VOT-E20]
@@ -1972,7 +1972,7 @@ paths:
           x-failure: [INS-E18]
         '404':
           x-failure: [VOT-E9]
-          description: '`ASSIGNMENT_NOT_FOUND`, `NOT_FOUND` (evento inexistente, del middleware de permisos)'
+          description: '`ASSIGNMENT_NOT_FOUND`'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '500':
           x-failure: [VOT-E20]
@@ -2025,7 +2025,7 @@ paths:
           x-failure: [INS-E18]
         '404':
           x-failure: [VOT-E9, VOT-E13]
-          description: '`ASSIGNMENT_NOT_FOUND`, `DRAFT_NOT_FOUND`, `NOT_FOUND` (evento inexistente, del middleware de permisos)'
+          description: '`ASSIGNMENT_NOT_FOUND`, `DRAFT_NOT_FOUND`'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '500':
           x-failure: [VOT-E20]

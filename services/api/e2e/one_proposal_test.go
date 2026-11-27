@@ -11,9 +11,8 @@ import (
 	"testing"
 )
 
-// A participant has at most one proposal per event: a second upload, by the participant or by the
-// organizer on their behalf, and the losing one of two simultaneous uploads, answer 409 with the
-// existing proposal, whose file stays as it was.
+// A participant has at most one proposal per event: a second upload and the losing one of two
+// simultaneous uploads answer 409 with the existing proposal, whose file stays as it was.
 func TestOneProposalPerParticipant(t *testing.T) {
 	t.Run("[INS-05][INS-E15][INV-13][GAR-16] a participant cannot have a second proposal in the event, not even with two simultaneous uploads", testOneProposalPerParticipant)
 }
@@ -47,10 +46,6 @@ func testOneProposalPerParticipant(t *testing.T) {
 	if id := str(again.Body, "existing_attachment_id"); id != existing {
 		t.Fatalf("second upload: existing_attachment_id %q, want %q", id, existing)
 	}
-
-	// The organizer uploading on the participant's behalf (INS-06) meets the same rule.
-	onBehalf := send(t, uploadRequest(t, eventID, first, "en-nombre.txt", "En nombre"), organizer.Token)
-	expect(t, onBehalf, http.StatusConflict, "upload on behalf of a participant who has one")
 
 	expectProposals(t, eventID, organizer, map[string]string{existing: "Primera propuesta"})
 

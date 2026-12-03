@@ -145,7 +145,12 @@ func regularAssignment(ownProposal []int, m int, rng *rand.Rand) [][]int {
 	return reviews
 }
 
-// CalculateModifiedBordaCount implements the MBC formula
+// ErrNoCompletedRankings means no evaluator completed their ranking: there are no results to
+// calculate (DEC-12, RES-E6).
+var ErrNoCompletedRankings = errors.New("no evaluator completed their ranking")
+
+// CalculateModifiedBordaCount implements the MBC formula. It returns ErrNoCompletedRankings when no
+// evaluator completed their ranking.
 func (vs *VotingService) CalculateModifiedBordaCount(eventID uuid.UUID, config *VotingConfiguration) (*VotingResults, error) {
 	// Validate configuration parameters
 	if config == nil {
@@ -154,6 +159,24 @@ func (vs *VotingService) CalculateModifiedBordaCount(eventID uuid.UUID, config *
 
 	if config.AttachmentsPerEvaluator < 2 {
 		return nil, fmt.Errorf("invalid configuration: attachments_per_evaluator must be at least 2, got %d", config.AttachmentsPerEvaluator)
+	}
+
+	assignments, err := vs.voteRepo.GetAssignmentsByEventID(eventID.String())
+	if err != nil {
+		return nil, fmt.Errorf("failed to get assignments: %w", err)
+	}
+
+	// Without a single completed ranking there is no consensus to order the proposals by, nor to
+	// measure anyone against (DEC-12): partial votes are discarded anyway (DEC-06).
+	completed := false
+	for _, a := range assignments {
+		if a.IsCompleted {
+			completed = true
+			break
+		}
+	}
+	if !completed {
+		return nil, ErrNoCompletedRankings
 	}
 
 	votes, err := vs.voteRepo.GetByEventID(eventID.String())
@@ -179,11 +202,6 @@ func (vs *VotingService) CalculateModifiedBordaCount(eventID uuid.UUID, config *
 	// Safety check to prevent division by zero
 	if m < 2 {
 		return nil, fmt.Errorf("attachments per evaluator must be at least 2, got %d", m)
-	}
-
-	assignments, err := vs.voteRepo.GetAssignmentsByEventID(eventID.String())
-	if err != nil {
-		return nil, fmt.Errorf("failed to get assignments: %w", err)
 	}
 
 	// Whoever did not complete their ranking is a non-evaluator: their partial votes are

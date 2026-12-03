@@ -684,6 +684,36 @@ func TestGetDistributedResults_RejectsWrongStage(t *testing.T) {
 	}
 }
 
+func TestGetDistributedResults_FailsWhenTheResultsCannotBeStored(t *testing.T) {
+	t.Run("[RES-E5] when storing the recalculated results fails the api answers 500 Failed to calculate results", func(t *testing.T) {
+		s := newTestHandlerSet()
+		e := newResultsEvent()
+		s.eventRepo.addEvent(e)
+		users := addParticipants(s, e.ID, 3)
+		attachments := addAttachments(s, e.ID, users)
+		s.configRepo.byEvent[e.ID.String()] = &vote.VotingConfiguration{
+			ID: uuid.New(), EventID: e.ID, AttachmentsPerEvaluator: 2,
+			QualityGoodThreshold: 0.6, QualityBadThreshold: 0.3, AdjustmentMagnitude: 3, MinEvaluationsPerFile: 1,
+		}
+		complete := vote.NewAssignment(e.ID, users[0].ID, []uuid.UUID{attachments[1].ID, attachments[2].ID})
+		complete.MarkCompleted()
+		s.voteRepo.assignments[complete.ID.String()] = complete
+		for rank, id := range complete.GetAttachmentUUIDs() {
+			s.voteRepo.votes = append(s.voteRepo.votes, &vote.Vote{
+				ID: uuid.New(), EventID: e.ID, AssignmentID: complete.ID, VoterID: users[0].ID,
+				AttachmentID: id, RankPosition: rank + 1,
+			})
+		}
+		s.resultsRepo.createErr = errors.New("connection reset")
+
+		w := performRequest(t, http.MethodPost, s.handler.GetDistributedResults,
+			gin.Params{{Key: "event_id", Value: e.ID.String()}}, "", nil)
+
+		require.Equal(t, http.StatusInternalServerError, w.Code, w.Body.String())
+		assert.Equal(t, "Failed to calculate results", jsonBody(t, w)["error"])
+	})
+}
+
 func TestGetDistributedResults_RejectsMissingConfig(t *testing.T) {
 	s := newTestHandlerSet()
 	e := newResultsEvent()
@@ -697,7 +727,7 @@ func TestGetDistributedResults_RejectsMissingConfig(t *testing.T) {
 
 // ---------------------------------------------------------------------------
 // GetStoredResults — public read-only view: never recalculates, only serves
-// what CalculateAndPersistResults stored when the event entered results.
+// what CalculateAndStoreResults stored when the event entered results.
 // ---------------------------------------------------------------------------
 
 func newResultsEvent() *event.Event {
@@ -858,11 +888,11 @@ func TestGetStoredResults_OmitsParticipantQualities(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// CalculateAndPersistResults — called when the organizer moves the event into
+// CalculateAndStoreResults — runs inside the transaction that moves the event into
 // the results stage, so the read-only endpoint has a row to serve.
 // ---------------------------------------------------------------------------
 
-func TestCalculateAndPersistResults_StoresRankingForVisitors(t *testing.T) {
+func TestCalculateAndStoreResults_StoresRankingForVisitors(t *testing.T) {
 	s := newTestHandlerSet()
 	e := newResultsEvent()
 	s.eventRepo.addEvent(e)
@@ -872,12 +902,18 @@ func TestCalculateAndPersistResults_StoresRankingForVisitors(t *testing.T) {
 		ID: uuid.New(), EventID: e.ID, AttachmentsPerEvaluator: 2,
 		QualityGoodThreshold: 0.6, QualityBadThreshold: 0.3, AdjustmentMagnitude: 3, MinEvaluationsPerFile: 1,
 	}
+	completed := vote.NewAssignment(e.ID, users[0].ID, []uuid.UUID{attachments[1].ID, attachments[2].ID})
+	completed.MarkCompleted()
+	s.voteRepo.assignments[completed.ID.String()] = completed
 	s.voteRepo.votes = append(s.voteRepo.votes, &vote.Vote{
-		ID: uuid.New(), EventID: e.ID, VoterID: users[0].ID,
+		ID: uuid.New(), EventID: e.ID, AssignmentID: completed.ID, VoterID: users[0].ID,
 		AttachmentID: attachments[1].ID, RankPosition: 1,
+	}, &vote.Vote{
+		ID: uuid.New(), EventID: e.ID, AssignmentID: completed.ID, VoterID: users[0].ID,
+		AttachmentID: attachments[2].ID, RankPosition: 2,
 	})
 
-	_, calcErr := s.handler.CalculateAndPersistResults(e.ID.String())
+	_, calcErr := s.handler.CalculateAndStoreResults(s.handler.repositories(), e.ID.String())
 	require.NoError(t, calcErr, "stage change must leave a stored ranking behind")
 
 	stored, err := s.resultsRepo.GetByEventID(e.ID.String())
@@ -889,22 +925,22 @@ func TestCalculateAndPersistResults_StoresRankingForVisitors(t *testing.T) {
 	}
 }
 
-func TestCalculateAndPersistResults_RejectsVotingStage(t *testing.T) {
+func TestCalculateAndStoreResults_RejectsVotingStage(t *testing.T) {
 	s := newTestHandlerSet()
 	e := newVotingEvent()
 	s.eventRepo.addEvent(e)
 	s.configRepo.byEvent[e.ID.String()] = vote.NewVotingConfiguration(e.ID, 2)
 
-	_, err := s.handler.CalculateAndPersistResults(e.ID.String())
+	_, err := s.handler.CalculateAndStoreResults(s.handler.repositories(), e.ID.String())
 
 	assert.Error(t, err)
 	assert.Empty(t, s.resultsRepo.byEvent)
 }
 
-func TestCalculateAndPersistResults_RejectsUnknownEvent(t *testing.T) {
+func TestCalculateAndStoreResults_RejectsUnknownEvent(t *testing.T) {
 	s := newTestHandlerSet()
 
-	_, err := s.handler.CalculateAndPersistResults(uuid.NewString())
+	_, err := s.handler.CalculateAndStoreResults(s.handler.repositories(), uuid.NewString())
 	assert.Error(t, err)
 }
 

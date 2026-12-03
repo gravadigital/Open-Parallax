@@ -100,15 +100,11 @@ func resultsScenario(t *testing.T, s *testEventHandlerSet, withConfig bool) (*ev
 	t.Helper()
 	configRepo := newMockVotingConfigurationRepository()
 	resultsRepo := newMockVotingResultsRepository()
-	s.handler.voteHandler = NewDistributedVoteHandler(
-		newMockVoteRepository(), s.eventRepo, s.attachmentRepo, s.userRepo, configRepo, resultsRepo,
-		&config.Config{}, nil,
-	)
 	voteRepo := newMockVoteRepository()
-	s.handler.voteHandler = NewDistributedVoteHandler(
+	useVoteHandler(s, NewDistributedVoteHandler(
 		voteRepo, s.eventRepo, s.attachmentRepo, s.userRepo, configRepo, resultsRepo,
 		&config.Config{}, nil,
-	)
+	))
 	e := newEventInStage(s, event.StageVoting)
 	users := seedInscribed(s, e, 4) // the 4th has no proposal
 	for _, u := range users[:3] {
@@ -121,11 +117,19 @@ func resultsScenario(t *testing.T, s *testEventHandlerSet, withConfig bool) (*ev
 		}
 	}
 	attachments := s.attachmentRepo.byEvent[e.ID.String()]
-	// Every proposal gets at least one vote, so all three have a position in the ranking.
+	// Two evaluators complete their ranking and every proposal gets at least one vote, so all three
+	// have a position in the ranking.
+	first := vote.NewAssignment(e.ID, users[0].ID, []uuid.UUID{attachments[1].ID, attachments[2].ID})
+	second := vote.NewAssignment(e.ID, users[1].ID, []uuid.UUID{attachments[0].ID, attachments[2].ID})
+	for _, a := range []*vote.Assignment{first, second} {
+		a.MarkCompleted()
+		voteRepo.assignments[a.ID.String()] = a
+	}
 	voteRepo.votes = append(voteRepo.votes,
-		&vote.Vote{ID: uuid.New(), EventID: e.ID, VoterID: users[0].ID, AttachmentID: attachments[1].ID, RankPosition: 1},
-		&vote.Vote{ID: uuid.New(), EventID: e.ID, VoterID: users[0].ID, AttachmentID: attachments[2].ID, RankPosition: 2},
-		&vote.Vote{ID: uuid.New(), EventID: e.ID, VoterID: users[1].ID, AttachmentID: attachments[0].ID, RankPosition: 1},
+		&vote.Vote{ID: uuid.New(), EventID: e.ID, AssignmentID: first.ID, VoterID: users[0].ID, AttachmentID: attachments[1].ID, RankPosition: 1},
+		&vote.Vote{ID: uuid.New(), EventID: e.ID, AssignmentID: first.ID, VoterID: users[0].ID, AttachmentID: attachments[2].ID, RankPosition: 2},
+		&vote.Vote{ID: uuid.New(), EventID: e.ID, AssignmentID: second.ID, VoterID: users[1].ID, AttachmentID: attachments[0].ID, RankPosition: 1},
+		&vote.Vote{ID: uuid.New(), EventID: e.ID, AssignmentID: second.ID, VoterID: users[1].ID, AttachmentID: attachments[2].ID, RankPosition: 2},
 	)
 	return e, users, resultsRepo
 }
@@ -173,32 +177,16 @@ func TestUpdateEventStage_ResultsNotificationCarriesPosition(t *testing.T) { // 
 	assert.Equal(t, notification.Data{"stage": "results"}, got[users[3].ID])
 }
 
-func TestUpdateEventStage_ResultsNotificationWithoutPositionWhenCalculationFails(t *testing.T) { // TS-4
-	s := newTestEventHandlerSet()
-	e, users, _ := resultsScenario(t, s, false)
+func TestUpdateEventStage_NoResultsNotificationWhenCalculationFails(t *testing.T) { // TS-4
+	t.Run("[RES-E7][NOT-01] when the calculation fails nobody is told the event moved to results", func(t *testing.T) {
+		s := newTestEventHandlerSet()
+		e, _, _ := resultsScenario(t, s, false)
 
-	w := patchStage(t, s, e.ID, map[string]interface{}{"stage": "results"})
+		w := patchStage(t, s, e.ID, map[string]interface{}{"stage": "results"})
 
-	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-	got := s.notifRepo.byRecipient(notification.TypeStageChanged)
-	require.Len(t, got, 4)
-	for _, u := range users {
-		assert.Equal(t, notification.Data{"stage": "results"}, got[u.ID])
-	}
-}
-
-func TestUpdateEventStage_ResultsNotificationWithoutVoteHandler(t *testing.T) { // TS-5
-	s := newTestEventHandlerSet()
-	e := newEventInStage(s, event.StageVoting)
-	users := seedInscribed(s, e, 3)
-
-	w := patchStage(t, s, e.ID, map[string]interface{}{"stage": "results"})
-
-	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-	got := s.notifRepo.byRecipient(notification.TypeStageChanged)
-	for _, u := range users {
-		assert.Equal(t, notification.Data{"stage": "results"}, got[u.ID])
-	}
+		require.Equal(t, http.StatusInternalServerError, w.Code, w.Body.String())
+		assert.Empty(t, s.notifRepo.byRecipient(notification.TypeStageChanged))
+	})
 }
 
 // --- cancel / pause / deadline (TS-6 to TS-10, TS-16, TS-17) ---

@@ -88,6 +88,7 @@ func main() {
 	distributedVoteHandler := handlers.NewDistributedVoteHandler(voteRepo, eventRepo, attachmentRepo, userRepo, configRepo, resultsRepo, cfg, notifier)
 
 	votingSetupRepo := postgres.NewPostgresVotingSetupRepository(db)
+	repairResultsStage(votingSetupRepo, distributedVoteHandler.CalculateAndStoreResults)
 	eventHandler := handlers.NewEventHandler(eventRepo, userRepo, attachmentRepo, voteRepo, votingSetupRepo, emailService, distributedVoteHandler, cfg, notifier)
 	attachmentHandler := handlers.NewAttachmentHandler(attachmentRepo, eventRepo, userRepo, voteRepo, fileStorage, cfg)
 	userHandler := handlers.NewUserHandler(userRepo, eventRepo, attachmentRepo, voteRepo, resultsRepo, emailService, cfg)
@@ -274,5 +275,25 @@ func main() {
 
 	if err := router.Run(":" + cfg.Server.Port); err != nil {
 		log.Fatal("Failed to start server", "error", err)
+	}
+}
+
+// repairResultsStage fixes, at startup, the events that entered results without stored results
+// before publishing became a single transaction (658-AC-01, GAR-17): each one gets its results
+// calculated, or goes back to voting when it has no completed ranking or the calculation fails.
+// Nobody is notified. It finds nothing to do once they are repaired, and a failure is logged
+// without stopping the api: the public page answers RESULTS_NOT_CALCULATED meanwhile (RES-E2).
+func repairResultsStage(repo postgres.VotingSetupRepository, calculate postgres.ResultsCalculator) {
+	log := logger.Get()
+	repaired, err := repo.RepairResultsStage(calculate)
+	for _, r := range repaired {
+		if r.BackToVoting {
+			log.Warn("event in results without results moved back to voting", "event_id", r.EventID, "reason", r.Reason)
+		} else {
+			log.Info("results calculated for an event in results without them", "event_id", r.EventID)
+		}
+	}
+	if err != nil {
+		log.Error("failed to repair the events in results without results", "error", err)
 	}
 }

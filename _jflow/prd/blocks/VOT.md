@@ -22,7 +22,6 @@ last_failure: VOT-E21
 | VOT-06 | Cada evaluador ve su asignación durante Votación y Resultados: las m propuestas como «Propuesta N», con tipo, tamaño y descripción, sin su autor | U-02 | initial |
 | VOT-07 | El evaluador guarda un borrador de su ranking (la web lo hace sola, medio segundo después de cada cambio, y otra vez con el orden enviado después de enviarlo) y lo recupera al volver. La api acepta el borrador en cualquier etapa mientras exista la asignación, sin validarlo contra ella | U-02 | initial |
 | VOT-08 | El evaluador envía su ranking durante Votación: todas sus propuestas asignadas, cada una una vez, en las posiciones 1 a m (1 es la mejor). Reenviarlo reemplaza entero el anterior. La api lo acepta también con el evento pausado; la web no muestra el ranking con el evento pausado o cancelado, y solo permite reenviarlo si cambió el orden | U-02 | initial |
-| VOT-09 | El autor y los administradores, por la api (la web no lo ofrece), ven la asignación, guardan el borrador y envían el ranking en nombre de cualquier inscrito | U-03 | initial |
 | VOT-10 | Cualquiera, sin sesión, ve por la api el avance de la votación: votos, asignaciones completas, porcentaje y quién envió su ranking (la web lo muestra solo en la gestión). Un evento en Creación ajeno responde 404 | U-01 | initial |
 | VOT-11 | El autor consulta la configuración de votación aplicada al evento | U-03 | initial |
 | VOT-12 | Configurar la votación y generar las asignaciones como pasos separados siguen en la api (la web no los usa) para el autor, un organizador global o un administrador. Configurar se acepta en Participación y en Votación; una configuración creada así en Participación se reemplaza sin aviso al abrir la votación, y en Votación ya existe (VOT-E16). Generar asignaciones solo se acepta en Votación, cuando la apertura ya las creó: siempre termina en VOT-E17 | U-03 | initial |
@@ -45,7 +44,7 @@ last_failure: VOT-E21
 | VOT-E11 | El ranking no incluye cada propuesta asignada una vez, repite posiciones, no las numera de 1 a m, incluye una propuesta no asignada o de otro evento, o cita otra asignación | `400`, con el motivo (y la cantidad esperada y la recibida si no coinciden) | initial |
 | VOT-E12 | La asignación o una propuesta del ranking no existen | `404` | initial |
 | VOT-E13 | No hay borrador guardado | `404 DRAFT_NOT_FOUND` | initial |
-| VOT-E14 | El borrador o el ranking, o sus identificadores, no son válidos | borrador: `400 INVALID_PAYLOAD`, `INVALID_ATTACHMENT_ID`, `INVALID_PARTICIPANT_ID` o `INVALID_EVENT_ID`; ranking: `400` sin código, «Invalid request payload» o «Invalid … format» | initial |
+| VOT-E14 | El borrador o el ranking, o sus identificadores, no son válidos | borrador: `400 INVALID_PAYLOAD`, `INVALID_ATTACHMENT_ID` o `INVALID_EVENT_ID`; ranking: `400` sin código, «Invalid request payload» o «Invalid … format» | #641 |
 | VOT-E15 | El evento no tiene configuración de votación | `404 CONFIG_NOT_FOUND` | initial |
 | VOT-E16 | Ya hay una configuración (paso separado) | `409 CONFIG_EXISTS` | initial |
 | VOT-E17 | Ya hay asignaciones (paso separado) | `409 ASSIGNMENTS_EXIST` | initial |

@@ -201,9 +201,9 @@ func main() {
 			// Get event participants - Any authenticated user
 			events.GET("/:event_id/participants", eventHandler.GetEventParticipants)
 
-			// Attachment management - Participant or event owner
+			// Upload a proposal - Only the participant themselves (INS-E18)
 			events.POST("/:event_id/participant/:participant_id/attachment",
-				auth.RequireParticipantOrOwner(eventRepo),
+				auth.RequireSelfParticipant(),
 				attachmentHandler.UploadAttachment)
 
 			// Get event attachments - Any authenticated user
@@ -229,22 +229,22 @@ func main() {
 				auth.RequireEventOwnerOrOrganizer(eventRepo),
 				distributedVoteHandler.GenerateAssignments)
 
-			// Get participant assignment - Participant themselves or event owner
+			// Get participant assignment - Only the participant themselves (INS-E18)
 			events.GET("/:event_id/participants/:participant_id/assignment",
-				auth.RequireParticipantOrOwner(eventRepo),
+				auth.RequireSelfParticipant(),
 				distributedVoteHandler.GetParticipantAssignment)
 
-			// Submit ranking votes - Participant themselves or event owner
+			// Submit ranking votes - Only the participant themselves (INS-E18)
 			events.POST("/:event_id/participants/:participant_id/ranking-votes",
-				auth.RequireParticipantOrOwner(eventRepo),
+				auth.RequireSelfParticipant(),
 				distributedVoteHandler.SubmitRankingVotes)
 
-			// Vote draft - save/restore partial ranking selections before submit
+			// Vote draft - save/restore partial ranking selections before submit; only the participant themselves (INS-E18)
 			events.PUT("/:event_id/participants/:participant_id/vote-draft",
-				auth.RequireParticipantOrOwner(eventRepo),
+				auth.RequireSelfParticipant(),
 				voteDraftHandler.SaveDraft)
 			events.GET("/:event_id/participants/:participant_id/vote-draft",
-				auth.RequireParticipantOrOwner(eventRepo),
+				auth.RequireSelfParticipant(),
 				voteDraftHandler.GetDraft)
 
 			// Recalculate results - Only event owner/organizer/admin, and only in

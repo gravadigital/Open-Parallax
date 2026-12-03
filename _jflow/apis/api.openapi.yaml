@@ -2,7 +2,7 @@ openapi: 3.0.3
 
 info:
   title: OpenParallax API
-  version: 1.1.1
+  version: 1.2.0
   description: |
     API de OpenParallax, plataforma de asignación de recursos escasos por revisión distribuida entre pares.
 
@@ -1254,13 +1254,13 @@ paths:
   /api/v1/events/{event_id}/participant/{participant_id}/attachment:
     post:
       operationId: uploadProposal
-      x-requirements: [INS-05, INS-06]
-      x-origin: '#662'
+      x-requirements: [INS-05]
+      x-origin: '#641'
       tags: [attachment]
       summary: Subir la propuesta de un participante
       description: |
-        Solo durante la etapa `participation`, y solo el propio participante, el autor del
-        evento o un `admin`. Una sola propuesta por participante por evento (INV-13): una segunda subida, también
+        Solo durante la etapa `participation`, y solo el propio participante: nadie sube en su
+        nombre, tampoco el autor del evento ni un `admin` (INS-E18, DEC-11). Una sola propuesta por participante por evento (INV-13): una segunda subida, también
         la segunda de dos simultáneas, responde `409 DUPLICATE_ATTACHMENT` (GAR-16). El creador del evento no
         puede subir propuestas.
       parameters:
@@ -1309,7 +1309,8 @@ paths:
         '400':
           x-failure: [INS-E18, EVE-E21, INS-E7, INS-E8, INS-E9, INS-E10, INS-E11]
           description: |
-            `MISSING_PARAMETERS`, `INVALID_EVENT_ID`, `INVALID_PARTICIPANT_ID`,
+            `BAD_REQUEST` (forma `{error, message}`, del middleware de permisos: identificador del
+            participante con formato inválido), `INVALID_EVENT_ID`,
             `INVALID_EVENT_STAGE` (+ `current_stage`), `NO_FILE`,
             `DESCRIPTION_TOO_LONG`, `FILE_TOO_LARGE` (+ `max_size` string, `received_size` int),
             `INVALID_FILE_TYPE` (+ `received_type`, `allowed_types` con descripciones
@@ -1321,11 +1322,11 @@ paths:
           x-failure: [ACC-E13]
         '403':
           x-failure: [INS-E3, INS-E12, INS-E13, INS-E18]
-          description: '`EVENT_PAUSED`, `CREATOR_CANNOT_UPLOAD`, `NOT_REGISTERED`; `FORBIDDEN` (forma `{error, message}`, del middleware de permisos)'
+          description: '`EVENT_PAUSED`, `CREATOR_CANNOT_UPLOAD`, `NOT_REGISTERED`; `FORBIDDEN` (forma `{error, message}`, del middleware de permisos) cuando quien sube no es el participante, también para el autor y un admin'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '404':
           x-failure: [EVE-E22, INS-E14]
-          description: '`EVENT_NOT_FOUND`, `PARTICIPANT_NOT_FOUND`, `NOT_FOUND` (evento inexistente, del middleware de permisos)'
+          description: '`EVENT_NOT_FOUND`, `PARTICIPANT_NOT_FOUND`'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '409':
           x-failure: [INS-E15]
@@ -1780,13 +1781,13 @@ paths:
   /api/v1/events/{event_id}/participants/{participant_id}/assignment:
     get:
       operationId: getAssignment
-      x-requirements: [VOT-06, VOT-09]
-      x-origin: initial
+      x-requirements: [VOT-06]
+      x-origin: '#641'
       tags: [vote]
       summary: Obtener la asignación de un participante
       description: |
-        Las propuestas que le tocó evaluar. Solo el propio participante, el autor del evento
-        o un admin, en etapa `voting` o `results`.
+        Las propuestas que le tocó evaluar. Solo el propio participante, en etapa `voting` o
+        `results`: el autor del evento y un admin reciben `403 FORBIDDEN` (INS-E18, DEC-11).
 
         Payload construido explícitamente: **anónimo**, sin autor ni nombre original de
         cada propuesta y sin campos internos (`quality_score`, `expertise_match_score`,
@@ -1814,11 +1815,11 @@ paths:
           x-failure: [ACC-E13]
         '403':
           x-failure: [VOT-E8, INS-E18]
-          description: El participante no está registrado en el evento
+          description: 'El participante no está registrado en el evento (VOT-E8); `FORBIDDEN` (forma `{error, message}`, del middleware de permisos) cuando quien pide no es el participante, también para el autor y un admin (INS-E18)'
           content: { application/json: { schema: { $ref: '#/components/schemas/LegacyError' } } }
         '404':
           x-failure: [EVE-E22, VOT-E9]
-          description: 'Evento inexistente; `NO_ASSIGNMENT` si el participante no tiene asignación (forma ApiError), `NOT_FOUND` (evento inexistente, del middleware de permisos)'
+          description: 'Evento inexistente; `NO_ASSIGNMENT` si el participante no tiene asignación (forma ApiError)'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '500':
           x-failure: [VOT-E20]
@@ -1828,12 +1829,13 @@ paths:
   /api/v1/events/{event_id}/participants/{participant_id}/ranking-votes:
     post:
       operationId: submitRanking
-      x-requirements: [VOT-08, VOT-09]
-      x-origin: initial
+      x-requirements: [VOT-08]
+      x-origin: '#641'
       tags: [vote]
       summary: Enviar el ranking de evaluación
       description: |
-        Envío definitivo. El ranking tiene que ser una **permutación exacta de la asignación**:
+        Envío definitivo, solo por el propio participante: nadie lo envía en su nombre, tampoco
+        el autor del evento ni un admin (`403 FORBIDDEN`, INS-E18, DEC-11). El ranking tiene que ser una **permutación exacta de la asignación**:
         cada propuesta asignada aparece una sola vez (ni faltan ni se repiten) y los rangos son
         enteros **consecutivos desde 1**, sin duplicados. Si falta alguna propuesta responde 400
         con `expected` y `received`; si una se repite, 400 `Duplicate attachment in ranking`.
@@ -1884,7 +1886,7 @@ paths:
                   votes_count: { type: integer }
                   replaced: { type: boolean, description: 'true si reemplazó un ranking anterior' }
         '400':
-          x-failure: [VOT-E14, VOT-E10, VOT-E11]
+          x-failure: [VOT-E14, VOT-E10, VOT-E11, INS-E18]
           description: |
             Payload inválido, etapa incorrecta, `assignment_id` que no corresponde,
             rangos duplicados o no consecutivos, propuesta no asignada o de otro evento.
@@ -1895,11 +1897,11 @@ paths:
           x-failure: [ACC-E13]
         '403':
           x-failure: [VOT-E8, INS-E18]
-          description: El participante no está registrado en el evento
+          description: 'El participante no está registrado en el evento (VOT-E8); `FORBIDDEN` (forma `{error, message}`, del middleware de permisos) cuando quien pide no es el participante, también para el autor y un admin (INS-E18)'
           content: { application/json: { schema: { $ref: '#/components/schemas/LegacyError' } } }
         '404':
           x-failure: [EVE-E22, VOT-E12]
-          description: Evento, asignación o propuesta inexistente, `NOT_FOUND` (evento inexistente, del middleware de permisos)
+          description: Evento, asignación o propuesta inexistente
           content: { application/json: { schema: { $ref: '#/components/schemas/LegacyError' } } }
         '500':
           x-failure: [VOT-E20]
@@ -1909,12 +1911,14 @@ paths:
   /api/v1/events/{event_id}/participants/{participant_id}/vote-draft:
     put:
       operationId: saveVoteDraft
-      x-requirements: [VOT-07, VOT-09]
-      x-origin: initial
+      x-requirements: [VOT-07]
+      x-origin: '#641'
       tags: [vote]
       summary: Guardar borrador del ranking
       description: |
         Guardado parcial mientras el participante arma su ranking, para no perder el progreso.
+        Solo el propio participante: el autor del evento y un admin reciben `403 FORBIDDEN`
+        (INS-E18, DEC-11).
         A diferencia del envío definitivo, **no** valida duplicados, consecutividad, que las
         propuestas sean de la asignación ni que la posición sea positiva (solo que cada
         `attachment_id` sea un UUID).
@@ -1958,8 +1962,8 @@ paths:
                       updated_at: { type: string, format: date-time }
                   code: { type: string, example: DRAFT_SAVED }
         '400':
-          x-failure: [VOT-E14]
-          description: '`INVALID_EVENT_ID`, `INVALID_PARTICIPANT_ID`, `INVALID_PAYLOAD`, `INVALID_ATTACHMENT_ID`, `BAD_REQUEST` (id con formato inválido, del middleware de permisos)'
+          x-failure: [VOT-E14, INS-E18]
+          description: '`INVALID_EVENT_ID`, `INVALID_PAYLOAD`, `INVALID_ATTACHMENT_ID`; `BAD_REQUEST` (identificador del participante con formato inválido, del middleware de permisos)'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '401':
           $ref: '#/components/responses/MiddlewareUnauthorized'
@@ -1969,7 +1973,7 @@ paths:
           x-failure: [INS-E18]
         '404':
           x-failure: [VOT-E9]
-          description: '`ASSIGNMENT_NOT_FOUND`, `NOT_FOUND` (evento inexistente, del middleware de permisos)'
+          description: '`ASSIGNMENT_NOT_FOUND`'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '500':
           x-failure: [VOT-E20]
@@ -1978,11 +1982,11 @@ paths:
 
     get:
       operationId: getVoteDraft
-      x-requirements: [VOT-07, VOT-09]
-      x-origin: initial
+      x-requirements: [VOT-07]
+      x-origin: '#641'
       tags: [vote]
       summary: Recuperar el borrador guardado
-      description: 'Un `404 DRAFT_NOT_FOUND` es la respuesta esperada cuando aún no hay borrador.'
+      description: 'Solo el propio participante: el autor del evento y un admin reciben `403 FORBIDDEN` (INS-E18, DEC-11). Un `404 DRAFT_NOT_FOUND` es la respuesta esperada cuando aún no hay borrador.'
       parameters:
         - $ref: '#/components/parameters/EventId'
         - $ref: '#/components/parameters/ParticipantId'
@@ -2011,8 +2015,8 @@ paths:
                       created_at: { type: string, format: date-time }
                       updated_at: { type: string, format: date-time }
         '400':
-          x-failure: [VOT-E14]
-          description: '`INVALID_PARTICIPANT_ID`, `BAD_REQUEST` (id con formato inválido, del middleware de permisos)'
+          x-failure: [INS-E18]
+          description: '`BAD_REQUEST` (identificador del participante con formato inválido, del middleware de permisos)'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '401':
           $ref: '#/components/responses/MiddlewareUnauthorized'
@@ -2022,7 +2026,7 @@ paths:
           x-failure: [INS-E18]
         '404':
           x-failure: [VOT-E9, VOT-E13]
-          description: '`ASSIGNMENT_NOT_FOUND`, `DRAFT_NOT_FOUND`, `NOT_FOUND` (evento inexistente, del middleware de permisos)'
+          description: '`ASSIGNMENT_NOT_FOUND`, `DRAFT_NOT_FOUND`'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '500':
           x-failure: [VOT-E20]

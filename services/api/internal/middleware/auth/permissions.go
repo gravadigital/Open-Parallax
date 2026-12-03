@@ -198,42 +198,26 @@ func RequireEventOwnerOrOrganizer(eventRepo postgres.EventRepository) gin.Handle
 	}
 }
 
-// RequireParticipantOrOwner is a middleware that checks if the user is the participant
-// specified in the URL or the event owner/admin
-func RequireParticipantOrOwner(eventRepo postgres.EventRepository) gin.HandlerFunc {
+// RequireSelfParticipant lets the request through only when the session's user is the
+// participant named in the URL. Nobody acts on a participant's behalf: not the event author,
+// not an admin, not a global organizer (INS-E18, DEC-11). It runs before any stage or
+// registration check, so it never looks at the event.
+func RequireSelfParticipant() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		// Get user info from context
 		userID, err := GetUserIDFromContext(c)
 		if err != nil {
 			c.JSON(401, gin.H{
-				"error": "UNAUTHORIZED",
+				"error":   "UNAUTHORIZED",
 				"message": "User ID not found in context",
 			})
 			c.Abort()
 			return
 		}
 
-		userRole, err := GetUserRoleFromContext(c)
-		if err != nil {
-			c.JSON(401, gin.H{
-				"error": "UNAUTHORIZED",
-				"message": "User role not found in context",
-			})
-			c.Abort()
-			return
-		}
-
-		// Admins can do anything
-		if userRole == participant.RoleAdmin {
-			c.Next()
-			return
-		}
-
-		// Get participant ID from URL parameter
 		participantIDStr := c.Param("participant_id")
 		if participantIDStr == "" {
 			c.JSON(400, gin.H{
-				"error": "BAD_REQUEST",
+				"error":   "BAD_REQUEST",
 				"message": "Participant ID is required",
 			})
 			c.Abort()
@@ -243,56 +227,17 @@ func RequireParticipantOrOwner(eventRepo postgres.EventRepository) gin.HandlerFu
 		participantID, err := uuid.Parse(participantIDStr)
 		if err != nil {
 			c.JSON(400, gin.H{
-				"error": "BAD_REQUEST",
+				"error":   "BAD_REQUEST",
 				"message": "Invalid participant ID format",
 			})
 			c.Abort()
 			return
 		}
 
-		// If user is the participant themselves, allow
-		if userID == participantID {
-			c.Next()
-			return
-		}
-
-		// Otherwise, check if user is event owner
-		eventIDStr := c.Param("event_id")
-		if eventIDStr == "" {
+		if userID != participantID {
 			c.JSON(403, gin.H{
-				"error": "FORBIDDEN",
-				"message": "You can only access your own resources",
-			})
-			c.Abort()
-			return
-		}
-
-		eventID, err := uuid.Parse(eventIDStr)
-		if err != nil {
-			c.JSON(400, gin.H{
-				"error": "BAD_REQUEST",
-				"message": "Invalid event ID format",
-			})
-			c.Abort()
-			return
-		}
-
-		// Get event from database
-		event, err := eventRepo.GetByID(eventID.String())
-		if err != nil {
-			c.JSON(404, gin.H{
-				"error": "NOT_FOUND",
-				"message": "Event not found",
-			})
-			c.Abort()
-			return
-		}
-
-		// Check if user is the event author
-		if event.AuthorID != userID {
-			c.JSON(403, gin.H{
-				"error": "FORBIDDEN",
-				"message": "You can only access your own resources or resources from events you created",
+				"error":   "FORBIDDEN",
+				"message": "You can only act on your own resources",
 			})
 			c.Abort()
 			return

@@ -58,14 +58,12 @@ func (h *VoteDraftHandler) SaveDraft(c *gin.Context) {
 		return
 	}
 
-	// Verify that the authenticated user matches the participant (auth middleware already
-	// enforces this via RequireParticipantOrOwner, but we double-check here for safety)
-	authenticatedUserID, err := auth.GetUserIDFromContext(c)
-	if err != nil {
+	// Only the participant themselves reaches this handler: RequireSelfParticipant rejects
+	// anyone else, the event author and admins included (INS-E18).
+	if _, err := auth.GetUserIDFromContext(c); err != nil {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized", "code": "UNAUTHORIZED"})
 		return
 	}
-	_ = authenticatedUserID // used by middleware; kept here as documentation of the check
 
 	var req saveDraftRequest
 	if err := c.ShouldBindJSON(&req); err != nil {

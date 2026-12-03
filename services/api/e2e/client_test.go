@@ -143,8 +143,13 @@ func date(days int) string {
 // createEvent creates an event in the creation stage, as the web's wizard does.
 func createEvent(t *testing.T, organizer user) string {
 	t.Helper()
+	return createEventNamed(t, organizer, unique("Evento e2e"))
+}
+
+func createEventNamed(t *testing.T, organizer user, name string) string {
+	t.Helper()
 	r := do(t, http.MethodPost, "/api/v1/events", organizer.Token, map[string]any{
-		"name":             unique("Evento e2e"),
+		"name":             name,
 		"description":      "Evento creado por los tests end to end.",
 		"start_date":       date(1),
 		"end_date":         date(2),
@@ -191,6 +196,14 @@ func uploadRequest(t *testing.T, eventID string, participant user, filename, con
 // returns its plain-text body.
 func mailTo(t *testing.T, to, subject string) string {
 	t.Helper()
+	_, text := mailMessage(t, to, subject)
+	return text
+}
+
+// mailMessage waits for an email to the address whose subject contains subject, and
+// returns its Mailpit id and its plain-text body.
+func mailMessage(t *testing.T, to, subject string) (string, string) {
+	t.Helper()
 	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		q := url.QueryEscape(fmt.Sprintf("to:%q", to))
@@ -215,14 +228,29 @@ func mailTo(t *testing.T, to, subject string) string {
 					}
 					_ = json.NewDecoder(msg.Body).Decode(&body)
 					msg.Body.Close()
-					return body.Text
+					return m.ID, body.Text
 				}
 			}
 		}
 		time.Sleep(500 * time.Millisecond)
 	}
 	t.Fatalf("no email to %s with subject %q in Mailpit", to, subject)
-	return ""
+	return "", ""
+}
+
+// mailHeaders returns the headers of the Mailpit message id, as it received them.
+func mailHeaders(t *testing.T, id string) map[string][]string {
+	t.Helper()
+	res, err := httpClient.Get(mailpitURL + "/api/v1/message/" + id + "/headers")
+	if err != nil {
+		t.Fatalf("mailpit headers: %v", err)
+	}
+	defer res.Body.Close()
+	var headers map[string][]string
+	if err := json.NewDecoder(res.Body).Decode(&headers); err != nil {
+		t.Fatalf("mailpit headers: %v", err)
+	}
+	return headers
 }
 
 var resetToken = regexp.MustCompile(`reset-password\?token=([0-9a-f]+)`)

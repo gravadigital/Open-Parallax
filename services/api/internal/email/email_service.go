@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/smtp"
 	"strings"
+	"unicode"
 
 	"github.com/charmbracelet/log"
 	"github.com/gravadigital/openparallax/api/internal/config"
@@ -145,6 +146,7 @@ func (s *EmailService) SendPasswordResetEmail(toEmail, resetURL string) error {
 // send abre una única conexión SMTP y envía un correo individual a cada destinatario.
 // Cada participante solo ve su propio email en el campo To.
 func (s *EmailService) send(recipients []string, subject, body string) error {
+	subject = headerValue(subject) // the log line below records it too
 	client, err := s.newClient()
 	if err != nil {
 		return err
@@ -208,15 +210,7 @@ func (s *EmailService) newClient() (*smtp.Client, error) {
 // sendOne envía un único correo a un destinatario usando un cliente SMTP ya autenticado.
 func (s *EmailService) sendOne(client *smtp.Client, to, subject, body string) error {
 	from := fmt.Sprintf("%s <%s>", s.cfg.Email.FromName, s.cfg.Email.FromAddress)
-	msg := strings.Join([]string{
-		"From: " + from,
-		"To: " + to,
-		"Subject: " + subject,
-		"MIME-Version: 1.0",
-		"Content-Type: text/plain; charset=UTF-8",
-		"",
-		body,
-	}, "\r\n")
+	msg := buildMessage(from, to, subject, body)
 
 	if err := client.Mail(s.cfg.Email.FromAddress); err != nil {
 		return err
@@ -232,4 +226,38 @@ func (s *EmailService) sendOne(client *smtp.Client, to, subject, body string) er
 		return err
 	}
 	return w.Close()
+}
+
+// buildMessage assembles the plain-text message: its headers, a blank line and the body.
+// Every header value goes through headerValue, so none of them (the subject carries the
+// event name) can end its header and add others or start the body.
+func buildMessage(from, to, subject, body string) string {
+	return strings.Join([]string{
+		"From: " + headerValue(from),
+		"To: " + headerValue(to),
+		"Subject: " + headerValue(subject),
+		"MIME-Version: 1.0",
+		"Content-Type: text/plain; charset=UTF-8",
+		"",
+		body,
+	}, "\r\n")
+}
+
+// headerValue keeps a header value on its own line: each run of line breaks or other
+// control characters (a tab is kept) becomes a single space.
+func headerValue(s string) string {
+	var b strings.Builder
+	inRun := false
+	for _, r := range s {
+		if r != '\t' && unicode.IsControl(r) {
+			if !inRun {
+				b.WriteByte(' ')
+				inRun = true
+			}
+			continue
+		}
+		inRun = false
+		b.WriteRune(r)
+	}
+	return b.String()
 }

@@ -650,23 +650,7 @@ func (h *EventHandler) UpdateEventStage(c *gin.Context) {
 		"new_stage", updatedEvent.Stage.String())
 
 	// Only a stage change that was saved reaches the participants (NOT-01, GAR-17).
-	h.notifyStageChanged(updatedEvent, req.EstimatedEndDate, voting, results)
-
-	// Notify participants asynchronously — errors are logged but don't fail the request
-	go func() {
-		participants, err := h.userRepo.GetEventParticipants(updatedEvent.ID.String())
-		if err != nil {
-			h.log.Warn("failed to get participants for stage change email", "event_id", eventID, "error", err)
-			return
-		}
-		emails := make([]string, 0, len(participants))
-		for _, p := range participants {
-			emails = append(emails, p.Email)
-		}
-		if err := h.emailService.SendStageChangeNotification(updatedEvent.Name, updatedEvent.Stage.String(), emails); err != nil {
-			h.log.Warn("failed to send stage change emails", "event_id", eventID, "error", err)
-		}
-	}()
+	h.announceStageChange(updatedEvent, req.EstimatedEndDate, voting, results)
 
 	response := gin.H{
 		"data": gin.H{
@@ -742,6 +726,29 @@ func (h *EventHandler) publishResults(c *gin.Context, eventID, requestedStage st
 		})
 	}
 	return nil, false
+}
+
+// announceStageChange tells the registered participants that the event changed stage, in the web
+// and by email (NOT-01). It is called only once the change is saved: a refused or failed change
+// announces nothing.
+func (h *EventHandler) announceStageChange(evt *event.Event, deadline string, voting *votingSetup, results *vote.VotingResults) {
+	h.notifyStageChanged(evt, deadline, voting, results)
+
+	// Notify participants asynchronously — errors are logged but don't fail the request
+	go func() {
+		participants, err := h.userRepo.GetEventParticipants(evt.ID.String())
+		if err != nil {
+			h.log.Warn("failed to get participants for stage change email", "event_id", evt.ID.String(), "error", err)
+			return
+		}
+		emails := make([]string, 0, len(participants))
+		for _, p := range participants {
+			emails = append(emails, p.Email)
+		}
+		if err := h.emailService.SendStageChangeNotification(evt.Name, evt.Stage.String(), emails); err != nil {
+			h.log.Warn("failed to send stage change emails", "event_id", evt.ID.String(), "error", err)
+		}
+	}()
 }
 
 // notifyStageChanged emits stage_changed to the registered participants (author excluded),

@@ -7,14 +7,15 @@ import (
 	"net/http"
 	"sync"
 	"testing"
+	"time"
 )
 
 // Publishing the results over HTTP: without a completed ranking the organizer is refused and the
 // event stays in voting without telling anyone; once a participant sends their ranking the
 // organizer publishes, and two simultaneous publications publish once.
 func TestResultsPublication(t *testing.T) {
-	t.Run("[RES-E6][RES-01][DEC-12][GAR-17] without a completed ranking the organizer cannot publish and nobody is told", testPublishWithoutRankings)
-	t.Run("[GAR-17][EVE-E11][NOT-01] two simultaneous publications publish once and notify once", testSimultaneousPublications)
+	t.Run("[RES-E6][RES-01][DEC-12][GAR-17][NOT-01] without a completed ranking the organizer cannot publish and nobody is told, in the web or by email", testPublishWithoutRankings)
+	t.Run("[GAR-17][EVE-E11][NOT-01] two simultaneous publications publish once and notify once, in the web and by email", testSimultaneousPublications)
 }
 
 type votingE2E struct {
@@ -111,10 +112,21 @@ func testPublishWithoutRankings(t *testing.T) {
 	expect(t, r, http.StatusOK, "publish with one completed ranking")
 	r = do(t, http.MethodGet, "/api/v1/events/"+v.eventID+"/distributed-results", "", nil)
 	expect(t, r, http.StatusOK, "public results")
+	// The emails go out in the background: once the one of the publication arrived, any sent by the
+	// refusal before it would be there too.
 	for _, p := range v.participants {
-		mailTo(t, p.Email, "avanzó a la etapa Resultados")
+		mailTo(t, p.Email, resultsSubject)
+		if n := mailCount(t, p.Email, resultsSubject); n != 1 {
+			t.Fatalf("%s got %d «%s» emails, want only the one of the publication: the refusal must not email", p.Email, n, resultsSubject)
+		}
 	}
 }
+
+const resultsSubject = "avanzó a la etapa Resultados"
+
+// emailsSettle is how long the test waits after the first stage email for a second one that
+// should not come; the emails of one request leave together in one background send.
+const emailsSettle = 3 * time.Second
 
 func testSimultaneousPublications(t *testing.T) {
 	v := openVoting(t)
@@ -155,6 +167,15 @@ func testSimultaneousPublications(t *testing.T) {
 	for _, p := range v.participants {
 		if n := v.resultsNotifications(t, p); n != 1 {
 			t.Fatalf("%s got %d results notices, want exactly 1", p.Email, n)
+		}
+	}
+	for _, p := range v.participants {
+		mailTo(t, p.Email, resultsSubject)
+	}
+	time.Sleep(emailsSettle)
+	for _, p := range v.participants {
+		if n := mailCount(t, p.Email, resultsSubject); n != 1 {
+			t.Fatalf("%s got %d «%s» emails, want exactly 1", p.Email, n, resultsSubject)
 		}
 	}
 }

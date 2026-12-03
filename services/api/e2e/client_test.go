@@ -254,3 +254,29 @@ func mailHeaders(t *testing.T, id string) map[string][]string {
 }
 
 var resetToken = regexp.MustCompile(`reset-password\?token=([0-9a-f]+)`)
+
+// mailCount counts, right now, the emails to the address whose subject contains subject.
+func mailCount(t *testing.T, to, subject string) int {
+	t.Helper()
+	q := url.QueryEscape(fmt.Sprintf("to:%q", to))
+	res, err := httpClient.Get(mailpitURL + "/api/v1/search?query=" + q)
+	if err != nil {
+		t.Fatalf("mailpit: %v", err)
+	}
+	defer res.Body.Close()
+	var list struct {
+		Messages []struct {
+			Subject string `json:"Subject"`
+		} `json:"messages"`
+	}
+	if err := json.NewDecoder(res.Body).Decode(&list); err != nil {
+		t.Fatalf("mailpit: %v", err)
+	}
+	n := 0
+	for _, m := range list.Messages {
+		if strings.Contains(m.Subject, subject) {
+			n++
+		}
+	}
+	return n
+}

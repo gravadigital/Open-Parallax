@@ -88,10 +88,10 @@ test('[RES-08][DEC-12] the organizer is told the results cannot be published whi
   await expect(dialog.getByRole('button', { name: 'Seguir esperando' })).toBeVisible();
 
   await page.setViewportSize({ width: 1280, height: 900 });
-  await page.screenshot({ path: `${screenshotsDir}/658/publish-dialog-no-rankings-desktop.png`, fullPage: true });
+  await page.screenshot({ path: `${screenshotsDir}/658/publish-dialog-no-rankings-desktop.png` });
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(dialog.getByText('Todavía no se puede publicar: ningún evaluador envió su ranking.')).toBeVisible();
-  await page.screenshot({ path: `${screenshotsDir}/658/publish-dialog-no-rankings-phone.png`, fullPage: true });
+  await page.screenshot({ path: `${screenshotsDir}/658/publish-dialog-no-rankings-phone.png` });
 
   await dialog.getByRole('button', { name: 'Seguir esperando' }).click();
   await expect(dialog).toBeHidden();

@@ -14,7 +14,9 @@ import (
 	"github.com/gravadigital/openparallax/api/internal/middleware/auth"
 	"github.com/gravadigital/openparallax/api/internal/middleware/events"
 	"github.com/gravadigital/openparallax/api/internal/storage"
+	"github.com/gravadigital/openparallax/api/internal/storage/migrations"
 	"github.com/gravadigital/openparallax/api/internal/storage/postgres"
+	"gorm.io/gorm"
 )
 
 // La fija el linker al compilar (-ldflags "-X main.version=..."), así que en un build
@@ -55,7 +57,7 @@ func main() {
 	}
 	log.Info("File storage initialized", "provider", cfg.Storage.Provider)
 
-	if err := postgres.AutoMigrate(db, fileStorage); err != nil {
+	if err := prepareDatabase(db, fileStorage); err != nil {
 		log.Fatal("Failed to migrate database", "error", err)
 	}
 
@@ -88,7 +90,6 @@ func main() {
 	distributedVoteHandler := handlers.NewDistributedVoteHandler(voteRepo, eventRepo, attachmentRepo, userRepo, configRepo, resultsRepo, cfg, notifier)
 
 	votingSetupRepo := postgres.NewPostgresVotingSetupRepository(db)
-	repairResultsStage(votingSetupRepo, distributedVoteHandler.CalculateAndStoreResults)
 	eventHandler := handlers.NewEventHandler(eventRepo, userRepo, attachmentRepo, voteRepo, votingSetupRepo, emailService, distributedVoteHandler, cfg, notifier)
 	attachmentHandler := handlers.NewAttachmentHandler(attachmentRepo, eventRepo, userRepo, voteRepo, fileStorage, cfg)
 	userHandler := handlers.NewUserHandler(userRepo, eventRepo, attachmentRepo, voteRepo, resultsRepo, emailService, cfg)
@@ -276,6 +277,22 @@ func main() {
 	if err := router.Run(":" + cfg.Server.Port); err != nil {
 		log.Fatal("Failed to start server", "error", err)
 	}
+}
+
+// prepareDatabase is what the api does to the database when it starts, before serving: it applies
+// the pending migrations and then repairs the events left in results without results (658-AC-01).
+func prepareDatabase(db *gorm.DB, files migrations.FileRemover) error {
+	if err := postgres.AutoMigrate(db, files); err != nil {
+		return err
+	}
+	calculator := handlers.NewDistributedVoteHandler(
+		postgres.NewPostgresVoteRepository(db), postgres.NewPostgresEventRepository(db),
+		postgres.NewPostgresAttachmentRepository(db), postgres.NewPostgresUserRepository(db),
+		postgres.NewPostgresVotingConfigurationRepository(db), postgres.NewPostgresVotingResultsRepository(db),
+		nil, nil,
+	)
+	repairResultsStage(postgres.NewPostgresVotingSetupRepository(db), calculator.CalculateAndStoreResults)
+	return nil
 }
 
 // repairResultsStage fixes, at startup, the events that entered results without stored results

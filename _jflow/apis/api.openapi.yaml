@@ -2,7 +2,7 @@ openapi: 3.0.3
 
 info:
   title: OpenParallax API
-  version: 1.2.0
+  version: 1.3.0
   description: |
     API de OpenParallax, plataforma de asignación de recursos escasos por revisión distribuida entre pares.
 
@@ -890,8 +890,8 @@ paths:
   /api/v1/events/{event_id}/stage:
     patch:
       operationId: updateEventStage
-      x-requirements: [EVE-06, EVE-07, EVE-13, VOT-02, VOT-03, VOT-04, VOT-05, RES-01]
-      x-origin: initial
+      x-requirements: [EVE-06, EVE-07, EVE-13, VOT-02, VOT-03, VOT-04, VOT-05, RES-01, GAR-17]
+      x-origin: '#658'
       tags: [event]
       summary: Avanzar la etapa del evento
       description: |
@@ -908,12 +908,15 @@ paths:
         Si la escritura falla → rollback y `500 VOTING_SETUP_ERROR`; el evento sigue en
         `participation`.
 
-        Pasar a `results` calcula el ranking MBC y lo guarda en `voting_results`, también con
-        rankings faltantes (CHECK relajado, migración 023). Si el cálculo falla, el cambio de
-        etapa igual se aplica y el error solo queda en el log.
+        **Pasar a `results`** exige al menos un ranking completo (DEC-12): sin ninguno →
+        `409 NO_COMPLETED_RANKINGS`. En una transacción, con la fila del evento bloqueada, se
+        cambia la etapa, se calcula el ranking MBC y se guarda en `voting_results`, también con
+        rankings faltantes (CHECK relajado, migración 023) (GAR-17). Si el cálculo o el guardado
+        fallan → rollback y `500 RESULTS_CALCULATION_ERROR`; el evento sigue en `voting`, sin
+        resultados. Si otro pedido ya lo publicó → `400 INVALID_TRANSITION`.
 
-        Dispara emails a los participantes en segundo plano y notificaciones in-app
-        `stage_changed`.
+        Solo si el cambio de etapa se guardó, dispara emails a los participantes en segundo plano
+        y notificaciones in-app `stage_changed`.
       parameters:
         - $ref: '#/components/parameters/EventId'
       requestBody:
@@ -1008,9 +1011,13 @@ paths:
           x-failure: [EVE-E22]
           description: '`EVENT_NOT_FOUND`, `NOT_FOUND` (evento inexistente, del middleware de permisos)'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
+        '409':
+          x-failure: [RES-E6]
+          description: '`NO_COMPLETED_RANKINGS`: al pasar a `results`, ningún evaluador completó su ranking; el evento sigue en `voting`'
+          content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '500':
-          x-failure: [EVE-E23, VOT-E20]
-          description: '`ATTACHMENTS_ERROR`, `DB_UPDATE_ERROR`, `RETRIEVAL_ERROR`, `VOTING_SETUP_ERROR`'
+          x-failure: [EVE-E23, VOT-E20, RES-E7]
+          description: '`ATTACHMENTS_ERROR`, `DB_UPDATE_ERROR`, `RETRIEVAL_ERROR`, `VOTING_SETUP_ERROR`, `RESULTS_CALCULATION_ERROR` (al pasar a `results` falló el cálculo o el guardado de los resultados; el evento sigue en `voting`)'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
 
   /api/v1/events/{event_id}/estimated-end-date:
@@ -2115,9 +2122,9 @@ paths:
 
         **⚠️ Muta estado:** no es idempotente (aislado en este POST).
 
-        Se ejecuta automáticamente cuando el organizador pasa el evento a la etapa `results`,
-        y lo llama el frontend como fallback si un evento llegó a `results` sin ranking
-        guardado. Solo el autor del evento, organizadores y administradores
+        El mismo cálculo corre dentro de la transacción que pasa el evento a `results`
+        (`updateEventStage`, GAR-17); el frontend lo llama como fallback si un evento llegó a
+        `results` sin ranking guardado. Solo el autor del evento, organizadores y administradores
         (`RequireEventOwnerOrOrganizer`), y **solo en la etapa `results`**. A diferencia del
         GET público, la respuesta incluye `participant_qualities` (UUID del participante → Q_i
         en [0,1]).
@@ -2148,7 +2155,7 @@ paths:
           content: { application/json: { schema: { $ref: '#/components/schemas/LegacyError' } } }
         '500':
           x-failure: [RES-E5]
-          description: Fallo al calcular o guardar los resultados
+          description: Fallo al calcular o guardar los resultados («Failed to calculate results»)
           content: { application/json: { schema: { $ref: '#/components/schemas/LegacyError' } } }
 
   /api/v1/events/{event_id}/voting-statistics:

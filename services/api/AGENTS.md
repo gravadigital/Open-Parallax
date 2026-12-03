@@ -41,7 +41,7 @@ the official documentation for the stable version and its recommended practices.
 
 ## Structure
 
-- `cmd/api/main.go`: config, wiring and every route (groups decide auth: a route outside a group with `JWTAuthMiddleware` is public).
+- `cmd/api/main.go`: config, wiring and every route (groups decide auth: a route outside a group with `JWTAuthMiddleware` is public). After migrating it repairs the events left in results without results (`repairResultsStage`, 658-AC-01).
 - `cmd/migrate/`: the standalone migration runner (`-rollback`).
 - `internal/domain/{event,participant,attachment,vote,notification}/`: entities and pure rules (stages, MBC, Q, G′, the assignment algorithm in `vote/voting_service.go`).
 - `internal/handlers/`: HTTP handlers per module, with their unit tests and the hand-written mocks (`mocks_*_test.go`).
@@ -57,7 +57,7 @@ the official documentation for the stable version and its recommended practices.
 | Kind | File |
 |---|---|
 | Endpoint with validation and error mapping | `internal/handlers/event_handler.go` (`CreateEvent`) |
-| Transaction with a guarantee | `internal/storage/postgres/voting_setup_repository.go` (`OpenVoting`, GAR-07); `vote_repository.go` (ranking replacement under `FOR UPDATE`, GAR-08) |
+| Transaction with a guarantee | `internal/storage/postgres/voting_setup_repository.go` (`OpenVoting`, GAR-07; `PublishResults`, GAR-17, with the event row under `FOR UPDATE` and the calculation passed in as a `ResultsCalculator`); `vote_repository.go` (ranking replacement under `FOR UPDATE`, GAR-08) |
 | Rule in the database | `internal/storage/migrations/004_constraints_and_triggers.go` |
 | Unit test of a handler | `internal/handlers/event_handler_test.go` |
 | Integration test | `internal/storage/postgres/vote_triggers_integration_test.go` |

@@ -34,6 +34,7 @@ No hay procesos programados, workers ni colas. Lo único que corre fuera del ped
 | Proceso | Servicio | Cada cuánto | Qué hace | Métrica de último éxito |
 |---|---|---|---|---|
 | Migraciones | api | Al arrancar | Aplica las migraciones pendientes (`schema_migrations`). Si una migración borra registros con archivo, borra después sus archivos del almacenamiento; el que no se puede borrar queda en el log (`file of a removed record could not be deleted`, con su clave) y la migración sigue | No existe; si fallan, la api no arranca |
+| Reparación de eventos sin resultados | api | Al arrancar, después de las migraciones | Busca los eventos en Resultados sin resultados guardados (quedaron así antes de #658): calcula y guarda sus resultados, o los devuelve a Votación, con su cierre estimado tal como estaba, si no tienen ningún ranking completo o el cálculo falla. No avisa a nadie. Cada evento queda en el log (`results calculated for an event in results without them` o `event in results without results moved back to voting`, con el evento y el motivo). Una vez reparados no encuentra nada que hacer | No existe; si falla, queda en el log (`failed to repair the events in results without results`) y la api arranca igual |
 | Envío de emails | api | Después de cada cambio de etapa, cancelación, pausa, cambio de cierre o recordatorio | Manda los emails en segundo plano, sin reintento; si la api se reinicia, se pierden | No existe; los fallos quedan en el log |
 | Limpieza de notificaciones | api | Cuando un usuario lista sus notificaciones | Borra las suyas de más de 90 días | No existe |
 
@@ -121,5 +122,9 @@ El despliegue a servidores vive en otro repositorio. Lo que necesita una instala
   reciente y borra las demás con su archivo, sin avisarle. Cada propuesta borrada queda en el log
   (`removed a duplicate proposal`, con evento, participante y clave). Un archivo que no se pudo borrar
   queda en el bucket privado, sin registro que lo use: se puede borrar a mano con la clave del log.
+- Al primer arranque con #658, la api repara los eventos que habían pasado a Resultados sin resultados
+  (ver [Procesos en segundo plano](#procesos-en-segundo-plano)): un evento devuelto a Votación queda
+  con su cierre estimado vencido o como estaba; su autor lo pospone y puede volver a publicar cuando
+  algún evaluador envíe su ranking.
 - El primer usuario se crea desde la web («Crear cuenta»). Los roles admin y organizer se asignan
   escribiendo `users.role` en la base.

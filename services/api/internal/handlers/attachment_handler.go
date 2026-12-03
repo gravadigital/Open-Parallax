@@ -94,17 +94,8 @@ func (h *AttachmentHandler) UploadAttachment(c *gin.Context) {
 
 	h.log.Debug("processing attachment upload", "event_id", eventID, "participant_id", participantID)
 
-	// Validate required parameters
-	if eventID == "" || participantID == "" {
-		h.log.Warn("missing required parameters", "event_id", eventID, "participant_id", participantID)
-		c.JSON(http.StatusBadRequest, gin.H{
-			"error": "event_id and participant_id are required",
-			"code":  "MISSING_PARAMETERS",
-		})
-		return
-	}
-
-	// Validate UUID formats early
+	// Validate UUID formats early. RequireSelfParticipant already refused a missing or malformed
+	// participant id; a missing event id fails the parse and answers INVALID_EVENT_ID (EVE-E21).
 	eventUUID, err := uuid.Parse(eventID)
 	if err != nil {
 		h.log.Warn("invalid event ID format", "event_id", eventID, "error", err)

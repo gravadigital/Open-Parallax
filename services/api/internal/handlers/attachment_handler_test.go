@@ -177,6 +177,27 @@ func TestUploadAttachment_RejectsWrongStage(t *testing.T) {
 	assert.Equal(t, "INVALID_EVENT_STAGE", jsonBody(t, w)["code"])
 }
 
+// A missing or malformed event id answers INVALID_EVENT_ID (EVE-E21): the participant is the
+// caller, so the permission check no longer looks at the event and the handler answers it.
+func TestUploadAttachment_RejectsMissingOrInvalidEventID(t *testing.T) {
+	t.Run("[EVE-E21] a missing or malformed event id answers INVALID_EVENT_ID", func(t *testing.T) {
+		for _, id := range []string{"", "not-a-uuid"} {
+			s := newTestAttachmentHandlerSet()
+			p := participant.NewParticipant("P", "One", "p@example.com")
+			s.userRepo.addUser(p)
+
+			w, c := buildMultipartUpload(t,
+				gin.Params{{Key: "event_id", Value: id}, {Key: "participant_id", Value: p.ID.String()}},
+				"photo.jpg", "image/jpeg", []byte("data"))
+
+			s.handler.UploadAttachment(c)
+
+			assert.Equal(t, http.StatusBadRequest, w.Code, "event id %q", id)
+			assert.Equal(t, "INVALID_EVENT_ID", jsonBody(t, w)["code"], "event id %q", id)
+		}
+	})
+}
+
 func TestUploadAttachment_RejectsPausedEvent(t *testing.T) {
 	s := newTestAttachmentHandlerSet()
 	e, _ := newParticipationStageEvent()

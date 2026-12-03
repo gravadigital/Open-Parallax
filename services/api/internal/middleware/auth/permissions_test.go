@@ -57,11 +57,14 @@ func TestRequireSelfParticipant(t *testing.T) {
 		}
 	})
 
-	t.Run("[INS-E18] an invalid participant id is refused with 400 BAD_REQUEST, also for an admin", func(t *testing.T) {
+	t.Run("[INS-E18] a missing or invalid participant id is refused with 400 BAD_REQUEST, also for an admin", func(t *testing.T) {
 		for _, role := range []participant.Role{participant.RoleParticipant, participant.RoleAdmin} {
-			status, body := callAs(t, selfOnlyRouter(), uuid.New(), role, "not-a-uuid")
-			assert.Equal(t, http.StatusBadRequest, status, "role %s", role)
-			assert.Equal(t, "BAD_REQUEST", body["error"], "role %s", role)
+			for _, id := range []string{"not-a-uuid", ""} {
+				status, body := callAs(t, selfOnlyRouter(), uuid.New(), role, id)
+				assert.Equal(t, http.StatusBadRequest, status, "role %s, id %q", role, id)
+				assert.Equal(t, "BAD_REQUEST", body["error"], "role %s, id %q", role, id)
+				assert.NotEmpty(t, body["message"], "role %s, id %q", role, id)
+			}
 		}
 	})
 }

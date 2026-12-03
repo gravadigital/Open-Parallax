@@ -1886,7 +1886,7 @@ paths:
                   votes_count: { type: integer }
                   replaced: { type: boolean, description: 'true si reemplazó un ranking anterior' }
         '400':
-          x-failure: [VOT-E14, VOT-E10, VOT-E11]
+          x-failure: [VOT-E14, VOT-E10, VOT-E11, INS-E18]
           description: |
             Payload inválido, etapa incorrecta, `assignment_id` que no corresponde,
             rangos duplicados o no consecutivos, propuesta no asignada o de otro evento.

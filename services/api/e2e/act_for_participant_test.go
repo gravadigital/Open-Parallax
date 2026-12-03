@@ -5,6 +5,7 @@ package e2e
 import (
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -103,10 +104,10 @@ func testNobodyActsForAParticipant(t *testing.T) {
 }
 
 // The draft's own validation is all that is left once the participant is the caller: a
-// malformed participant id is stopped before it by the permission check (400 BAD_REQUEST), and a
-// bad draft answers INVALID_PAYLOAD or INVALID_ATTACHMENT_ID.
+// missing or malformed participant id is stopped before it by the permission check (400 BAD_REQUEST), and a
+// bad draft answers INVALID_PAYLOAD, INVALID_ATTACHMENT_ID or INVALID_EVENT_ID.
 func TestDraftValidationForTheParticipant(t *testing.T) {
-	t.Run("[INS-E18][VOT-E14] a malformed participant id answers BAD_REQUEST and a bad draft its own code", testDraftValidationForTheParticipant)
+	t.Run("[INS-E18][VOT-E14] a missing or malformed participant id answers BAD_REQUEST and a bad draft its own code", testDraftValidationForTheParticipant)
 }
 
 func testDraftValidationForTheParticipant(t *testing.T) {
@@ -135,11 +136,21 @@ func testDraftValidationForTheParticipant(t *testing.T) {
 	events := "/api/v1/events/" + eventID + "/participants/"
 
 	for _, method := range []string{http.MethodGet, http.MethodPut} {
-		r = do(t, method, events+"not-a-uuid/vote-draft", me.Token, map[string]any{"rankings": []any{}})
-		expect(t, r, http.StatusBadRequest, method+" draft with a malformed participant id")
-		if code := str(r.Body, "error"); code != "BAD_REQUEST" {
-			t.Fatalf("%s draft with a malformed participant id: error %q, want BAD_REQUEST: %s", method, code, r.Raw)
+		for _, id := range []string{"not-a-uuid", ""} {
+			r = do(t, method, events+id+"/vote-draft", me.Token, map[string]any{"rankings": []any{}})
+			expect(t, r, http.StatusBadRequest, method+" draft with participant id "+fmt.Sprintf("%q", id))
+			if code := str(r.Body, "error"); code != "BAD_REQUEST" {
+				t.Fatalf("%s draft with participant id %q: error %q, want BAD_REQUEST: %s", method, id, code, r.Raw)
+			}
 		}
+	}
+
+	r = do(t, http.MethodPut, "/api/v1/events/not-a-uuid/participants/"+me.ID+"/vote-draft", me.Token, map[string]any{
+		"rankings": []map[string]any{{"attachment_id": me.ID, "rank": 1}},
+	})
+	expect(t, r, http.StatusBadRequest, "draft with a malformed event id")
+	if code := str(r.Body, "code"); code != "INVALID_EVENT_ID" {
+		t.Fatalf("draft with a malformed event id: code %q, want INVALID_EVENT_ID: %s", code, r.Raw)
 	}
 
 	r = do(t, http.MethodPut, events+me.ID+"/vote-draft", me.Token, map[string]any{})
@@ -153,5 +164,86 @@ func testDraftValidationForTheParticipant(t *testing.T) {
 	expect(t, r, http.StatusBadRequest, "draft with a malformed attachment id")
 	if code := str(r.Body, "code"); code != "INVALID_ATTACHMENT_ID" {
 		t.Fatalf("draft with a malformed attachment id: code %q, want INVALID_ATTACHMENT_ID: %s", code, r.Raw)
+	}
+}
+
+// The ranking's own validation, once the participant is the caller: a missing or malformed
+// participant id is stopped by the permission check (400 BAD_REQUEST), and a bad ranking answers
+// 400 without a code, «Invalid request payload» or «Invalid … format».
+func TestRankingValidationForTheParticipant(t *testing.T) {
+	t.Run("[INS-E18][VOT-E14] a missing or malformed participant id answers BAD_REQUEST and a bad ranking 400 without a code", testRankingValidationForTheParticipant)
+}
+
+func testRankingValidationForTheParticipant(t *testing.T) {
+	author := signUp(t, "Autora")
+	eventID := createEvent(t, author)
+	r := do(t, http.MethodPatch, "/api/v1/events/"+eventID+"/stage", author.Token, map[string]any{
+		"stage": "participation", "estimated_end_date": date(7),
+	})
+	expect(t, r, http.StatusOK, "open registration")
+	participants := make([]user, 3)
+	for i := range participants {
+		p := signUp(t, fmt.Sprintf("Votante%d", i+1))
+		r := do(t, http.MethodPost, "/api/v1/events/"+eventID+"/register", "", map[string]any{
+			"participant_name": fmt.Sprintf("Votante %d", i+1), "participant_email": p.Email,
+		})
+		expect(t, r, http.StatusCreated, "register "+p.Email)
+		upload(t, eventID, p, fmt.Sprintf("propuesta-%d.txt", i+1), fmt.Sprintf("Propuesta número %d", i+1))
+		participants[i] = p
+	}
+	r = do(t, http.MethodPatch, "/api/v1/events/"+eventID+"/stage", author.Token, map[string]any{
+		"stage": "voting", "estimated_end_date": date(14),
+		"voting_config": map[string]any{"attachments_per_evaluator": 2},
+	})
+	expect(t, r, http.StatusOK, "open voting")
+	me := participants[0]
+	events := "/api/v1/events/" + eventID + "/participants/"
+
+	r = do(t, http.MethodGet, events+me.ID+"/assignment", me.Token, nil)
+	expect(t, r, http.StatusOK, "assignment of the participant")
+	assignmentID := str(r.Body, "assignment", "id")
+	attachments, _ := field(r.Body, "assignment", "attachments").([]any)
+	if assignmentID == "" || len(attachments) != 2 {
+		t.Fatalf("assignment of the participant: %s", r.Raw)
+	}
+	secondID := attachments[1].(map[string]any)["id"]
+
+	for _, id := range []string{"not-a-uuid", ""} {
+		r = do(t, http.MethodPost, events+id+"/ranking-votes", me.Token, map[string]any{})
+		expect(t, r, http.StatusBadRequest, fmt.Sprintf("ranking with participant id %q", id))
+		if code := str(r.Body, "error"); code != "BAD_REQUEST" {
+			t.Fatalf("ranking with participant id %q: error %q, want BAD_REQUEST: %s", id, code, r.Raw)
+		}
+	}
+
+	bad := func(body map[string]any, wantPrefix, what string) {
+		t.Helper()
+		r := do(t, http.MethodPost, events+me.ID+"/ranking-votes", me.Token, body)
+		expect(t, r, http.StatusBadRequest, what)
+		if msg := str(r.Body, "error"); !strings.HasPrefix(msg, wantPrefix) {
+			t.Fatalf("%s: error %q, want it to start with %q: %s", what, msg, wantPrefix, r.Raw)
+		}
+		if code := str(r.Body, "code"); code != "" {
+			t.Fatalf("%s: code %q, want none: %s", what, code, r.Raw)
+		}
+	}
+	bad(map[string]any{"rankings": []any{}}, "Invalid request payload", "ranking without assignment_id")
+	bad(map[string]any{
+		"assignment_id": "not-a-uuid",
+		"rankings":      []map[string]any{{"attachment_id": secondID, "rank": 1}},
+	}, "Invalid assignment_id format", "ranking with a malformed assignment id")
+	bad(map[string]any{
+		"assignment_id": assignmentID,
+		"rankings": []map[string]any{
+			{"attachment_id": "not-a-uuid", "rank": 1},
+			{"attachment_id": secondID, "rank": 2},
+		},
+	}, "Invalid attachment_id format", "ranking with a malformed attachment id")
+
+	// Nothing was stored: the assignment is still open.
+	r = do(t, http.MethodGet, events+me.ID+"/assignment", me.Token, nil)
+	expect(t, r, http.StatusOK, "assignment after the refused rankings")
+	if field(r.Body, "assignment", "is_completed") != false {
+		t.Fatalf("a refused ranking completed the assignment: %s", r.Raw)
 	}
 }

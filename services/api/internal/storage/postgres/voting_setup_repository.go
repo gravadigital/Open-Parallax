@@ -1,6 +1,7 @@
 package postgres
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
 	"time"
@@ -65,15 +66,15 @@ func (r *PostgresVotingSetupRepository) OpenVoting(eventID string, estimatedDate
 
 // lockEventStage locks the event row until the transaction ends and returns its stage.
 func lockEventStage(tx *gorm.DB, eventID uuid.UUID) (event.Stage, error) {
-	var stage event.Stage
-	lock := tx.Raw("SELECT stage FROM events WHERE id = ? FOR UPDATE", eventID).Scan(&stage)
-	if lock.Error != nil {
-		return "", fmt.Errorf("lock event: %w", lock.Error)
-	}
-	if lock.RowsAffected == 0 {
+	var stage string
+	err := tx.Raw("SELECT stage FROM events WHERE id = ? FOR UPDATE", eventID).Row().Scan(&stage)
+	if errors.Is(err, sql.ErrNoRows) {
 		return "", fmt.Errorf("lock event: %w", gorm.ErrRecordNotFound)
 	}
-	return stage, nil
+	if err != nil {
+		return "", fmt.Errorf("lock event: %w", err)
+	}
+	return event.Stage(stage), nil
 }
 
 // PublishResults moves the event to results and runs calculate in the same transaction (GAR-17).

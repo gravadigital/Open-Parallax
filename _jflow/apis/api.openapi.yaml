@@ -2,7 +2,7 @@ openapi: 3.0.3
 
 info:
   title: OpenParallax API
-  version: 1.3.0
+  version: 1.4.0
   description: |
     API de OpenParallax, plataforma de asignación de recursos escasos por revisión distribuida entre pares.
 
@@ -269,8 +269,8 @@ paths:
   /api/v1/auth/google/verify:
     post:
       operationId: verifyGoogleToken
-      x-requirements: [ACC-03, ACC-04]
-      x-origin: initial
+      x-requirements: [ACC-03, ACC-04, ACC-12]
+      x-origin: '#645'
       tags: [participant]
       summary: Verificar token de Google
       description: |
@@ -282,6 +282,11 @@ paths:
         emitido para `GOOGLE_CLIENT_ID` (`aud`), si el email no está verificado, o si
         `userinfo` devuelve otro `sub`. Sin `GOOGLE_CLIENT_ID` configurado, el login con
         Google responde `500`.
+
+        Si no hay cuenta con esa identidad de Google pero sí una con el mismo email y sin
+        identidad de Google, se vincula y se le borra la contraseña, en una sola escritura que
+        nunca reemplaza otra identidad (ACC-04, GAR-18): `password_removed` dice si la tenía. Si
+        la cuenta del email ya tiene otra identidad de Google, responde `409` (ACC-E16).
       security: []
       requestBody:
         required: true
@@ -310,6 +315,9 @@ paths:
                           id: { type: string, format: uuid }
                           email: { type: string, format: email }
                           username: { type: string, description: Mapea a User.Name }
+                      password_removed:
+                        type: boolean
+                        description: Esta entrada vinculó la cuenta por su email y le borró la contraseña (ACC-04); la web lo avisa (ACC-12)
                   - type: object
                     title: Usuario nuevo
                     properties:
@@ -327,6 +335,10 @@ paths:
         '401':
           x-failure: [ACC-E9]
           description: '`INVALID_GOOGLE_TOKEN` — token inválido o vencido, emitido para otro client ID, o email sin verificar'
+          content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
+        '409':
+          x-failure: [ACC-E16]
+          description: '`GOOGLE_IDENTITY_MISMATCH` — la cuenta con ese email tiene vinculada otra identidad de Google; no se entra y nada cambia'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '500':
           x-failure: [ACC-E10, ACC-E14]

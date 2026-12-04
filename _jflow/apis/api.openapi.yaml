@@ -2,7 +2,7 @@ openapi: 3.0.3
 
 info:
   title: OpenParallax API
-  version: 1.5.0
+  version: 1.6.0
   description: |
     API de OpenParallax, plataforma de asignación de recursos escasos por revisión distribuida entre pares.
 
@@ -1726,8 +1726,8 @@ paths:
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
     post:
       operationId: createVotingConfiguration
-      x-requirements: [VOT-12, VOT-13, VOT-04]
-      x-origin: initial
+      x-requirements: [VOT-12, VOT-04]
+      x-origin: '#642'
       tags: [vote]
       summary: Configurar los parámetros de votación
       deprecated: true
@@ -1735,7 +1735,9 @@ paths:
         **Deprecado:** la configuración se envía en `PATCH /stage` con `voting_config`.
         Usa la misma regla de mínimo (3 propuestas) y de evaluadores.
 
-        Solo el autor del evento, un organizador o un admin. Una sola configuración por evento.
+        Solo el autor del evento o un administrador (`RequireEventOwner`); cualquier otra cuenta
+        recibe `403 FORBIDDEN` (VOT-E19), también una sesión emitida con el rol organizer antes de
+        #642. Una sola configuración por evento.
         Requiere al menos 3 propuestas (`INSUFFICIENT_ATTACHMENTS`).
 
         Valida las restricciones matemáticas del algoritmo: `m ≤ k-1` (nadie evalúa lo propio),
@@ -1842,14 +1844,18 @@ paths:
   /api/v1/events/{event_id}/generate-assignments:
     post:
       operationId: generateAssignments
-      x-requirements: [VOT-12, VOT-13, VOT-05]
-      x-origin: initial
+      x-requirements: [VOT-12, VOT-05]
+      x-origin: '#642'
       tags: [vote]
       summary: Generar las asignaciones de evaluación
       deprecated: true
       description: |
         **Deprecado:** las asignaciones se generan dentro de `PATCH /stage`. Usa la
         misma regla: evaluadores = participantes con propuesta, mínimo 3 propuestas.
+
+        Solo el autor del evento o un administrador (`RequireEventOwner`); cualquier otra cuenta
+        recibe `403 FORBIDDEN` (VOT-E19), también una sesión emitida con el rol organizer antes de
+        #642.
 
         Sin body. Solo durante la etapa `voting` y una sola vez por evento. Requiere al menos 3
         propuestas (`INSUFFICIENT_ATTACHMENTS`); `total_participants` es la cantidad de
@@ -2239,7 +2245,7 @@ paths:
     post:
       operationId: recalculateResults
       x-requirements: [RES-06, RES-02, RES-03, RES-04]
-      x-origin: initial
+      x-origin: '#642'
       tags: [vote]
       summary: Recalcular los resultados de la votación
       description: |
@@ -2249,8 +2255,9 @@ paths:
 
         El mismo cálculo corre dentro de la transacción que pasa el evento a `results`
         (`updateEventStage`, GAR-17); el frontend lo llama como fallback si un evento llegó a
-        `results` sin ranking guardado. Solo el autor del evento, organizadores y administradores
-        (`RequireEventOwnerOrOrganizer`), y **solo en la etapa `results`**. A diferencia del
+        `results` sin ranking guardado. Solo el autor del evento o un administrador
+        (`RequireEventOwner`; cualquier otra cuenta recibe `403 FORBIDDEN`, VOT-E19, también una
+        sesión emitida con el rol organizer antes de #642), y **solo en la etapa `results`**. A diferencia del
         GET público, la respuesta incluye `participant_qualities` (UUID del participante → Q_i
         en [0,1]).
       parameters:
@@ -2678,9 +2685,9 @@ components:
         email: { type: string, format: email }
         role:
           type: string
-          enum: [admin, organizer, participant]
+          enum: [admin, participant]
           nullable: true
-          description: 'Rol global. Distinto del rol por evento (creator/participant)'
+          description: 'Rol global (ACC-07; el rol organizer ya no existe, DEC-21). Distinto del rol por evento (creator/participant)'
         created_at: { type: string, format: date-time }
         email_verified:
           type: boolean

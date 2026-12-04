@@ -54,7 +54,7 @@ interface ApiUser {
   id: string;
   name: string;
   email: string;
-  role: "participant" | "organizer" | "admin";
+  role: "participant" | "admin";
   joined_event_ids?: string[];
   created_event_ids?: string[];
   email_verified?: boolean;

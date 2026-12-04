@@ -27,25 +27,37 @@ func testAdminIdentitySeesEventsInCreation(t *testing.T) {
 	expect(t, r, http.StatusOK, "event in creation seen by the admin")
 }
 
-// A user with the global role organizer (seeded) gets through the organizer check on
-// an event that is not theirs: the request reaches the stage rule, not a 403.
-func TestOrganizerRoleIdentityActsOnAnyEvent(t *testing.T) {
-	t.Run("[VOT-13] a global organizer gets through the permission check of any event", testOrganizerRoleIdentityActsOnAnyEvent)
+// Every account created through the public interface, with email and password or with Google,
+// has the global role participant: admin only exists by writing users.role in the database.
+func TestNewAccountsAreParticipants(t *testing.T) {
+	t.Run("[ACC-07] an account created with email and password or with Google has the global role participant", testNewAccountsAreParticipants)
 }
 
-func testOrganizerRoleIdentityActsOnAnyEvent(t *testing.T) {
-	author := signUp(t, "Autora")
-	eventID := createEvent(t, author)
-
-	organizer := logIn(t, organizerEmail, seededPassword)
-	r := do(t, http.MethodPost, "/api/v1/events/"+eventID+"/voting-config", organizer.Token, map[string]any{
-		"attachments_per_evaluator": 2,
+func testNewAccountsAreParticipants(t *testing.T) {
+	email := strings.ToLower(unique("Nueva")) + "@example.com"
+	r := do(t, http.MethodPost, "/api/v1/users", "", map[string]any{
+		"name": "Nueva", "email": email, "password": "e2e-password-123",
 	})
-	if r.Status == http.StatusForbidden || r.Status == http.StatusUnauthorized {
-		t.Fatalf("organizer role rejected by the permission check: %d %s", r.Status, r.Raw)
+	expect(t, r, http.StatusCreated, "sign up with email and password")
+	if got := str(r.Body, "user", "role"); got != "participant" {
+		t.Fatalf("sign up: role %q in the response, want participant: %s", got, r.Raw)
 	}
-	if str(r.Body, "code") != "INVALID_EVENT_STAGE" {
-		t.Fatalf("organizer role: want the stage rule (INVALID_EVENT_STAGE), got %d %s", r.Status, r.Raw)
+	byEmail := user{ID: str(r.Body, "user", "id"), Email: email, Token: str(r.Body, "token")}
+
+	sub := unique("google-sub")
+	gEmail := strings.ToLower(unique("google")) + "@example.com"
+	r = do(t, http.MethodPost, "/api/v1/auth/google/register", "", map[string]any{
+		"token": "e2e:" + sub + ":" + gEmail + ":Usuaria Google", "username": unique("Usuaria Google"),
+	})
+	expect(t, r, http.StatusCreated, "register with Google")
+	byGoogle := user{ID: str(r.Body, "user", "id"), Email: gEmail, Token: str(r.Body, "token")}
+
+	for what, u := range map[string]user{"email and password": byEmail, "Google": byGoogle} {
+		r := do(t, http.MethodGet, "/api/v1/users/"+u.ID, u.Token, nil)
+		expect(t, r, http.StatusOK, "read the account created with "+what)
+		if got := str(r.Body, "user", "role"); got != "participant" {
+			t.Fatalf("account created with %s: role %q, want participant: %s", what, got, r.Raw)
+		}
 	}
 }
 

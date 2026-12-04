@@ -1,0 +1,100 @@
+package auth
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/gravadigital/openparallax/api/internal/domain/event"
+	"github.com/gravadigital/openparallax/api/internal/domain/participant"
+	"github.com/gravadigital/openparallax/api/internal/storage/postgres"
+)
+
+// legacyOrganizer is the global role organizer that sessions issued before #642 still carry:
+// the role no longer exists, but such a token stays valid until it expires (DEC-21).
+const legacyOrganizer = participant.Role("organizer")
+
+// oneEvent is an EventRepository that knows a single event; any other id is not found.
+type oneEvent struct {
+	postgres.EventRepository
+	evt *event.Event
+}
+
+func (r oneEvent) GetByID(id string) (*event.Event, error) {
+	if r.evt != nil && r.evt.ID.String() == id {
+		return r.evt, nil
+	}
+	return nil, errors.New("record not found")
+}
+
+// ownerRouter mounts the three operations that only the author or an admin may perform
+// (configure the voting, generate assignments, recalculate the results) behind the same
+// middlewares as main does, each answering 200 when the request gets through.
+func ownerRouter(evt *event.Event) *gin.Engine {
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	ok := func(c *gin.Context) { c.Status(http.StatusOK) }
+	g := r.Group("/events", JWTAuthMiddleware())
+	g.POST("/:event_id/voting-config", RequireEventOwner(oneEvent{evt: evt}), ok)
+	g.POST("/:event_id/generate-assignments", RequireEventOwner(oneEvent{evt: evt}), ok)
+	g.POST("/:event_id/distributed-results/recalculate", RequireEventOwner(oneEvent{evt: evt}), ok)
+	return r
+}
+
+var ownerOnlyOperations = []string{"voting-config", "generate-assignments", "distributed-results/recalculate"}
+
+func postAs(t *testing.T, r *gin.Engine, eventID, operation string, caller uuid.UUID, role participant.Role) (int, map[string]any) {
+	t.Helper()
+	token, err := GenerateToken(caller, "caller@example.com", role)
+	require.NoError(t, err)
+	req := httptest.NewRequest(http.MethodPost, "/events/"+eventID+"/"+operation, nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	var body map[string]any
+	if w.Body.Len() > 0 {
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+	}
+	return w.Code, body
+}
+
+func TestRequireEventOwner_OwnerOnlyOperations(t *testing.T) {
+	evt := &event.Event{ID: uuid.New(), AuthorID: uuid.New()}
+	r := ownerRouter(evt)
+
+	t.Run("[VOT-12][RES-06] the author and an admin configure, generate assignments and recalculate", func(t *testing.T) {
+		for _, op := range ownerOnlyOperations {
+			status, _ := postAs(t, r, evt.ID.String(), op, evt.AuthorID, participant.RoleParticipant)
+			assert.Equal(t, http.StatusOK, status, "author, %s", op)
+			status, _ = postAs(t, r, evt.ID.String(), op, uuid.New(), participant.RoleAdmin)
+			assert.Equal(t, http.StatusOK, status, "admin, %s", op)
+		}
+	})
+
+	t.Run("[VOT-E19] someone who is neither the author nor an admin is refused with 403 FORBIDDEN", func(t *testing.T) {
+		for _, op := range ownerOnlyOperations {
+			status, body := postAs(t, r, evt.ID.String(), op, uuid.New(), participant.RoleParticipant)
+			assert.Equal(t, http.StatusForbidden, status, op)
+			assert.Equal(t, "FORBIDDEN", body["error"], op)
+			assert.NotEmpty(t, body["message"], op)
+		}
+	})
+
+	t.Run("[642-AC-02] a session issued with the organizer role is refused on another's event and gets through on its own", func(t *testing.T) {
+		for _, op := range ownerOnlyOperations {
+			status, body := postAs(t, r, evt.ID.String(), op, uuid.New(), legacyOrganizer)
+			assert.Equal(t, http.StatusForbidden, status, "another's event, %s", op)
+			assert.Equal(t, "FORBIDDEN", body["error"], "another's event, %s", op)
+
+			status, _ = postAs(t, r, evt.ID.String(), op, evt.AuthorID, legacyOrganizer)
+			assert.Equal(t, http.StatusOK, status, "own event, %s", op)
+		}
+	})
+}

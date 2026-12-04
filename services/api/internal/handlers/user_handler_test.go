@@ -234,7 +234,7 @@ func TestGetUser(t *testing.T) {
 		u := participant.NewParticipant("Ana", "User", "ana@example.com")
 		s.userRepo.addUser(u)
 
-		for _, role := range []participant.Role{participant.RoleParticipant, participant.RoleOrganizer} {
+		for _, role := range []participant.Role{participant.RoleParticipant, legacyOrganizer} {
 			for _, target := range []string{u.ID.String(), uuid.NewString()} {
 				w := performAs(t, http.MethodGet, s.handler.GetUser,
 					gin.Params{{Key: "user_id", Value: target}}, "", nil, uuid.New(), role)

@@ -48,7 +48,7 @@ func TestCreateEvent_CoverColor(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			s := newTestEventHandlerSet()
-			author := participant.NewOrganizer("Ana", "Author", "author@example.com")
+			author := participant.NewParticipant("Ana", "Author", "author@example.com")
 			s.userRepo.addUser(author)
 
 			w := performAuthedRequest(t, http.MethodPost, s.handler.CreateEvent, nil, author.ID.String(), createEventBody(tt.extra))
@@ -68,7 +68,7 @@ func TestCreateEvent_RejectsCoverColorOutsideThePalette(t *testing.T) {
 	for _, color := range []string{"red", "#ff0000", "Mint", " mint"} {
 		t.Run(color, func(t *testing.T) {
 			s := newTestEventHandlerSet()
-			author := participant.NewOrganizer("Ana", "Author", "author@example.com")
+			author := participant.NewParticipant("Ana", "Author", "author@example.com")
 			s.userRepo.addUser(author)
 
 			w := performAuthedRequest(t, http.MethodPost, s.handler.CreateEvent, nil, author.ID.String(),
@@ -273,7 +273,7 @@ func TestGetUserEvents_ScopeAllExposesCoverColor(t *testing.T) {
 	f.o2.CoverColor = event.CoverColorMint
 	f.p1.CoverColor = event.CoverColorPeach
 
-	code, body := f.get(t, "all", f.user.ID, participant.RoleOrganizer)
+	code, body := f.get(t, "all", f.user.ID, participant.RoleParticipant)
 	require.Equal(t, http.StatusOK, code)
 
 	byName := userEventsByName(t, body)

@@ -15,7 +15,7 @@ func RequireRole(roles ...participant.Role) gin.HandlerFunc {
 		userRole, err := GetUserRoleFromContext(c)
 		if err != nil {
 			c.JSON(401, gin.H{
-				"error": "UNAUTHORIZED",
+				"error":   "UNAUTHORIZED",
 				"message": "User role not found in context",
 			})
 			c.Abort()
@@ -33,7 +33,7 @@ func RequireRole(roles ...participant.Role) gin.HandlerFunc {
 
 		if !hasRole {
 			c.JSON(403, gin.H{
-				"error": "FORBIDDEN",
+				"error":   "FORBIDDEN",
 				"message": fmt.Sprintf("This action requires one of the following roles: %v", roles),
 			})
 			c.Abort()
@@ -45,14 +45,15 @@ func RequireRole(roles ...participant.Role) gin.HandlerFunc {
 }
 
 // RequireEventOwner is a middleware that checks if the user is the owner of the event
-// or has admin privileges
+// or has admin privileges. Any other role, the organizer of sessions issued before #642
+// included, acts only on its own events (VOT-E19, DEC-21).
 func RequireEventOwner(eventRepo postgres.EventRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		// Get user info from context
 		userID, err := GetUserIDFromContext(c)
 		if err != nil {
 			c.JSON(401, gin.H{
-				"error": "UNAUTHORIZED",
+				"error":   "UNAUTHORIZED",
 				"message": "User ID not found in context",
 			})
 			c.Abort()
@@ -62,7 +63,7 @@ func RequireEventOwner(eventRepo postgres.EventRepository) gin.HandlerFunc {
 		userRole, err := GetUserRoleFromContext(c)
 		if err != nil {
 			c.JSON(401, gin.H{
-				"error": "UNAUTHORIZED",
+				"error":   "UNAUTHORIZED",
 				"message": "User role not found in context",
 			})
 			c.Abort()
@@ -79,7 +80,7 @@ func RequireEventOwner(eventRepo postgres.EventRepository) gin.HandlerFunc {
 		eventIDStr := c.Param("event_id")
 		if eventIDStr == "" {
 			c.JSON(400, gin.H{
-				"error": "BAD_REQUEST",
+				"error":   "BAD_REQUEST",
 				"message": "Event ID is required",
 			})
 			c.Abort()
@@ -89,7 +90,7 @@ func RequireEventOwner(eventRepo postgres.EventRepository) gin.HandlerFunc {
 		eventID, err := uuid.Parse(eventIDStr)
 		if err != nil {
 			c.JSON(400, gin.H{
-				"error": "BAD_REQUEST",
+				"error":   "BAD_REQUEST",
 				"message": "Invalid event ID format",
 			})
 			c.Abort()
@@ -100,7 +101,7 @@ func RequireEventOwner(eventRepo postgres.EventRepository) gin.HandlerFunc {
 		event, err := eventRepo.GetByID(eventID.String())
 		if err != nil {
 			c.JSON(404, gin.H{
-				"error": "NOT_FOUND",
+				"error":   "NOT_FOUND",
 				"message": "Event not found",
 			})
 			c.Abort()
@@ -110,85 +111,8 @@ func RequireEventOwner(eventRepo postgres.EventRepository) gin.HandlerFunc {
 		// Check if user is the event author
 		if event.AuthorID != userID {
 			c.JSON(403, gin.H{
-				"error": "FORBIDDEN",
+				"error":   "FORBIDDEN",
 				"message": "Only the event creator or an admin can perform this action",
-			})
-			c.Abort()
-			return
-		}
-
-		c.Next()
-	}
-}
-
-// RequireEventOwnerOrOrganizer is a middleware that checks if the user is the owner of the event
-// or has admin/organizer privileges
-func RequireEventOwnerOrOrganizer(eventRepo postgres.EventRepository) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		// Get user info from context
-		userID, err := GetUserIDFromContext(c)
-		if err != nil {
-			c.JSON(401, gin.H{
-				"error": "UNAUTHORIZED",
-				"message": "User ID not found in context",
-			})
-			c.Abort()
-			return
-		}
-
-		userRole, err := GetUserRoleFromContext(c)
-		if err != nil {
-			c.JSON(401, gin.H{
-				"error": "UNAUTHORIZED",
-				"message": "User role not found in context",
-			})
-			c.Abort()
-			return
-		}
-
-		// Admins and organizers can manage events
-		if userRole == participant.RoleAdmin || userRole == participant.RoleOrganizer {
-			c.Next()
-			return
-		}
-
-		// Get event ID from URL parameter
-		eventIDStr := c.Param("event_id")
-		if eventIDStr == "" {
-			c.JSON(400, gin.H{
-				"error": "BAD_REQUEST",
-				"message": "Event ID is required",
-			})
-			c.Abort()
-			return
-		}
-
-		eventID, err := uuid.Parse(eventIDStr)
-		if err != nil {
-			c.JSON(400, gin.H{
-				"error": "BAD_REQUEST",
-				"message": "Invalid event ID format",
-			})
-			c.Abort()
-			return
-		}
-
-		// Get event from database
-		event, err := eventRepo.GetByID(eventID.String())
-		if err != nil {
-			c.JSON(404, gin.H{
-				"error": "NOT_FOUND",
-				"message": "Event not found",
-			})
-			c.Abort()
-			return
-		}
-
-		// Check if user is the event author
-		if event.AuthorID != userID {
-			c.JSON(403, gin.H{
-				"error": "FORBIDDEN",
-				"message": "Only the event creator, organizers, or admins can perform this action",
 			})
 			c.Abort()
 			return
@@ -200,7 +124,7 @@ func RequireEventOwnerOrOrganizer(eventRepo postgres.EventRepository) gin.Handle
 
 // RequireSelfParticipant lets the request through only when the session's user is the
 // participant named in the URL. Nobody acts on a participant's behalf: not the event author,
-// not an admin, not a global organizer (INS-E18, DEC-11). It runs before any stage or
+// not an admin (INS-E18, DEC-11). It runs before any stage or
 // registration check, so it never looks at the event.
 func RequireSelfParticipant() gin.HandlerFunc {
 	return func(c *gin.Context) {

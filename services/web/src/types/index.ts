@@ -4,7 +4,7 @@ export interface User {
   id: string;
   name: string;
   email: string;
-  role: 'participant' | 'organizer' | 'admin' | 'creator';
+  role: 'participant' | 'admin' | 'creator';
   joinedEventIDs: string[];
   createdEventIDs: string[];
   /**

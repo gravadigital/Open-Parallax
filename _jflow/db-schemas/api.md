@@ -38,7 +38,6 @@ Enum event_stage {
 Enum user_role {
   admin [note: 'admin']
   participant [note: 'participant']
-  organizer [note: 'organizer']
 }
 
 Enum event_participant_role {
@@ -255,6 +254,10 @@ had the columns).
 Migration 030 (#639) adds the verification of the email and `sessions_valid_from`: `email_verified_at` takes the moment
 of the deploy in the accounts with `google_id` and stays empty in the others (DEC-17, 639-AC-01); `sessions_valid_from`
 stays empty in every account, so no existing session stops being valid.
+
+Migration 031 (#642) removes the global role organizer: every account with it becomes `participant` and keeps its
+events, registrations, proposals and votes (642-AC-01); the enum `user_role` is rebuilt without the value, so the
+database rejects any write with it (DEC-21).
 
 ## Constraints DBML does not express
 

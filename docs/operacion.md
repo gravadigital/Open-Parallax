@@ -136,5 +136,9 @@ El despliegue a servidores vive en otro repositorio. Lo que necesita una instala
   deja de valer (DEC-17). Con `EMAIL_ENABLED=false` las cuentas nuevas con email y contraseña no
   pueden verificarse ni inscribirse hasta habilitar el envío y pedir otro enlace (DEC-19). Detrás de
   un proxy inverso, configurar `TRUSTED_PROXIES`.
-- El primer usuario se crea desde la web («Crear cuenta»). Los roles admin y organizer se asignan
-  escribiendo `users.role` en la base.
+- La migración 031 (#642) quita el rol global organizer: las cuentas que lo tenían pasan a
+  `participant` y conservan sus eventos, inscripciones, propuestas y votos; no se les avisa. Sus
+  sesiones abiertas siguen valiendo hasta vencer (24 horas), pero ya solo actúan sobre los eventos de
+  los que son autoras (DEC-21). Desde ahí la base rechaza escribir `organizer` en `users.role`.
+- El primer usuario se crea desde la web («Crear cuenta»). El rol admin se asigna escribiendo
+  `users.role` en la base; es el único rol global además de `participant`.

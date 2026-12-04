@@ -64,7 +64,7 @@ func TestGetAllEvents_NeverListsCreationEvenForItsAuthor(t *testing.T) {
 		}
 	}
 
-	w := performAs(t, http.MethodGet, s.handler.GetAllEvents, nil, "limit=100", nil, draftAuthor, participant.RoleOrganizer)
+	w := performAs(t, http.MethodGet, s.handler.GetAllEvents, nil, "limit=100", nil, draftAuthor, participant.RoleParticipant)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	assert.NotContains(t, listNames(t, w), "Borrador Uno")
 }
@@ -160,7 +160,7 @@ type updateFixture struct {
 
 func newUpdateFixture(stage event.Stage, registered int) updateFixture {
 	s := newTestEventHandlerSet()
-	author := participant.NewOrganizer("Ana", "Author", "author@example.com")
+	author := participant.NewParticipant("Ana", "Author", "author@example.com")
 	s.userRepo.addUser(author)
 	e := event.NewEvent("Semana de la Ciencia", "Observación guiada de cielo profundo.", author.ID, time.Now(), time.Now().AddDate(0, 0, 5), "Astro Club")
 	e.Stage = stage
@@ -173,7 +173,7 @@ func newUpdateFixture(stage event.Stage, registered int) updateFixture {
 
 func (f updateFixture) patch(t *testing.T, body interface{}) *httptest.ResponseRecorder {
 	t.Helper()
-	return performAs(t, http.MethodPatch, f.s.handler.UpdateEvent, eventParams(f.evt), "", body, f.author.ID, participant.RoleOrganizer)
+	return performAs(t, http.MethodPatch, f.s.handler.UpdateEvent, eventParams(f.evt), "", body, f.author.ID, participant.RoleParticipant)
 }
 
 func TestUpdateEvent_Success(t *testing.T) {

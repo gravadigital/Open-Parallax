@@ -87,6 +87,14 @@ func (h *GoogleAuthHandler) VerifyGoogleToken(c *gin.Context) {
 	}
 
 	resolution, err := resolveUser(profile, h.userRepo)
+	if errors.Is(err, ErrGoogleIdentityMismatch) {
+		h.log.Warn("google sign-in refused: the account of the email has another google identity")
+		c.JSON(http.StatusConflict, gin.H{
+			"error": "The account of this email is linked to another Google account",
+			"code":  "GOOGLE_IDENTITY_MISMATCH",
+		})
+		return
+	}
 	if err != nil {
 		h.log.Error("failed to resolve user", "error", err, "email", profile.Email)
 		c.JSON(http.StatusInternalServerError, gin.H{
@@ -109,8 +117,9 @@ func (h *GoogleAuthHandler) VerifyGoogleToken(c *gin.Context) {
 
 		h.log.Info("existing google user authenticated", "user_id", resolution.User.ID, "email", resolution.User.Email)
 		c.JSON(http.StatusOK, gin.H{
-			"status": "existing_user",
-			"token":  token,
+			"status":           "existing_user",
+			"token":            token,
+			"password_removed": resolution.PasswordRemoved,
 			"user": gin.H{
 				"id":       resolution.User.ID,
 				"email":    resolution.User.Email,

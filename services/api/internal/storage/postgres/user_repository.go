@@ -7,11 +7,16 @@ import (
 
 	"github.com/charmbracelet/log"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 	"gorm.io/gorm"
 
 	"github.com/gravadigital/openparallax/api/internal/domain/participant"
 	"github.com/gravadigital/openparallax/api/internal/logger"
 )
+
+// ErrGoogleIdentityAlreadyLinked is returned by LinkGoogleIdentity when the account already has a
+// Google identity, linked before or by a simultaneous sign-in (GAR-18).
+var ErrGoogleIdentityAlreadyLinked = errors.New("account already has a google identity linked")
 
 // PostgresUserRepository implements UserRepository using GORM
 type PostgresUserRepository struct {
@@ -182,6 +187,37 @@ func (r *PostgresUserRepository) GetAllPaginated(params PaginationParams) (*Pagi
 		"returned_count", len(users))
 
 	return result, nil
+}
+
+// LinkGoogleIdentity is a single conditional UPDATE: the row lock taken by the subquery makes a
+// simultaneous link wait, and once it commits the condition on google_id no longer holds, so only
+// one identity is ever stored and the password goes with the same write (GAR-18). The subquery
+// returns whether the row had a password before the update.
+func (r *PostgresUserRepository) LinkGoogleIdentity(userID uuid.UUID, googleID string) (bool, error) {
+	var hadPassword []bool
+	err := r.db.Raw(`
+		UPDATE users AS u
+		SET google_id = ?, password_hash = NULL, updated_at = NOW()
+		FROM (
+			SELECT id, (password_hash IS NOT NULL AND password_hash <> '') AS had_password
+			FROM users WHERE id = ? FOR UPDATE
+		) AS old
+		WHERE u.id = old.id AND u.google_id IS NULL
+		RETURNING old.had_password`, googleID, userID).Scan(&hadPassword).Error
+	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == uniqueViolation {
+			// The identity was stored on this account (or another) by a simultaneous sign-in.
+			return false, ErrGoogleIdentityAlreadyLinked
+		}
+		r.log.Error("failed to link google identity", "id", userID, "error", err)
+		return false, fmt.Errorf("failed to link google identity: %w", err)
+	}
+	if len(hadPassword) == 0 {
+		return false, ErrGoogleIdentityAlreadyLinked
+	}
+	r.log.Info("google identity linked", "id", userID, "password_removed", hadPassword[0])
+	return hadPassword[0], nil
 }
 
 func (r *PostgresUserRepository) Update(user *participant.User) error {

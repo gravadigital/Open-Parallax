@@ -146,6 +146,26 @@ func TestAuthenticateUser_RejectsWrongPassword(t *testing.T) {
 	assert.Equal(t, "INVALID_CREDENTIALS", jsonBody(t, w)["code"])
 }
 
+func TestAuthenticateUser_RejectsAccountLinkedToGoogle(t *testing.T) {
+	t.Run("[ACC-E5][ACC-04] once Google is linked by the email, the password that was set no longer signs in", func(t *testing.T) {
+		s := newTestUserHandlerSet()
+		u := participant.NewParticipant("Ana", "User", "ana@example.com")
+		u.ID = uuid.New()
+		require.NoError(t, u.SetPassword("attacker-password"))
+		s.userRepo.addUser(u)
+
+		_, err := resolveUser(&GoogleProfile{GoogleID: "g-owner", Email: "ana@example.com", Name: "Ana"}, s.userRepo)
+		require.NoError(t, err)
+
+		body := map[string]interface{}{"email": "ana@example.com", "password": "attacker-password"}
+		w := performRequest(t, http.MethodPost, s.handler.AuthenticateUser, nil, "", body)
+
+		assert.Equal(t, http.StatusUnauthorized, w.Code)
+		assert.Equal(t, "OAUTH_ACCOUNT_NO_PASSWORD", jsonBody(t, w)["code"])
+		assert.Empty(t, jsonBody(t, w)["token"])
+	})
+}
+
 func TestAuthenticateUser_RejectsOAuthAccountWithoutPassword(t *testing.T) {
 	s := newTestUserHandlerSet()
 	googleID := "google-123"

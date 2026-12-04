@@ -23,6 +23,10 @@ type Config struct {
 		Port        string
 		GinMode     string
 		FrontendURL string
+		// TrustedProxies are the addresses (IPs or CIDRs, comma separated) of the reverse proxies
+		// whose X-Forwarded-For identifies the client for the rate limits. Empty: none, the client
+		// is the address that connects.
+		TrustedProxies string
 	}
 
 	Upload struct {
@@ -59,6 +63,13 @@ type Config struct {
 		Secure       bool // true = SSL/TLS directo (puerto 465), false = STARTTLS (puerto 587)
 	}
 
+	// EmailVerification holds the parameters of the email verification link (ACC-13, ACC-14, ACC-E24).
+	EmailVerification struct {
+		TTLHours              int // vencimiento del enlace de verificación
+		ResendIntervalSeconds int // intervalo entre enlaces de verificación, per account
+		RateLimitPerMinute    int // límite de intentos de verificación, per client
+	}
+
 	Google struct {
 		ClientID string
 		// Endpoints used to verify access tokens. They default to Google's and are
@@ -88,6 +99,7 @@ func Load() *Config {
 	config.Server.Port = getEnv("PORT", "8080")
 	config.Server.GinMode = getEnv("GIN_MODE", "debug")
 	config.Server.FrontendURL = getEnv("FRONTEND_URL", "http://localhost:3000")
+	config.Server.TrustedProxies = getEnv("TRUSTED_PROXIES", "")
 
 	config.Upload.Dir = getEnv("UPLOADS_DIR", "./uploads")
 	config.Upload.MaxFileSize = getEnvAsInt64("MAX_FILE_SIZE", 10485760)
@@ -115,6 +127,9 @@ func Load() *Config {
 	config.Email.FromAddress = getEnv("EMAIL_FROM", "")
 	config.Email.FromName = getEnv("EMAIL_FROM_NAME", "OpenParallax")
 	config.Email.Secure = getEnvAsBool("SMTP_SECURE", false)
+	config.EmailVerification.TTLHours = int(getEnvAsInt64("EMAIL_VERIFICATION_TTL_HOURS", 24))
+	config.EmailVerification.ResendIntervalSeconds = int(getEnvAsInt64("EMAIL_VERIFICATION_RESEND_INTERVAL_SECONDS", 60))
+	config.EmailVerification.RateLimitPerMinute = int(getEnvAsInt64("EMAIL_VERIFICATION_RATE_LIMIT_PER_MINUTE", 20))
 	config.Google.ClientID = getEnv("GOOGLE_CLIENT_ID", "")
 	config.Google.TokenInfoURL = getEnv("GOOGLE_TOKENINFO_URL", "https://oauth2.googleapis.com/tokeninfo")
 	config.Google.UserInfoURL = getEnv("GOOGLE_USERINFO_URL", "https://www.googleapis.com/oauth2/v3/userinfo")
@@ -128,6 +143,15 @@ func Load() *Config {
 func (c *Config) Validate() error {
 	if c.Auth.JWTSecret == "" {
 		return errors.New("JWT_SECRET is required: set it to a long random value (the Makefile and docker-compose.yml set one for local development)")
+	}
+	if c.EmailVerification.TTLHours <= 0 {
+		return errors.New("EMAIL_VERIFICATION_TTL_HOURS must be a whole number of hours greater than 0")
+	}
+	if c.EmailVerification.ResendIntervalSeconds <= 0 {
+		return errors.New("EMAIL_VERIFICATION_RESEND_INTERVAL_SECONDS must be a whole number of seconds greater than 0")
+	}
+	if c.EmailVerification.RateLimitPerMinute <= 0 {
+		return errors.New("EMAIL_VERIFICATION_RATE_LIMIT_PER_MINUTE must be a whole number greater than 0")
 	}
 	return nil
 }

@@ -143,6 +143,36 @@ func (s *EmailService) SendPasswordResetEmail(toEmail, resetURL string) error {
 	return s.send([]string{toEmail}, passwordResetSubject(), passwordResetBody(resetURL))
 }
 
+// Enabled tells whether emails are sent (EMAIL_ENABLED).
+func (s *EmailService) Enabled() bool {
+	return s.cfg.Email.Enabled
+}
+
+// SendEmailVerification sends the link that verifies the email of an account (NOT-12). Unlike the
+// notices, a failure is returned: the caller undoes what it saved (GAR-21). With emails disabled it
+// sends nothing and returns nil.
+func (s *EmailService) SendEmailVerification(toEmail, verifyURL string, ttlHours int) error {
+	if !s.cfg.Email.Enabled {
+		s.log.Debug("email disabled, skipping email verification", "to", toEmail)
+		return nil
+	}
+	client, err := s.newClient()
+	if err != nil {
+		return err
+	}
+	defer client.Close()
+	subject := headerValue(emailVerificationSubject())
+	if err := s.sendOne(client, toEmail, subject, emailVerificationBody(verifyURL, ttlHours)); err != nil {
+		s.log.Warn("failed to send email verification", "recipient", toEmail, "error", err)
+		return err
+	}
+	if err := client.Quit(); err != nil {
+		s.log.Warn("SMTP QUIT failed after the email verification", "error", err)
+	}
+	s.log.Info("email verification sent", "recipient", toEmail)
+	return nil
+}
+
 // send abre una única conexión SMTP y envía un correo individual a cada destinatario.
 // Cada participante solo ve su propio email en el campo To.
 func (s *EmailService) send(recipients []string, subject, body string) error {

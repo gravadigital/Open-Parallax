@@ -8,6 +8,7 @@ import (
 	"os"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -66,7 +67,7 @@ func TestLinkGoogleIdentity(t *testing.T) {
 		id := insertLinkTestUser(t, db, &hash, nil)
 		sub := "g-" + uuid.NewString()
 
-		removed, err := repo.LinkGoogleIdentity(id, sub)
+		removed, err := repo.LinkGoogleIdentity(id, sub, time.Now())
 		require.NoError(t, err)
 		assert.True(t, removed)
 		row := readLinkedRow(t, db, id)
@@ -79,7 +80,7 @@ func TestLinkGoogleIdentity(t *testing.T) {
 		id := insertLinkTestUser(t, db, nil, nil)
 		sub := "g-" + uuid.NewString()
 
-		removed, err := repo.LinkGoogleIdentity(id, sub)
+		removed, err := repo.LinkGoogleIdentity(id, sub, time.Now())
 		require.NoError(t, err)
 		assert.False(t, removed)
 		row := readLinkedRow(t, db, id)
@@ -92,7 +93,7 @@ func TestLinkGoogleIdentity(t *testing.T) {
 		original := "g-" + uuid.NewString()
 		id := insertLinkTestUser(t, db, &hash, &original)
 
-		_, err := repo.LinkGoogleIdentity(id, "g-"+uuid.NewString())
+		_, err := repo.LinkGoogleIdentity(id, "g-"+uuid.NewString(), time.Now())
 		assert.True(t, errors.Is(err, ErrGoogleIdentityAlreadyLinked), "got %v", err)
 		row := readLinkedRow(t, db, id)
 		require.NotNil(t, row.GoogleID)
@@ -117,7 +118,7 @@ func TestLinkGoogleIdentity(t *testing.T) {
 			go func(i int) {
 				defer done.Done()
 				start.Wait()
-				removed[i], errs[i] = repo.LinkGoogleIdentity(id, subs[i])
+				removed[i], errs[i] = repo.LinkGoogleIdentity(id, subs[i], time.Now())
 			}(i)
 		}
 		start.Done()

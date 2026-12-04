@@ -191,19 +191,23 @@ func (r *PostgresUserRepository) GetAllPaginated(params PaginationParams) (*Pagi
 
 // LinkGoogleIdentity is a single conditional UPDATE: the row lock taken by the subquery makes a
 // simultaneous link wait, and once it commits the condition on google_id no longer holds, so only
-// one identity is ever stored and the password goes with the same write (GAR-18). The subquery
-// returns whether the row had a password before the update.
-func (r *PostgresUserRepository) LinkGoogleIdentity(userID uuid.UUID, googleID string) (bool, error) {
+// one identity is ever stored, and the password, the verification of the email and the sessions
+// issued before now go with the same write (GAR-18, INV-15). The subquery returns whether the row
+// had a password before the update.
+func (r *PostgresUserRepository) LinkGoogleIdentity(userID uuid.UUID, googleID string, now time.Time) (bool, error) {
 	var hadPassword []bool
 	err := r.db.Raw(`
 		UPDATE users AS u
-		SET google_id = ?, password_hash = NULL, updated_at = NOW()
+		SET google_id = ?, password_hash = NULL,
+		    email_verified_at = COALESCE(u.email_verified_at, ?),
+		    email_verification_token_hash = NULL, email_verification_expires_at = NULL,
+		    sessions_valid_from = ?, updated_at = NOW()
 		FROM (
 			SELECT id, (password_hash IS NOT NULL AND password_hash <> '') AS had_password
 			FROM users WHERE id = ? FOR UPDATE
 		) AS old
 		WHERE u.id = old.id AND u.google_id IS NULL
-		RETURNING old.had_password`, googleID, userID).Scan(&hadPassword).Error
+		RETURNING old.had_password`, googleID, now, now, userID).Scan(&hadPassword).Error
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == uniqueViolation {
@@ -464,13 +468,17 @@ func (r *PostgresUserRepository) SavePasswordResetToken(user *participant.User) 
 	}).Error
 }
 
-// ClearPasswordResetToken clears the token fields and saves the new password hash.
-func (r *PostgresUserRepository) ClearPasswordResetToken(user *participant.User) error {
-	return r.db.Model(user).Updates(map[string]interface{}{
-		"password_hash":             user.PasswordHash,
-		"password_reset_token":      nil,
-		"password_reset_expires_at": nil,
-	}).Error
+// ClearPasswordResetToken clears the token fields and saves the new password hash, and in the same
+// write marks the email verified and invalidates the sessions issued before now (ACC-06, ACC-15,
+// INV-15, GAR-20): the reset link proved the email belongs to whoever sets the password.
+func (r *PostgresUserRepository) ClearPasswordResetToken(user *participant.User, now time.Time) error {
+	return r.db.Exec(`
+		UPDATE users
+		SET password_hash = ?, password_reset_token = NULL, password_reset_expires_at = NULL,
+		    email_verified_at = COALESCE(email_verified_at, ?),
+		    email_verification_token_hash = NULL, email_verification_expires_at = NULL,
+		    sessions_valid_from = ?, updated_at = NOW()
+		WHERE id = ?`, user.PasswordHash, now, now, user.ID).Error
 }
 
 // GetByResetToken busca un usuario por su token de reset de contraseña.

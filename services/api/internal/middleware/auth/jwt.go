@@ -28,10 +28,69 @@ func SetSecret(secret string) error {
 
 // Claims represents the JWT claims
 type Claims struct {
-	UserID string            `json:"user_id"`
-	Email  string            `json:"email"`
-	Role   participant.Role  `json:"role"`
+	UserID string           `json:"user_id"`
+	Email  string           `json:"email"`
+	Role   participant.Role `json:"role"`
+	// IssuedAtMs is the moment of issue in Unix milliseconds: iat has whole seconds, too coarse to
+	// tell a session issued right after a credential change from one issued before (GAR-20).
+	// Sessions issued before #639 lack it and are compared by iat.
+	IssuedAtMs int64 `json:"iat_ms,omitempty"`
 	jwt.RegisteredClaims
+}
+
+// SessionStore reads the moment from which an account's sessions are valid (INV-15). found is
+// false when no account has the id.
+type SessionStore interface {
+	SessionsValidFrom(userID uuid.UUID) (validFrom *time.Time, found bool, err error)
+}
+
+// sessionStore is set by main (SetSessionStore) before serving. Without one no session is
+// compared, as in unit tests of handlers that never go through the database.
+var sessionStore SessionStore
+
+// SetSessionStore sets where the middlewares read the validity of the sessions (GAR-20).
+func SetSessionStore(s SessionStore) {
+	sessionStore = s
+}
+
+// sessionCheck is the result of comparing a session with its account.
+type sessionCheck int
+
+const (
+	sessionValid sessionCheck = iota
+	sessionRevoked
+	sessionCheckFailed
+)
+
+// checkSessionValidity compares when the session was issued with the account's sessions_valid_from,
+// read from the database on this request (GAR-20, INV-15). A session of an account that does not
+// exist is left to the handler (EVE-E8).
+func checkSessionValidity(claims *Claims) sessionCheck {
+	if sessionStore == nil {
+		return sessionValid
+	}
+	userID, err := uuid.Parse(claims.UserID)
+	if err != nil {
+		return sessionValid // the handlers reject an unreadable identity on their own (EVE-E8)
+	}
+	validFrom, found, err := sessionStore.SessionsValidFrom(userID)
+	if err != nil {
+		return sessionCheckFailed
+	}
+	if !found || validFrom == nil {
+		return sessionValid
+	}
+	if claims.IssuedAtMs > 0 {
+		if claims.IssuedAtMs < validFrom.UnixMilli() {
+			return sessionRevoked
+		}
+		return sessionValid
+	}
+	// A session from before #639: issued in the same second as the change counts as earlier.
+	if claims.IssuedAt == nil || !claims.IssuedAt.Time.After(validFrom.Truncate(time.Second)) {
+		return sessionRevoked
+	}
+	return sessionValid
 }
 
 // GenerateToken generates a JWT token for a user
@@ -41,16 +100,18 @@ func GenerateToken(userID uuid.UUID, email string, role participant.Role) (strin
 	}
 
 	// Token expires in 24 hours
-	expirationTime := time.Now().Add(24 * time.Hour)
+	now := time.Now()
+	expirationTime := now.Add(24 * time.Hour)
 
 	claims := &Claims{
-		UserID: userID.String(),
-		Email:  email,
-		Role:   role,
+		UserID:     userID.String(),
+		Email:      email,
+		Role:       role,
+		IssuedAtMs: now.UnixMilli(),
 		RegisteredClaims: jwt.RegisteredClaims{
 			ExpiresAt: jwt.NewNumericDate(expirationTime),
-			IssuedAt:  jwt.NewNumericDate(time.Now()),
-			NotBefore: jwt.NewNumericDate(time.Now()),
+			IssuedAt:  jwt.NewNumericDate(now),
+			NotBefore: jwt.NewNumericDate(now),
 			Issuer:    "openparallax-api",
 		},
 	}
@@ -126,6 +187,23 @@ func JWTAuthMiddleware() gin.HandlerFunc {
 			return
 		}
 
+		switch checkSessionValidity(claims) {
+		case sessionRevoked:
+			c.JSON(401, gin.H{
+				"error":   "UNAUTHORIZED",
+				"message": "Invalid token: the session was issued before the last credential change of the account",
+			})
+			c.Abort()
+			return
+		case sessionCheckFailed:
+			c.JSON(500, gin.H{
+				"error": "Failed to check the session",
+				"code":  "DB_ERROR",
+			})
+			c.Abort()
+			return
+		}
+
 		// Store claims in context for handlers to use
 		c.Set("user_id", claims.UserID)
 		c.Set("user_email", claims.Email)
@@ -149,7 +227,7 @@ func bearerToken(header string) (string, bool) {
 func OptionalJWTAuthMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if tokenString, ok := bearerToken(c.GetHeader("Authorization")); ok {
-			if claims, err := ValidateToken(tokenString); err == nil {
+			if claims, err := ValidateToken(tokenString); err == nil && checkSessionValidity(claims) == sessionValid {
 				c.Set("user_id", claims.UserID)
 				c.Set("user_email", claims.Email)
 				c.Set("user_role", claims.Role)

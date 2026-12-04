@@ -85,14 +85,29 @@ type UserRepository interface {
 	// LinkGoogleIdentity links googleID to the account and removes its password in one write, only
 	// while the account has no Google identity (ACC-04, GAR-18). It reports whether a password was
 	// removed, and returns ErrGoogleIdentityAlreadyLinked when the account already has one.
-	LinkGoogleIdentity(userID uuid.UUID, googleID string) (passwordRemoved bool, err error)
+	// The same write marks the email verified and invalidates the sessions issued before now
+	// (ACC-15, INV-15).
+	LinkGoogleIdentity(userID uuid.UUID, googleID string, now time.Time) (passwordRemoved bool, err error)
+	// CreateWithEmailVerification saves the account and its verification link, sends it with send
+	// and commits only if it was sent (GAR-21); verification nil saves the account without a link.
+	CreateWithEmailVerification(user *participant.User, verification *EmailVerification, send func() error) error
+	// VerifyEmail consumes a verification link (ACC-13): ErrVerificationTokenInvalid or
+	// ErrVerificationTokenExpired when it cannot.
+	VerifyEmail(tokenHash string, now time.Time) (uuid.UUID, error)
+	// RenewEmailVerification replaces the link and sends it, under the account's row lock (ACC-14):
+	// ErrEmailAlreadyVerified, *VerificationTooSoonError, ErrEmailSend, ErrUserNotFound.
+	RenewEmailVerification(userID uuid.UUID, verification EmailVerification, interval time.Duration, send func() error) error
+	// SessionsValidFrom is read on every request with a session (GAR-20).
+	SessionsValidFrom(userID uuid.UUID) (validFrom *time.Time, found bool, err error)
 	Delete(id string) error
 	GetEventParticipants(eventID string) ([]*participant.UserWithEventRole, error)
 	GetEventParticipantsPaginated(eventID string, params PaginationParams) (*PaginatedResult, error)
 	UsernameExists(username string) (bool, error)
 	GetByResetToken(token string) (*participant.User, error)
 	SavePasswordResetToken(user *participant.User) error
-	ClearPasswordResetToken(user *participant.User) error
+	// ClearPasswordResetToken saves the new password, consumes the reset link, marks the email
+	// verified and invalidates the sessions issued before now, in one write (ACC-06, INV-15).
+	ClearPasswordResetToken(user *participant.User, now time.Time) error
 }
 
 // AttachmentRepository define los métodos para interactuar con los archivos adjuntos

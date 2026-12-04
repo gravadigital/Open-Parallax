@@ -175,12 +175,11 @@ func TestRegisterParticipant_HiddenInCreationDoesNotRevealStage(t *testing.T) {
 	draft := newDraftEvent(uuid.New())
 	s.eventRepo.addEvent(draft)
 
-	body := map[string]interface{}{"participant_name": "Luz Pérez", "participant_email": "luz@example.com"}
-	w := performAs(t, http.MethodPost, s.handler.RegisterParticipant, eventParams(draft), "", body, uuid.Nil, "")
+	luz := verifiedParticipant(s.userRepo, "Luz Pérez", "luz@example.com")
+	w := performAs(t, http.MethodPost, s.handler.RegisterParticipant, eventParams(draft), "", nil, luz.ID, participant.RoleParticipant)
 
 	assertEventNotFound(t, w)
-	_, err := s.userRepo.GetByEmail("luz@example.com")
-	assert.Error(t, err, "no user may be created for a hidden event")
+	assert.Empty(t, s.eventRepo.addedParticipants(draft.ID.String()), "nobody is registered in a hidden event")
 }
 
 func TestGetEventAttachments_HiddenInCreation(t *testing.T) {

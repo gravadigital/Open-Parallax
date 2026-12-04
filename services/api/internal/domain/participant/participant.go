@@ -2,6 +2,7 @@ package participant
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
 	"time"
@@ -41,6 +42,15 @@ type User struct {
 	Role                    Role       `json:"role" gorm:"type:varchar(20);not null;default:'participant'"`
 	PasswordResetToken      *string    `json:"-" gorm:"column:password_reset_token;uniqueIndex"`
 	PasswordResetExpiresAt  *time.Time `json:"-" gorm:"column:password_reset_expires_at"`
+	// EmailVerifiedAt is when the email was verified: with the verification link, with Google or
+	// with the password reset link (ACC-13, ACC-15). Nil while unverified.
+	EmailVerifiedAt *time.Time `json:"-" gorm:"column:email_verified_at"`
+	// The verification link: only the SHA-256 hash of its token is stored, one per account.
+	EmailVerificationTokenHash *string    `json:"-" gorm:"column:email_verification_token_hash;uniqueIndex"`
+	EmailVerificationExpiresAt *time.Time `json:"-" gorm:"column:email_verification_expires_at"`
+	EmailVerificationSentAt    *time.Time `json:"-" gorm:"column:email_verification_sent_at"`
+	// SessionsValidFrom: a session issued before it is not valid (INV-15).
+	SessionsValidFrom *time.Time `json:"-" gorm:"column:sessions_valid_from"`
 	CreatedAt    time.Time `json:"created_at" gorm:"autoCreateTime"`
 	UpdatedAt    time.Time `json:"updated_at" gorm:"autoUpdateTime"`
 }
@@ -143,6 +153,28 @@ func (u *User) IsPasswordResetTokenValid() bool {
 	return u.PasswordResetToken != nil &&
 		u.PasswordResetExpiresAt != nil &&
 		time.Now().Before(*u.PasswordResetExpiresAt)
+}
+
+// IsEmailVerified tells whether the account proved it receives its email (DEC-16).
+func (u *User) IsEmailVerified() bool {
+	return u.EmailVerifiedAt != nil
+}
+
+// NewEmailVerificationToken returns a random token for the verification link (256 bits, hex) and
+// the hash under which it is stored: the token itself is never stored.
+func NewEmailVerificationToken() (token, hash string, err error) {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", "", fmt.Errorf("failed to generate verification token: %w", err)
+	}
+	token = hex.EncodeToString(b)
+	return token, HashEmailVerificationToken(token), nil
+}
+
+// HashEmailVerificationToken is the SHA-256 hash, in hex, under which a verification token is stored.
+func HashEmailVerificationToken(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
 }
 
 // UpdateRole safely updates the user role with validation

@@ -198,25 +198,60 @@ func TestAuthenticateUser_RejectsEventSignupAccountWithoutPassword(t *testing.T)
 // GetUser
 // ---------------------------------------------------------------------------
 
-func TestGetUser_RejectsMissing(t *testing.T) {
-	s := newTestUserHandlerSet()
-	w := performRequest(t, http.MethodGet, s.handler.GetUser,
-		gin.Params{{Key: "user_id", Value: uuid.New().String()}}, "", nil)
+func TestGetUser(t *testing.T) {
+	t.Run("[ACC-08] a user reads their own account", func(t *testing.T) {
+		s := newTestUserHandlerSet()
+		u := participant.NewParticipant("Ana", "User", "ana@example.com")
+		s.userRepo.addUser(u)
 
-	assert.Equal(t, http.StatusNotFound, w.Code)
-}
+		w := performAs(t, http.MethodGet, s.handler.GetUser,
+			gin.Params{{Key: "user_id", Value: u.ID.String()}}, "", nil, u.ID, participant.RoleParticipant)
 
-func TestGetUser_Success(t *testing.T) {
-	s := newTestUserHandlerSet()
-	u := participant.NewParticipant("Ana", "User", "ana@example.com")
-	s.userRepo.addUser(u)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		data := jsonBody(t, w)["user"].(map[string]interface{})
+		assert.Equal(t, u.ID.String(), data["id"])
+		assert.Equal(t, "Ana", data["name"])
+		assert.Equal(t, "User", data["lastname"])
+		assert.Equal(t, "ana@example.com", data["email"])
+		assert.Equal(t, "participant", data["role"])
+		assert.NotEmpty(t, data["created_at"])
+	})
 
-	w := performRequest(t, http.MethodGet, s.handler.GetUser,
-		gin.Params{{Key: "user_id", Value: u.ID.String()}}, "", nil)
+	t.Run("[ACC-08] an administrator reads any account", func(t *testing.T) {
+		s := newTestUserHandlerSet()
+		u := participant.NewParticipant("Ana", "User", "ana@example.com")
+		s.userRepo.addUser(u)
 
-	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-	data := jsonBody(t, w)["user"].(map[string]interface{})
-	assert.Equal(t, "ana@example.com", data["email"])
+		w := performAs(t, http.MethodGet, s.handler.GetUser,
+			gin.Params{{Key: "user_id", Value: u.ID.String()}}, "", nil, uuid.New(), participant.RoleAdmin)
+
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		assert.Equal(t, "ana@example.com", jsonBody(t, w)["user"].(map[string]interface{})["email"])
+	})
+
+	t.Run("[ACC-E23] a user who is not an administrator reading another account gets 403 FORBIDDEN, whether it exists or not", func(t *testing.T) {
+		s := newTestUserHandlerSet()
+		u := participant.NewParticipant("Ana", "User", "ana@example.com")
+		s.userRepo.addUser(u)
+
+		for _, role := range []participant.Role{participant.RoleParticipant, participant.RoleOrganizer} {
+			for _, target := range []string{u.ID.String(), uuid.NewString()} {
+				w := performAs(t, http.MethodGet, s.handler.GetUser,
+					gin.Params{{Key: "user_id", Value: target}}, "", nil, uuid.New(), role)
+				assert.Equal(t, http.StatusForbidden, w.Code)
+				assert.Equal(t, "FORBIDDEN", jsonBody(t, w)["code"])
+				assert.NotContains(t, w.Body.String(), "ana@example.com")
+			}
+		}
+	})
+
+	t.Run("[ACC-E12] an administrator reading an account that does not exist gets 404 USER_NOT_FOUND", func(t *testing.T) {
+		s := newTestUserHandlerSet()
+		w := performAs(t, http.MethodGet, s.handler.GetUser,
+			gin.Params{{Key: "user_id", Value: uuid.NewString()}}, "", nil, uuid.New(), participant.RoleAdmin)
+		assert.Equal(t, http.StatusNotFound, w.Code)
+		assert.Equal(t, "USER_NOT_FOUND", jsonBody(t, w)["code"])
+	})
 }
 
 // ---------------------------------------------------------------------------

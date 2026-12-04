@@ -19,6 +19,7 @@ import (
 	"github.com/gravadigital/openparallax/api/internal/domain/vote"
 	"github.com/gravadigital/openparallax/api/internal/email"
 	"github.com/gravadigital/openparallax/api/internal/logger"
+	"github.com/gravadigital/openparallax/api/internal/middleware/auth"
 	"github.com/gravadigital/openparallax/api/internal/storage/postgres"
 )
 
@@ -1055,12 +1056,10 @@ func (h *EventHandler) UpdateEstimatedEndDate(c *gin.Context) {
 	})
 }
 
-type RegisterParticipantRequest struct {
-	ParticipantName  string `json:"participant_name" binding:"required,min=2,max=100"`
-	ParticipantEmail string `json:"participant_email" binding:"required,email"`
-}
-
-// RegisterParticipant handles POST /api/events/{event_id}/register
+// RegisterParticipant handles POST /api/v1/events/{event_id}/register: the account of the session
+// registers itself (INS-01, DEC-15). The body is ignored: no name or email sent by the caller is
+// used and no account is created. The stage and the pause are checked before reading the account;
+// the author, the previous registration, the verified email and the quota after (INS-03, GAR-19).
 func (h *EventHandler) RegisterParticipant(c *gin.Context) {
 	eventID := c.Param("event_id")
 
@@ -1087,14 +1086,9 @@ func (h *EventHandler) RegisterParticipant(c *gin.Context) {
 		return
 	}
 
-	var req RegisterParticipantRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		h.log.Warn("invalid request payload for participant registration", "error", err)
-		c.JSON(http.StatusBadRequest, gin.H{
-			"error":   "Invalid request payload",
-			"code":    "INVALID_PAYLOAD",
-			"details": err.Error(),
-		})
+	sessionUserID, err := auth.GetUserIDFromContext(c)
+	if err != nil {
+		respondInvalidSession(c)
 		return
 	}
 
@@ -1139,30 +1133,21 @@ func (h *EventHandler) RegisterParticipant(c *gin.Context) {
 		return
 	}
 
-	existingUser, err := h.userRepo.GetByEmail(req.ParticipantEmail)
+	// The account of the session, read from the database: whether its email is verified is never
+	// taken from the token (GAR-19).
+	existingUser, err := h.userRepo.GetByID(sessionUserID.String())
 	if err != nil {
-		// User doesn't exist, create a new one
-		h.log.Debug("creating new user", "email", req.ParticipantEmail, "name", req.ParticipantName)
-
-		newUser := &participant.User{
-			ID:    uuid.New(),
-			Name:  req.ParticipantName,
-			Email: req.ParticipantEmail,
-			Role:  participant.RoleParticipant,
-		}
-
-		if err := h.userRepo.Create(newUser); err != nil {
-			h.log.Error("failed to create participant", "email", req.ParticipantEmail, "error", err)
-			c.JSON(http.StatusInternalServerError, gin.H{
-				"error": "Failed to create participant",
-				"code":  "USER_CREATE_ERROR",
-			})
+		if strings.HasPrefix(err.Error(), "user not found") {
+			h.log.Warn("registration with a session whose account does not exist", "user_id", sessionUserID)
+			respondInvalidSession(c)
 			return
 		}
-		existingUser = newUser
-		h.log.Info("new user created", "user_id", newUser.ID, "email", newUser.Email)
-	} else {
-		h.log.Debug("using existing user", "user_id", existingUser.ID, "email", existingUser.Email)
+		h.log.Error("failed to read the account of the session", "user_id", sessionUserID, "error", err)
+		c.JSON(http.StatusInternalServerError, gin.H{
+			"error": "Failed to read the account",
+			"code":  "RETRIEVAL_ERROR",
+		})
+		return
 	}
 
 	// Prevent event creator from registering as participant
@@ -1192,6 +1177,16 @@ func (h *EventHandler) RegisterParticipant(c *gin.Context) {
 				return
 			}
 		}
+	}
+
+	// Only an account that proved it receives its email registers (INV-14, DEC-16).
+	if !existingUser.IsEmailVerified() {
+		h.log.Warn("registration attempt with an unverified email", "event_id", eventID, "user_id", existingUser.ID.String())
+		c.JSON(http.StatusForbidden, gin.H{
+			"error": "Verify your email before registering for an event",
+			"code":  "EMAIL_NOT_VERIFIED",
+		})
+		return
 	}
 
 	// Check maximum participants limit
@@ -1266,7 +1261,8 @@ func (h *EventHandler) RegisterParticipant(c *gin.Context) {
 	})
 }
 
-// GetEventParticipants handles GET /api/events/{event_id}/participants
+// GetEventParticipants handles GET /api/events/{event_id}/participants: the registered participants
+// with their email, for the author and the administrators only (DEC-20).
 func (h *EventHandler) GetEventParticipants(c *gin.Context) {
 	eventID := c.Param("event_id")
 
@@ -1308,8 +1304,7 @@ func (h *EventHandler) GetEventParticipants(c *gin.Context) {
 		return
 	}
 
-	// Authentication enforced by JWT middleware
-	// Any authenticated user can view event participants
+	// Only the author and the administrators reach here: RequireEventOwner (INS-04, INS-E23).
 
 	participants, err := h.userRepo.GetEventParticipants(eventID)
 	if err != nil {

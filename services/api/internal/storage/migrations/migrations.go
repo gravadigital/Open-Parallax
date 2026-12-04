@@ -202,6 +202,12 @@ func GetMigrations() []Migration {
 			UpRemovingFiles: migration029Up,
 			Down:            migration029Down,
 		},
+		{
+			ID:   "030",
+			Name: "email_verification_and_session_validity",
+			Up:   migration030Up,
+			Down: migration030Down,
+		},
 	}
 }
 

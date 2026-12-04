@@ -296,7 +296,7 @@ paths:
               type: object
               required: [token]
               properties:
-                token: { type: string, description: 'El del enlace: 64 caracteres hex' }
+                token: { type: string, minLength: 64, maxLength: 64, pattern: '^[0-9a-fA-F]{64}$', description: 'El del enlace: 64 caracteres hex (otro largo o formato, `INVALID_PAYLOAD`)' }
       responses:
         '200':
           description: Email verificado
@@ -310,7 +310,7 @@ paths:
                   email_verified: { type: boolean, enum: [true] }
         '400':
           x-failure: [ACC-E1, ACC-E17, ACC-E18]
-          description: '`INVALID_PAYLOAD` (sin token), `INVALID_VERIFICATION_TOKEN` (no existe o ya se usó), `EXPIRED_VERIFICATION_TOKEN`'
+          description: '`INVALID_PAYLOAD` (sin token, o que no son 64 caracteres hex), `INVALID_VERIFICATION_TOKEN` (no existe o ya se usó), `EXPIRED_VERIFICATION_TOKEN`'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '429':
           x-failure: [ACC-E24]

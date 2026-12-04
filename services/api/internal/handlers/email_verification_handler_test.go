@@ -177,11 +177,19 @@ func TestVerifyEmail(t *testing.T) {
 		assert.Equal(t, "INVALID_VERIFICATION_TOKEN", resp["code"])
 	})
 
-	t.Run("[ACC-E1] a request without a token answers 400 INVALID_PAYLOAD", func(t *testing.T) {
+	t.Run("[ACC-E1] a request without a token, or with one that is not 64 hexadecimal characters, answers 400 INVALID_PAYLOAD", func(t *testing.T) {
 		s := newVerificationSet(true)
-		w := performRequest(t, http.MethodPost, s.handler.VerifyEmail, nil, "", map[string]interface{}{})
-		assert.Equal(t, http.StatusBadRequest, w.Code)
-		assert.Equal(t, "INVALID_PAYLOAD", jsonBody(t, w)["code"])
+		for _, body := range []map[string]interface{}{
+			{},
+			{"token": strings.Repeat("a", 63)},
+			{"token": strings.Repeat("a", 65)},
+			{"token": strings.Repeat("a", 1_000_000)},
+			{"token": strings.Repeat("z", 64)},
+		} {
+			w := performRequest(t, http.MethodPost, s.handler.VerifyEmail, nil, "", body)
+			assert.Equal(t, http.StatusBadRequest, w.Code)
+			assert.Equal(t, "INVALID_PAYLOAD", jsonBody(t, w)["code"])
+		}
 	})
 }
 

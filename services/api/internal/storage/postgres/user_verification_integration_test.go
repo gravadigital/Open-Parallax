@@ -89,6 +89,39 @@ func TestCreateWithEmailVerification(t *testing.T) {
 		assert.Nil(t, row.EmailVerificationTokenHash)
 	})
 
+	t.Run("[ACC-E3] simultaneous sign-ups with the same email create one account; the others are refused as an existing email", func(t *testing.T) {
+		email := uuid.NewString() + "@example.com"
+		t.Cleanup(func() { db.Exec(`DELETE FROM users WHERE email = ?`, email) })
+		const n = 4
+		errs := make([]error, n)
+		var wg sync.WaitGroup
+		start := make(chan struct{})
+		for i := 0; i < n; i++ {
+			wg.Add(1)
+			go func(i int) {
+				defer wg.Done()
+				u := &participant.User{Name: "Ana", Email: email, Role: participant.RoleParticipant}
+				v, _ := verificationFor(time.Now())
+				<-start
+				errs[i] = repo.CreateWithEmailVerification(u, &v, func() error {
+					time.Sleep(50 * time.Millisecond) // the SMTP conversation, with the insert open
+					return nil
+				})
+			}(i)
+		}
+		close(start)
+		wg.Wait()
+		created := 0
+		for _, err := range errs {
+			if err == nil {
+				created++
+			} else {
+				assert.ErrorIs(t, err, ErrEmailAlreadyExists)
+			}
+		}
+		assert.Equal(t, 1, created)
+	})
+
 	t.Run("[ACC-E3] an email that already has an account is refused", func(t *testing.T) {
 		u := newSignUp(t, db)
 		require.NoError(t, repo.CreateWithEmailVerification(u, nil, nil))

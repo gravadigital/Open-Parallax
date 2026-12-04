@@ -3,9 +3,11 @@ package postgres
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
@@ -64,6 +66,11 @@ func (r *PostgresUserRepository) CreateWithEmailVerification(user *participant.U
 			return ErrEmailAlreadyExists
 		}
 		if err := tx.Create(user).Error; err != nil {
+			// A simultaneous sign-up with the same email committed first (ACC-E3).
+			var pgErr *pgconn.PgError
+			if errors.As(err, &pgErr) && pgErr.Code == uniqueViolation && strings.Contains(pgErr.ConstraintName, "email") {
+				return ErrEmailAlreadyExists
+			}
 			return fmt.Errorf("failed to create user: %w", err)
 		}
 		if verification == nil {

@@ -675,8 +675,10 @@ func (h *UserHandler) ResetPassword(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"message": "Password updated successfully."})
 }
 
+// VerifyEmailRequest carries the token of the link: 64 hexadecimal characters, as the api issues
+// them; anything else is refused before looking it up.
 type VerifyEmailRequest struct {
-	Token string `json:"token" binding:"required"`
+	Token string `json:"token" binding:"required,len=64,hexadecimal"`
 }
 
 // VerifyEmail handles POST /api/v1/users/verify-email: whoever opens the verification link, with

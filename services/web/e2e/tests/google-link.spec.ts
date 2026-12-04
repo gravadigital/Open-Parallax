@@ -17,7 +17,7 @@ function failOnConsoleErrors(page: Page, expected: RegExp[] = []): string[] {
 // the web the access token the fake Google of docker-compose.test.yml understands
 // (`e2e:{sub}:{email}:{name}`). Everything after it — the web, the api and its check against the
 // fake Google — is the real thing.
-async function signInWithGoogleAs(page: Page, token: string): Promise<void> {
+async function signInWithGoogleAs(page: Page, token: string, from = '/login?next=%2Fevents'): Promise<void> {
   await page.route('https://accounts.google.com/gsi/client*', (route) =>
     route.fulfill({
       contentType: 'application/javascript',
@@ -26,11 +26,11 @@ async function signInWithGoogleAs(page: Page, token: string): Promise<void> {
       }) } } };`,
     })
   );
-  await page.goto('/login?next=%2Fevents');
+  await page.goto(from);
   await page.getByRole('button', { name: 'Continuar con Google' }).click();
 }
 
-test('[ACC-04][ACC-12][ACC-E16] the owner of the email signs in with Google: the password goes and the web says so; another Google identity is refused', async ({
+test('[ACC-04][ACC-12][ACC-E16] the owner of the email signs in with Google: the password goes and the web says so; another Google identity is refused, in the login and in the register', async ({
   browser,
   request,
 }) => {
@@ -88,4 +88,20 @@ test('[ACC-04][ACC-12][ACC-E16] the owner of the email signs in with Google: the
   await other.screenshot({ path: `${screenshotsDir}/645/login-google-identity-mismatch-phone.png`, fullPage: true });
   expect(otherErrors).toEqual([]);
   await otherContext.close();
+
+  // The register screen signs in with Google through the same flow, and refuses it the same way.
+  const registerContext = await browser.newContext();
+  const register = await registerContext.newPage();
+  const registerErrors = failOnConsoleErrors(register, [/status of 409/, /The account of this email is linked to another Google account/]);
+  await signInWithGoogleAs(register, `e2e:other-${Date.now()}:${email}:Otra`, '/register');
+  await expect(register.getByRole('alert')).toHaveText(
+    'Este email ya tiene cuenta con otra cuenta de Google. Ingresa con esa cuenta o con tu contraseña.'
+  );
+  await expect(register).toHaveURL(/\/register/);
+  await register.setViewportSize({ width: 1280, height: 800 });
+  await register.screenshot({ path: `${screenshotsDir}/645/register-google-identity-mismatch-desktop.png`, fullPage: true });
+  await register.setViewportSize({ width: 390, height: 844 });
+  await register.screenshot({ path: `${screenshotsDir}/645/register-google-identity-mismatch-phone.png`, fullPage: true });
+  expect(registerErrors).toEqual([]);
+  await registerContext.close();
 });

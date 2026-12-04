@@ -794,11 +794,34 @@ func (h *DistributedVoteHandler) SubmitRankingVotes(c *gin.Context) {
 	})
 }
 
-// calculateAndPersist computes the MBC ranking, fills in participant names and
-// upserts the row in voting_results. The names are stored together with the
-// ranking, so read-only consumers can serve them straight from the table.
-func (h *DistributedVoteHandler) calculateAndPersist(eventID string, eventUUID uuid.UUID, config *vote.VotingConfiguration) (*vote.VotingResults, error) {
-	results, err := h.votingService.CalculateModifiedBordaCount(eventUUID, config)
+// handlerRepositories exposes the handler's own repositories, outside any transaction, as the
+// repositories of the results calculation.
+type handlerRepositories struct{ h *DistributedVoteHandler }
+
+func (r handlerRepositories) Events() postgres.EventRepository           { return r.h.eventRepo }
+func (r handlerRepositories) Users() postgres.UserRepository             { return r.h.userRepo }
+func (r handlerRepositories) Attachments() postgres.AttachmentRepository { return r.h.attachmentRepo }
+func (r handlerRepositories) Votes() postgres.VoteRepository             { return r.h.voteRepo }
+func (r handlerRepositories) VotingConfigurations() postgres.VotingConfigurationRepository {
+	return r.h.configRepo
+}
+func (r handlerRepositories) VotingResults() postgres.VotingResultsRepository { return r.h.resultsRepo }
+
+// repositories returns the handler's own repositories as ResultsRepositories.
+func (h *DistributedVoteHandler) repositories() postgres.ResultsRepositories {
+	return handlerRepositories{h: h}
+}
+
+// calculateAndStore computes the MBC ranking reading through repos, fills in participant names and
+// upserts the row in voting_results through repos. The names are stored together with the ranking,
+// so read-only consumers can serve them straight from the table.
+func calculateAndStore(repos postgres.ResultsRepositories, eventID string, eventUUID uuid.UUID, config *vote.VotingConfiguration) (*vote.VotingResults, error) {
+	votingService := vote.NewVotingService(
+		NewVoteRepositoryAdapter(repos.Votes()),
+		NewAttachmentRepositoryAdapter(repos.Attachments()),
+		NewUserRepositoryAdapter(repos.Users()),
+	)
+	results, err := votingService.CalculateModifiedBordaCount(eventUUID, config)
 	if err != nil {
 		return nil, err
 	}
@@ -811,7 +834,7 @@ func (h *DistributedVoteHandler) calculateAndPersist(eventID string, eventUUID u
 		if name, found := participantNames[participantID]; found {
 			results.GlobalRanking[i].ParticipantName = name
 		} else {
-			participant, err := h.userRepo.GetByID(participantID)
+			participant, err := repos.Users().GetByID(participantID)
 			if err == nil && participant != nil {
 				participantNames[participantID] = participant.Name
 				results.GlobalRanking[i].ParticipantName = participant.Name
@@ -826,15 +849,15 @@ func (h *DistributedVoteHandler) calculateAndPersist(eventID string, eventUUID u
 		}
 	}
 
-	// Upsert: results are recalculated whenever they are requested (RES-06)
-	existingResults, err := h.resultsRepo.GetByEventID(eventID)
+	// Upsert: results are replaced when they are recalculated (RES-06)
+	existingResults, err := repos.VotingResults().GetByEventID(eventID)
 	if err != nil || existingResults == nil {
-		if err := h.resultsRepo.Create(results); err != nil {
+		if err := repos.VotingResults().Create(results); err != nil {
 			return nil, fmt.Errorf("failed to save results: %w", err)
 		}
 	} else {
 		results.ID = existingResults.ID
-		if err := h.resultsRepo.Update(results); err != nil {
+		if err := repos.VotingResults().Update(results); err != nil {
 			return nil, fmt.Errorf("failed to update results: %w", err)
 		}
 	}
@@ -842,17 +865,18 @@ func (h *DistributedVoteHandler) calculateAndPersist(eventID string, eventUUID u
 	return results, nil
 }
 
-// CalculateAndPersistResults recalculates and stores the ranking for an event.
-// It is called when the organizer moves the event into the results stage, so
-// anonymous visitors can read the stored results without triggering a
-// recalculation (the public endpoint is read-only).
-func (h *DistributedVoteHandler) CalculateAndPersistResults(eventID string) (*vote.VotingResults, error) {
+// CalculateAndStoreResults calculates and stores the ranking of an event through repos; it is the
+// postgres.ResultsCalculator that runs inside the transaction that publishes the results (GAR-17)
+// and inside the repair of the events left in results without them (658-AC-01), so anonymous
+// visitors can read the stored results without triggering a recalculation. It returns
+// vote.ErrNoCompletedRankings when no evaluator completed their ranking (DEC-12).
+func (h *DistributedVoteHandler) CalculateAndStoreResults(repos postgres.ResultsRepositories, eventID string) (*vote.VotingResults, error) {
 	eventUUID, err := uuid.Parse(eventID)
 	if err != nil {
 		return nil, fmt.Errorf("invalid event_id format: %w", err)
 	}
 
-	eventObj, err := h.eventRepo.GetByID(eventID)
+	eventObj, err := repos.Events().GetByID(eventID)
 	if err != nil {
 		return nil, fmt.Errorf("event not found: %w", err)
 	}
@@ -862,12 +886,12 @@ func (h *DistributedVoteHandler) CalculateAndPersistResults(eventID string) (*vo
 		return nil, fmt.Errorf("results can only be calculated in the results stage (current: %s)", eventObj.Stage.String())
 	}
 
-	config, err := h.configRepo.GetByEventID(eventID)
+	config, err := repos.VotingConfigurations().GetByEventID(eventID)
 	if err != nil {
 		return nil, fmt.Errorf("voting configuration not found: %w", err)
 	}
 
-	return h.calculateAndPersist(eventID, eventUUID, config)
+	return calculateAndStore(repos, eventID, eventUUID, config)
 }
 
 // GetStoredResults handles GET /api/events/{event_id}/distributed-results
@@ -978,7 +1002,7 @@ func (h *DistributedVoteHandler) GetDistributedResults(c *gin.Context) {
 	}
 
 	// Calculate Modified Borda Count results, fill participant names and upsert
-	results, err := h.calculateAndPersist(eventID, eventUUID, config)
+	results, err := calculateAndStore(h.repositories(), eventID, eventUUID, config)
 	if err != nil {
 		h.log.Error("failed to calculate or save voting results", "event_id", eventID, "error", err)
 		c.JSON(http.StatusInternalServerError, gin.H{

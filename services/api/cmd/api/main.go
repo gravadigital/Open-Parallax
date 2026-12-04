@@ -14,7 +14,9 @@ import (
 	"github.com/gravadigital/openparallax/api/internal/middleware/auth"
 	"github.com/gravadigital/openparallax/api/internal/middleware/events"
 	"github.com/gravadigital/openparallax/api/internal/storage"
+	"github.com/gravadigital/openparallax/api/internal/storage/migrations"
 	"github.com/gravadigital/openparallax/api/internal/storage/postgres"
+	"gorm.io/gorm"
 )
 
 // La fija el linker al compilar (-ldflags "-X main.version=..."), así que en un build
@@ -55,7 +57,7 @@ func main() {
 	}
 	log.Info("File storage initialized", "provider", cfg.Storage.Provider)
 
-	if err := postgres.AutoMigrate(db, fileStorage); err != nil {
+	if err := prepareDatabase(db, fileStorage); err != nil {
 		log.Fatal("Failed to migrate database", "error", err)
 	}
 
@@ -274,5 +276,41 @@ func main() {
 
 	if err := router.Run(":" + cfg.Server.Port); err != nil {
 		log.Fatal("Failed to start server", "error", err)
+	}
+}
+
+// prepareDatabase is what the api does to the database when it starts, before serving: it applies
+// the pending migrations and then repairs the events left in results without results (658-AC-01).
+func prepareDatabase(db *gorm.DB, files migrations.FileRemover) error {
+	if err := postgres.AutoMigrate(db, files); err != nil {
+		return err
+	}
+	calculator := handlers.NewDistributedVoteHandler(
+		postgres.NewPostgresVoteRepository(db), postgres.NewPostgresEventRepository(db),
+		postgres.NewPostgresAttachmentRepository(db), postgres.NewPostgresUserRepository(db),
+		postgres.NewPostgresVotingConfigurationRepository(db), postgres.NewPostgresVotingResultsRepository(db),
+		nil, nil,
+	)
+	repairResultsStage(postgres.NewPostgresVotingSetupRepository(db), calculator.CalculateAndStoreResults)
+	return nil
+}
+
+// repairResultsStage fixes, at startup, the events that entered results without stored results
+// before publishing became a single transaction (658-AC-01, GAR-17): each one gets its results
+// calculated, or goes back to voting when it has no completed ranking or the calculation fails.
+// Nobody is notified. It finds nothing to do once they are repaired, and a failure is logged
+// without stopping the api: the public page answers RESULTS_NOT_CALCULATED meanwhile (RES-E2).
+func repairResultsStage(repo postgres.VotingSetupRepository, calculate postgres.ResultsCalculator) {
+	log := logger.Get()
+	repaired, err := repo.RepairResultsStage(calculate)
+	for _, r := range repaired {
+		if r.BackToVoting {
+			log.Warn("event in results without results moved back to voting", "event_id", r.EventID, "reason", r.Reason)
+		} else {
+			log.Info("results calculated for an event in results without them", "event_id", r.EventID)
+		}
+	}
+	if err != nil {
+		log.Error("failed to repair the events in results without results", "error", err)
 	}
 }

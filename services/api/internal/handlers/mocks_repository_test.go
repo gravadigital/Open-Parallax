@@ -1007,6 +1007,10 @@ func (m *mockNotificationRepository) byRecipient(t notification.Type) map[uuid.U
 type mockVotingSetupRepository struct {
 	eventRepo      *mockEventRepository
 	OpenVotingFunc func(eventID string, estimatedDate *time.Time, config *vote.VotingConfiguration, assignments []*vote.Assignment) error
+	// repos are the repositories PublishResults hands to the calculation.
+	repos              postgres.ResultsRepositories
+	PublishResultsFunc func(eventID string, calculate postgres.ResultsCalculator) (*vote.VotingResults, error)
+	publishCalls       int
 
 	calls         int
 	eventID       string
@@ -1031,4 +1035,32 @@ func (m *mockVotingSetupRepository) OpenVoting(eventID string, estimatedDate *ti
 	}
 	config.UpdatedAt = now
 	return nil
+}
+
+// PublishResults emulates the publication transaction over the mock repositories: the event must
+// be in voting, it moves to results, calculate runs on repos and, when it fails, the event goes back
+// to voting. PublishResultsFunc replaces all of it.
+func (m *mockVotingSetupRepository) PublishResults(eventID string, calculate postgres.ResultsCalculator) (*vote.VotingResults, error) {
+	m.publishCalls++
+	if m.PublishResultsFunc != nil {
+		return m.PublishResultsFunc(eventID, calculate)
+	}
+	e, ok := m.eventRepo.events[eventID]
+	if !ok {
+		return nil, gorm.ErrRecordNotFound
+	}
+	if e.Stage != event.StageVoting {
+		return nil, postgres.ErrNotInVoting
+	}
+	e.Stage = event.StageResult
+	results, err := calculate(m.repos, eventID)
+	if err != nil {
+		e.Stage = event.StageVoting
+		return nil, err
+	}
+	return results, nil
+}
+
+func (m *mockVotingSetupRepository) RepairResultsStage(postgres.ResultsCalculator) ([]postgres.RepairedEvent, error) {
+	return nil, nil
 }

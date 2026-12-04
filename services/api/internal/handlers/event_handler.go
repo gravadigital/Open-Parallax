@@ -607,6 +607,7 @@ func (h *EventHandler) UpdateEventStage(c *gin.Context) {
 		h.log.Debug("moving to results stage", "event_id", eventID)
 	}
 
+	var results *vote.VotingResults
 	if voting != nil {
 		// Stage, configuration and assignments are written together; on failure
 		// the event stays in participation.
@@ -616,6 +617,11 @@ func (h *EventHandler) UpdateEventStage(c *gin.Context) {
 				"error": "Failed to open voting",
 				"code":  "VOTING_SETUP_ERROR",
 			})
+			return
+		}
+	} else if newStage == event.StageResult {
+		var ok bool
+		if results, ok = h.publishResults(c, eventID, req.Stage); !ok {
 			return
 		}
 	} else if err := h.eventRepo.UpdateStageWithEstimatedDate(eventID, newStage, estimatedDate); err != nil {
@@ -643,36 +649,8 @@ func (h *EventHandler) UpdateEventStage(c *gin.Context) {
 		"old_stage", previousStage.String(),
 		"new_stage", updatedEvent.Stage.String())
 
-	// Entering the results stage: calculate and store the ranking once, so the
-	// public read-only endpoint has something to serve to visitors.
-	var results *vote.VotingResults
-	if updatedEvent.Stage == event.StageResult && h.voteHandler != nil {
-		var calcErr error
-		if results, calcErr = h.voteHandler.CalculateAndPersistResults(eventID); calcErr != nil {
-			results = nil
-			h.log.Warn("failed to calculate results on stage change", "event_id", eventID, "error", calcErr)
-		} else {
-			h.log.Info("voting results calculated and stored", "event_id", eventID)
-		}
-	}
-
-	h.notifyStageChanged(updatedEvent, req.EstimatedEndDate, voting, results)
-
-	// Notify participants asynchronously — errors are logged but don't fail the request
-	go func() {
-		participants, err := h.userRepo.GetEventParticipants(updatedEvent.ID.String())
-		if err != nil {
-			h.log.Warn("failed to get participants for stage change email", "event_id", eventID, "error", err)
-			return
-		}
-		emails := make([]string, 0, len(participants))
-		for _, p := range participants {
-			emails = append(emails, p.Email)
-		}
-		if err := h.emailService.SendStageChangeNotification(updatedEvent.Name, updatedEvent.Stage.String(), emails); err != nil {
-			h.log.Warn("failed to send stage change emails", "event_id", eventID, "error", err)
-		}
-	}()
+	// Only a stage change that was saved reaches the participants (NOT-01, GAR-17).
+	h.announceStageChange(updatedEvent, req.EstimatedEndDate, voting, results)
 
 	response := gin.H{
 		"data": gin.H{
@@ -702,6 +680,75 @@ func (h *EventHandler) UpdateEventStage(c *gin.Context) {
 		}
 	}
 	c.JSON(http.StatusOK, response)
+}
+
+// publishResults moves the event to results and stores its results in one transaction (RES-01,
+// GAR-17), so the public read-only endpoint has something to serve to visitors. On any failure the
+// event stays in voting, nothing is stored and it writes the response: 409 NO_COMPLETED_RANKINGS
+// when no evaluator completed their ranking (RES-E6), 400 INVALID_TRANSITION when another request
+// published the event first (EVE-E11), and 500 RESULTS_CALCULATION_ERROR otherwise (RES-E7).
+func (h *EventHandler) publishResults(c *gin.Context, eventID, requestedStage string) (*vote.VotingResults, bool) {
+	calculate := func(postgres.ResultsRepositories, string) (*vote.VotingResults, error) {
+		return nil, errors.New("results calculator not configured")
+	}
+	if h.voteHandler != nil {
+		calculate = h.voteHandler.CalculateAndStoreResults
+	}
+
+	results, err := h.votingSetupRepo.PublishResults(eventID, calculate)
+	switch {
+	case err == nil:
+		h.log.Info("voting results calculated and stored", "event_id", eventID)
+		return results, true
+	case errors.Is(err, vote.ErrNoCompletedRankings):
+		h.log.Warn("results not published: no completed ranking", "event_id", eventID)
+		c.JSON(http.StatusConflict, gin.H{
+			"error": "No evaluator completed their ranking",
+			"code":  "NO_COMPLETED_RANKINGS",
+		})
+	case errors.Is(err, postgres.ErrNotInVoting):
+		current := event.StageResult.String()
+		if evt, getErr := h.eventRepo.GetByID(eventID); getErr == nil {
+			current = evt.Stage.String()
+		}
+		h.log.Warn("results not published: the event already left voting", "event_id", eventID, "current_stage", current)
+		c.JSON(http.StatusBadRequest, gin.H{
+			"error":           "Invalid stage transition",
+			"code":            "INVALID_TRANSITION",
+			"current_stage":   current,
+			"requested_stage": requestedStage,
+		})
+	default:
+		h.log.Error("failed to publish results", "event_id", eventID, "error", err)
+		c.JSON(http.StatusInternalServerError, gin.H{
+			"error": "Failed to calculate results",
+			"code":  "RESULTS_CALCULATION_ERROR",
+		})
+	}
+	return nil, false
+}
+
+// announceStageChange tells the registered participants that the event changed stage, in the web
+// and by email (NOT-01). It is called only once the change is saved: a refused or failed change
+// announces nothing.
+func (h *EventHandler) announceStageChange(evt *event.Event, deadline string, voting *votingSetup, results *vote.VotingResults) {
+	h.notifyStageChanged(evt, deadline, voting, results)
+
+	// Notify participants asynchronously — errors are logged but don't fail the request
+	go func() {
+		participants, err := h.userRepo.GetEventParticipants(evt.ID.String())
+		if err != nil {
+			h.log.Warn("failed to get participants for stage change email", "event_id", evt.ID.String(), "error", err)
+			return
+		}
+		emails := make([]string, 0, len(participants))
+		for _, p := range participants {
+			emails = append(emails, p.Email)
+		}
+		if err := h.emailService.SendStageChangeNotification(evt.Name, evt.Stage.String(), emails); err != nil {
+			h.log.Warn("failed to send stage change emails", "event_id", evt.ID.String(), "error", err)
+		}
+	}()
 }
 
 // notifyStageChanged emits stage_changed to the registered participants (author excluded),

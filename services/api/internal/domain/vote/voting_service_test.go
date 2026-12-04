@@ -276,14 +276,28 @@ func TestCalculateModifiedBordaCount_MTooSmall(t *testing.T) {
 	assert.Contains(t, err.Error(), "at least 2")
 }
 
-func TestCalculateModifiedBordaCount_NoVotes(t *testing.T) {
-	vs, _, _, _ := newTestService()
-	eventID := uuid.New()
-	config := defaultConfig(eventID, 2)
+func TestCalculateModifiedBordaCount_RefusesWithoutCompletedRankings(t *testing.T) {
+	t.Run("[RES-E6][DEC-12] with no votes at all there is no completed ranking", func(t *testing.T) {
+		vs, _, _, _ := newTestService()
+		eventID := uuid.New()
 
-	_, err := vs.CalculateModifiedBordaCount(eventID, config)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "no votes found")
+		_, err := vs.CalculateModifiedBordaCount(eventID, defaultConfig(eventID, 2))
+		require.ErrorIs(t, err, ErrNoCompletedRankings)
+	})
+
+	t.Run("[RES-E6][DEC-12] partial votes alone are not a completed ranking", func(t *testing.T) {
+		vs, voteRepo, eventID, participants, attachments, config := setupThreeWayVoting(t)
+		voteRepo.votes = append(voteRepo.votes, &Vote{
+			ID: uuid.New(), EventID: eventID, VoterID: participants[0],
+			AttachmentID: attachments[1], RankPosition: 1,
+		})
+		for i, p := range participants {
+			addAssignment(voteRepo, eventID, p, []uuid.UUID{attachments[(i+1)%3], attachments[(i+2)%3]}, false)
+		}
+
+		_, err := vs.CalculateModifiedBordaCount(eventID, config)
+		require.ErrorIs(t, err, ErrNoCompletedRankings)
+	})
 }
 
 func TestCalculateModifiedBordaCount_NoAttachments(t *testing.T) {
@@ -291,8 +305,10 @@ func TestCalculateModifiedBordaCount_NoAttachments(t *testing.T) {
 	eventID := uuid.New()
 	config := defaultConfig(eventID, 2)
 
+	voter := uuid.New()
+	addAssignment(voteRepo, eventID, voter, []uuid.UUID{uuid.New(), uuid.New()}, true)
 	voteRepo.votes = append(voteRepo.votes, &Vote{
-		ID: uuid.New(), EventID: eventID, VoterID: uuid.New(),
+		ID: uuid.New(), EventID: eventID, VoterID: voter,
 		AttachmentID: uuid.New(), RankPosition: 1,
 	})
 

@@ -140,10 +140,41 @@ type VotingConfigurationRepository interface {
 	ValidateConfiguration(config *vote.VotingConfiguration) error
 }
 
-// VotingSetupRepository opens the voting stage atomically: stage change, voting
-// configuration and assignments are written in a single transaction.
+// VotingSetupRepository moves the event between the voting stages atomically: opening the voting
+// writes the stage, the configuration and the assignments in a single transaction (GAR-07), and
+// publishing the results writes the stage and the results in another one (GAR-17).
 type VotingSetupRepository interface {
 	OpenVoting(eventID string, estimatedDate *time.Time, config *vote.VotingConfiguration, assignments []*vote.Assignment) error
+	// PublishResults moves the event from voting to results and runs calculate inside the same
+	// transaction, so the stage and the stored results are written together or not at all. It
+	// returns ErrNotInVoting when the event already left the voting stage, and calculate's error
+	// unchanged when the calculation or its storage fail.
+	PublishResults(eventID string, calculate ResultsCalculator) (*vote.VotingResults, error)
+	// RepairResultsStage fixes the events left in results without stored results (658-AC-01): each
+	// one gets its results calculated, or goes back to voting when the calculation fails.
+	RepairResultsStage(calculate ResultsCalculator) ([]RepairedEvent, error)
+}
+
+// ResultsRepositories are the repositories the results calculation reads and writes. In
+// PublishResults and RepairResultsStage they work inside the transaction.
+type ResultsRepositories interface {
+	Events() EventRepository
+	Users() UserRepository
+	Attachments() AttachmentRepository
+	Votes() VoteRepository
+	VotingConfigurations() VotingConfigurationRepository
+	VotingResults() VotingResultsRepository
+}
+
+// ResultsCalculator calculates the results of an event and stores them through repos.
+type ResultsCalculator func(repos ResultsRepositories, eventID string) (*vote.VotingResults, error)
+
+// RepairedEvent is what RepairResultsStage did with one event: its results were calculated, or it
+// went back to voting because Reason prevented the calculation.
+type RepairedEvent struct {
+	EventID      string
+	BackToVoting bool
+	Reason       error
 }
 
 // VoteDraftRepository defines methods for persisting partial voting selections

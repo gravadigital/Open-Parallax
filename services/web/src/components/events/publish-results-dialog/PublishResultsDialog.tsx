@@ -22,7 +22,7 @@ export interface PublishResultsDialogProps {
   onDone: () => void;
 }
 
-const PUBLISH_CODES = ['INVALID_TRANSITION', 'FORBIDDEN'];
+const PUBLISH_CODES = ['INVALID_TRANSITION', 'FORBIDDEN', 'NO_COMPLETED_RANKINGS'];
 
 const PublishResultsDialog: React.FC<PublishResultsDialogProps> = ({
   open,
@@ -38,6 +38,7 @@ const PublishResultsDialog: React.FC<PublishResultsDialogProps> = ({
   const textId = useId();
   const missingId = useId();
   const unevaluatedId = useId();
+  const blockedId = useId();
   const waitRef = useRef<HTMLButtonElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<TranslationKey | null>(null);
@@ -48,9 +49,13 @@ const PublishResultsDialog: React.FC<PublishResultsDialogProps> = ({
     setError(null);
   }, [open]);
 
-  const hasMissing = progress.missing > 0;
-  const hasUnevaluated = unevaluated > 0;
-  const describedBy = [textId, hasMissing && missingId, hasUnevaluated && unevaluatedId].filter(Boolean).join(' ');
+  // Without a single completed ranking there is nothing to publish (DEC-12): the dialog only explains it.
+  const blocked = progress.sent === 0;
+  const hasMissing = !blocked && progress.missing > 0;
+  const hasUnevaluated = !blocked && unevaluated > 0;
+  const describedBy = blocked
+    ? blockedId
+    : [textId, hasMissing && missingId, hasUnevaluated && unevaluatedId].filter(Boolean).join(' ');
 
   const handlePublish = async (): Promise<void> => {
     if (busy) return;
@@ -70,9 +75,11 @@ const PublishResultsDialog: React.FC<PublishResultsDialogProps> = ({
       <Button ref={waitRef} variant="secondary" disabled={busy} onClick={onClose}>
         {t('manage.publish.wait')}
       </Button>
-      <Button loading={busy} loadingLabel={t('manage.publish.loading')} onClick={() => void handlePublish()}>
-        {hasMissing || hasUnevaluated ? t('manage.publish.confirmAnyway') : t('manage.publish.confirm')}
-      </Button>
+      {!blocked && (
+        <Button loading={busy} loadingLabel={t('manage.publish.loading')} onClick={() => void handlePublish()}>
+          {hasMissing || hasUnevaluated ? t('manage.publish.confirmAnyway') : t('manage.publish.confirm')}
+        </Button>
+      )}
     </div>
   );
 
@@ -90,9 +97,15 @@ const PublishResultsDialog: React.FC<PublishResultsDialogProps> = ({
       onClose={onClose}
       actions={actions}
     >
-      <p id={textId} className="ev-publish-results__text">
-        {t('manage.publish.text')}
-      </p>
+      {blocked ? (
+        <Callout tone="warning" id={blockedId}>
+          {t('manage.publish.blocked')}
+        </Callout>
+      ) : (
+        <p id={textId} className="ev-publish-results__text">
+          {t('manage.publish.text')}
+        </p>
+      )}
       {open && votingDeadline && (
         <div className="ev-publish-results__countdown">
           <Countdown

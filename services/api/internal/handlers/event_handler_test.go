@@ -18,6 +18,7 @@ import (
 	"github.com/gravadigital/openparallax/api/internal/domain/participant"
 	"github.com/gravadigital/openparallax/api/internal/domain/vote"
 	"github.com/gravadigital/openparallax/api/internal/email"
+	"github.com/gravadigital/openparallax/api/internal/storage/postgres"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -46,6 +47,13 @@ func newTestEventHandlerSet() *testEventHandlerSet {
 	// no-ops and won't panic or block on a real SMTP connection.
 	s.handler = NewEventHandler(s.eventRepo, s.userRepo, s.attachmentRepo, s.voteRepo, s.setupRepo, email.NewEmailService(&config.Config{}), nil, &config.Config{}, notification.NewService(s.notifRepo))
 	return s
+}
+
+// useVoteHandler makes vh the handler that calculates the results, and its repositories the ones
+// the emulated publication transaction hands to the calculation.
+func useVoteHandler(s *testEventHandlerSet, vh *DistributedVoteHandler) {
+	s.handler.voteHandler = vh
+	s.setupRepo.repos = vh.repositories()
 }
 
 func dateStr(t time.Time) string {
@@ -1080,111 +1088,184 @@ func attachmentFor(eventID, participantID uuid.UUID) *attachment.Attachment {
 }
 
 // ---------------------------------------------------------------------------
-// UpdateEventStage → results: the stage change must calculate and store the
-// ranking, because the public GET that serves visitors is read-only.
+// UpdateEventStage → results: the stage change and the stored results are written
+// together or not at all (RES-01, GAR-17), because the public GET that serves
+// visitors is read-only.
 // ---------------------------------------------------------------------------
 
-func TestUpdateEventStage_CalculatesAndStoresResultsOnTransition(t *testing.T) {
-	s := newTestEventHandlerSet()
-
-	configRepo := newMockVotingConfigurationRepository()
-	resultsRepo := newMockVotingResultsRepository()
-	voteRepo := newMockVoteRepository()
-	s.handler.voteHandler = NewDistributedVoteHandler(
-		voteRepo, s.eventRepo, s.attachmentRepo, s.userRepo, configRepo, resultsRepo,
-		&config.Config{}, nil,
-	)
-
-	e := event.NewEvent("Event", "desc", uuid.New(), time.Now(), time.Now().AddDate(0, 0, 5), "org")
-	e.Stage = event.StageVoting
-	s.eventRepo.addEvent(e)
-
-	// Three participants with a file each, plus the voting configuration
-	users := make([]*participant.User, 3)
-	roles := make([]*participant.UserWithEventRole, 3)
-	for i := range users {
-		u := participant.NewParticipant("P", "articipant", uuid.NewString()+"@example.com")
-		s.userRepo.addUser(u)
-		users[i] = u
-		roles[i] = &participant.UserWithEventRole{User: *u, EventRole: "participant"}
-		s.attachmentRepo.addAttachment(attachmentFor(e.ID, u.ID))
-	}
-	s.userRepo.setEventParticipants(e.ID.String(), roles)
-	configRepo.byEvent[e.ID.String()] = &vote.VotingConfiguration{
-		ID: uuid.New(), EventID: e.ID, AttachmentsPerEvaluator: 2,
-		QualityGoodThreshold: 0.6, QualityBadThreshold: 0.3, AdjustmentMagnitude: 3, MinEvaluationsPerFile: 1,
-	}
-	// At least one vote: with zero votes there is no ranking to store.
-	attachments := s.attachmentRepo.byEvent[e.ID.String()]
-	voteRepo.votes = append(voteRepo.votes, &vote.Vote{
-		ID: uuid.New(), EventID: e.ID, VoterID: users[0].ID,
-		AttachmentID: attachments[1].ID, RankPosition: 1,
-	})
-
-	w := performAuthedRequest(t, http.MethodPatch, s.handler.UpdateEventStage,
-		gin.Params{{Key: "event_id", Value: e.ID.String()}},
-		"org-1",
-		map[string]interface{}{"stage": "results"})
-
-	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-
-	stored, err := resultsRepo.GetByEventID(e.ID.String())
-	require.NoError(t, err)
-	require.NotNil(t, stored, "entering the results stage must leave a stored ranking behind")
-	assert.NotEmpty(t, stored.GlobalRanking)
+type publishFixture struct {
+	event       *event.Event
+	users       []*participant.User
+	configRepo  *mockVotingConfigurationRepository
+	resultsRepo *mockVotingResultsRepository
 }
 
-// Publishing with missing rankings must still store the result: only one of
-// four evaluators submitted their ranking.
-func TestUpdateEventStage_StoresResultsWithMissingRankings(t *testing.T) {
-	s := newTestEventHandlerSet()
-	configRepo := newMockVotingConfigurationRepository()
-	resultsRepo := newMockVotingResultsRepository()
-	s.handler.voteHandler = NewDistributedVoteHandler(
-		s.voteRepo, s.eventRepo, s.attachmentRepo, s.userRepo, configRepo, resultsRepo,
+// seedPublishable builds an event in voting with four inscribed evaluators, each with a proposal
+// and an assignment of two others' proposals. The first `completed` of them sent their whole
+// ranking; the next one sent a single vote, which leaves its ranking incomplete.
+func seedPublishable(s *testEventHandlerSet, completed int) publishFixture {
+	f := publishFixture{configRepo: newMockVotingConfigurationRepository(), resultsRepo: newMockVotingResultsRepository()}
+	useVoteHandler(s, NewDistributedVoteHandler(
+		s.voteRepo, s.eventRepo, s.attachmentRepo, s.userRepo, f.configRepo, f.resultsRepo,
 		&config.Config{}, nil,
-	)
+	))
 
-	e := event.NewEvent("Event", "desc", uuid.New(), time.Now(), time.Now().AddDate(0, 0, 5), "org")
-	e.Stage = event.StageVoting
-	s.eventRepo.addEvent(e)
+	f.event = event.NewEvent("Event", "desc", uuid.New(), time.Now(), time.Now().AddDate(0, 0, 5), "org")
+	f.event.Stage = event.StageVoting
+	s.eventRepo.addEvent(f.event)
 
-	users := make([]*participant.User, 4)
+	f.users = make([]*participant.User, 4)
+	roles := make([]*participant.UserWithEventRole, 4)
 	attachments := make([]*attachment.Attachment, 4)
-	for i := range users {
-		users[i] = participant.NewParticipant("P", "articipant", uuid.NewString()+"@example.com")
-		s.userRepo.addUser(users[i])
-		attachments[i] = attachmentFor(e.ID, users[i].ID)
+	for i := range f.users {
+		f.users[i] = participant.NewParticipant("P", "articipant", uuid.NewString()+"@example.com")
+		s.userRepo.addUser(f.users[i])
+		roles[i] = &participant.UserWithEventRole{User: *f.users[i], EventRole: "participant"}
+		attachments[i] = attachmentFor(f.event.ID, f.users[i].ID)
 		s.attachmentRepo.addAttachment(attachments[i])
 	}
-	configRepo.byEvent[e.ID.String()] = &vote.VotingConfiguration{
-		ID: uuid.New(), EventID: e.ID, AttachmentsPerEvaluator: 2,
+	s.userRepo.setEventParticipants(f.event.ID.String(), roles)
+	f.configRepo.byEvent[f.event.ID.String()] = &vote.VotingConfiguration{
+		ID: uuid.New(), EventID: f.event.ID, AttachmentsPerEvaluator: 2,
 		QualityGoodThreshold: 0.6, QualityBadThreshold: 0.3, AdjustmentMagnitude: 3, MinEvaluationsPerFile: 1,
 	}
-	for i, u := range users {
-		a := vote.NewAssignment(e.ID, u.ID, []uuid.UUID{attachments[(i+1)%4].ID, attachments[(i+2)%4].ID})
+	for i, u := range f.users {
+		a := vote.NewAssignment(f.event.ID, u.ID, []uuid.UUID{attachments[(i+1)%4].ID, attachments[(i+2)%4].ID})
 		s.voteRepo.assignments[a.ID.String()] = a
-		if i != 0 {
+		ids := a.GetAttachmentUUIDs()
+		switch {
+		case i < completed:
+			a.MarkCompleted()
+		case i == completed:
+			ids = ids[:1] // a partial ranking
+		default:
 			continue
 		}
-		a.MarkCompleted()
-		for rank, id := range a.GetAttachmentUUIDs() {
+		for rank, id := range ids {
 			s.voteRepo.votes = append(s.voteRepo.votes, &vote.Vote{
-				ID: uuid.New(), EventID: e.ID, AssignmentID: a.ID, VoterID: u.ID,
+				ID: uuid.New(), EventID: f.event.ID, AssignmentID: a.ID, VoterID: u.ID,
 				AttachmentID: id, RankPosition: rank + 1,
 			})
 		}
 	}
+	return f
+}
 
-	w := patchStage(t, s, e.ID, map[string]interface{}{"stage": "results"})
+// assertStillInVoting checks that a refused publication left nothing behind: the event in voting,
+// no stored results and nobody notified.
+func assertStillInVoting(t *testing.T, s *testEventHandlerSet, f publishFixture) {
+	t.Helper()
+	stored, ok := s.eventRepo.events[f.event.ID.String()]
+	require.True(t, ok)
+	assert.Equal(t, event.StageVoting, stored.Stage, "the event stays in voting")
+	assert.Empty(t, f.resultsRepo.byEvent, "no results are stored")
+	assert.Empty(t, s.notifRepo.byRecipient(notification.TypeStageChanged), "nobody is notified")
+}
 
-	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-	resp := jsonBody(t, w)
-	assert.Equal(t, "STAGE_UPDATED", resp["code"])
-	assert.Equal(t, map[string]interface{}{"from": "voting", "to": "results"}, resp["transition"])
-	stored, err := resultsRepo.GetByEventID(e.ID.String())
-	require.NoError(t, err)
-	require.NotNil(t, stored)
-	assert.Equal(t, 4, stored.TotalParticipants)
-	assert.Equal(t, 2, stored.TotalVotes)
+func TestUpdateEventStage_PublishesResultsTogetherWithTheStage(t *testing.T) {
+	t.Run("[RES-01][GAR-17] with one completed ranking of four the results are stored with the stage change", func(t *testing.T) {
+		s := newTestEventHandlerSet()
+		f := seedPublishable(s, 1)
+
+		w := patchStage(t, s, f.event.ID, map[string]interface{}{"stage": "results"})
+
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		resp := jsonBody(t, w)
+		assert.Equal(t, "STAGE_UPDATED", resp["code"])
+		assert.Equal(t, map[string]interface{}{"from": "voting", "to": "results"}, resp["transition"])
+		assert.Equal(t, event.StageResult, s.eventRepo.events[f.event.ID.String()].Stage)
+		stored, err := f.resultsRepo.GetByEventID(f.event.ID.String())
+		require.NoError(t, err)
+		require.NotNil(t, stored, "entering the results stage must leave a stored ranking behind")
+		assert.Equal(t, 4, stored.TotalParticipants)
+		assert.Equal(t, 2, stored.TotalVotes, "the partial ranking is discarded")
+		assert.Len(t, s.notifRepo.byRecipient(notification.TypeStageChanged), 4)
+		assert.Equal(t, 1, s.setupRepo.publishCalls, "the stage is written inside PublishResults")
+		assert.Zero(t, s.eventRepo.stageUpdates)
+	})
+}
+
+func TestUpdateEventStage_RefusesToPublishWithoutCompletedRankings(t *testing.T) {
+	t.Run("[RES-E6][RES-01][DEC-12] with only a partial ranking the api answers 409 NO_COMPLETED_RANKINGS and the event stays in voting", func(t *testing.T) {
+		s := newTestEventHandlerSet()
+		f := seedPublishable(s, 0)
+
+		w := patchStage(t, s, f.event.ID, map[string]interface{}{"stage": "results"})
+
+		require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+		assert.Equal(t, "NO_COMPLETED_RANKINGS", jsonBody(t, w)["code"])
+		assertStillInVoting(t, s, f)
+	})
+
+	t.Run("[RES-E6][DEC-12] with no vote at all the api answers 409 NO_COMPLETED_RANKINGS", func(t *testing.T) {
+		s := newTestEventHandlerSet()
+		f := seedPublishable(s, 0)
+		s.voteRepo.votes = nil
+
+		w := patchStage(t, s, f.event.ID, map[string]interface{}{"stage": "results"})
+
+		require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+		assert.Equal(t, "NO_COMPLETED_RANKINGS", jsonBody(t, w)["code"])
+		assertStillInVoting(t, s, f)
+	})
+}
+
+func TestUpdateEventStage_KeepsVotingWhenTheCalculationFails(t *testing.T) {
+	t.Run("[RES-E7][RES-01][GAR-17] when storing the results fails the api answers 500 RESULTS_CALCULATION_ERROR and the event stays in voting", func(t *testing.T) {
+		s := newTestEventHandlerSet()
+		f := seedPublishable(s, 2)
+		f.resultsRepo.createErr = errors.New("connection reset")
+
+		w := patchStage(t, s, f.event.ID, map[string]interface{}{"stage": "results"})
+
+		require.Equal(t, http.StatusInternalServerError, w.Code, w.Body.String())
+		assert.Equal(t, "RESULTS_CALCULATION_ERROR", jsonBody(t, w)["code"])
+		assertStillInVoting(t, s, f)
+	})
+
+	t.Run("[RES-E7][GAR-17] when the calculation cannot run the api answers 500 RESULTS_CALCULATION_ERROR", func(t *testing.T) {
+		s := newTestEventHandlerSet()
+		f := seedPublishable(s, 2)
+		delete(f.configRepo.byEvent, f.event.ID.String())
+
+		w := patchStage(t, s, f.event.ID, map[string]interface{}{"stage": "results"})
+
+		require.Equal(t, http.StatusInternalServerError, w.Code, w.Body.String())
+		assert.Equal(t, "RESULTS_CALCULATION_ERROR", jsonBody(t, w)["code"])
+		assertStillInVoting(t, s, f)
+	})
+
+	t.Run("[RES-E7] without a results calculator the event stays in voting", func(t *testing.T) {
+		s := newTestEventHandlerSet()
+		e := newEventInStage(s, event.StageVoting)
+		seedInscribed(s, e, 3)
+
+		w := patchStage(t, s, e.ID, map[string]interface{}{"stage": "results"})
+
+		require.Equal(t, http.StatusInternalServerError, w.Code, w.Body.String())
+		assert.Equal(t, "RESULTS_CALCULATION_ERROR", jsonBody(t, w)["code"])
+		assert.Equal(t, event.StageVoting, s.eventRepo.events[e.ID.String()].Stage)
+		assert.Empty(t, s.notifRepo.byRecipient(notification.TypeStageChanged))
+	})
+}
+
+func TestUpdateEventStage_SecondPublicationIsAnInvalidTransition(t *testing.T) {
+	t.Run("[EVE-E11][GAR-17] when another request published the event first the api answers 400 INVALID_TRANSITION and notifies nobody again", func(t *testing.T) {
+		s := newTestEventHandlerSet()
+		f := seedPublishable(s, 1)
+		// The other request commits between this one's read of the event and its lock.
+		s.setupRepo.PublishResultsFunc = func(eventID string, _ postgres.ResultsCalculator) (*vote.VotingResults, error) {
+			s.eventRepo.events[eventID].Stage = event.StageResult
+			return nil, postgres.ErrNotInVoting
+		}
+
+		w := patchStage(t, s, f.event.ID, map[string]interface{}{"stage": "results"})
+
+		require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+		resp := jsonBody(t, w)
+		assert.Equal(t, "INVALID_TRANSITION", resp["code"])
+		assert.Equal(t, "results", resp["current_stage"])
+		assert.Equal(t, "results", resp["requested_stage"])
+		assert.Empty(t, s.notifRepo.byRecipient(notification.TypeStageChanged))
+	})
 }

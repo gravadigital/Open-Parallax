@@ -1,15 +1,21 @@
 package postgres
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
 	"time"
 
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 
 	"github.com/gravadigital/openparallax/api/internal/domain/event"
 	"github.com/gravadigital/openparallax/api/internal/domain/vote"
 )
+
+// ErrNotInVoting means the event was no longer in the voting stage when its row was locked: another
+// request published it first.
+var ErrNotInVoting = errors.New("the event is not in the voting stage")
 
 // PostgresVotingSetupRepository implements VotingSetupRepository using GORM
 type PostgresVotingSetupRepository struct {
@@ -56,4 +62,103 @@ func (r *PostgresVotingSetupRepository) OpenVoting(eventID string, estimatedDate
 		}
 		return nil
 	})
+}
+
+// lockEventStage locks the event row until the transaction ends and returns its stage.
+func lockEventStage(tx *gorm.DB, eventID uuid.UUID) (event.Stage, error) {
+	var stage string
+	err := tx.Raw("SELECT stage FROM events WHERE id = ? FOR UPDATE", eventID).Row().Scan(&stage)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", fmt.Errorf("lock event: %w", gorm.ErrRecordNotFound)
+	}
+	if err != nil {
+		return "", fmt.Errorf("lock event: %w", err)
+	}
+	return event.Stage(stage), nil
+}
+
+// PublishResults moves the event to results and runs calculate in the same transaction (GAR-17).
+// The event row is locked first, so two publications of the same event run one after the other:
+// the second finds it in results and gets ErrNotInVoting. Any failure rolls back the stage too.
+func (r *PostgresVotingSetupRepository) PublishResults(eventID string, calculate ResultsCalculator) (*vote.VotingResults, error) {
+	id, err := uuid.Parse(eventID)
+	if err != nil {
+		return nil, fmt.Errorf("publish results: invalid event id: %w", err)
+	}
+
+	var results *vote.VotingResults
+	err = r.db.Transaction(func(tx *gorm.DB) error {
+		stage, err := lockEventStage(tx, id)
+		if err != nil {
+			return fmt.Errorf("publish results: %w", err)
+		}
+		if stage != event.StageVoting {
+			return ErrNotInVoting
+		}
+
+		txc := NewTransactionContainer(tx)
+		if err := txc.Events().UpdateStage(eventID, event.StageResult); err != nil {
+			return fmt.Errorf("publish results: update stage: %w", err)
+		}
+		// Inside the transaction the event is already in results, which the calculation requires
+		// (GAR-15); nobody else sees it there until the commit.
+		results, err = calculate(txc, eventID)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return results, nil
+}
+
+// RepairResultsStage repairs, one transaction per event, the events in results without a stored
+// results record (658-AC-01). The calculation runs inside a savepoint: when it fails, its writes
+// are undone and the event goes back to voting, keeping its estimated voting end date. Nobody is
+// notified. An event that another process repaired meanwhile is skipped.
+func (r *PostgresVotingSetupRepository) RepairResultsStage(calculate ResultsCalculator) ([]RepairedEvent, error) {
+	var ids []uuid.UUID
+	if err := r.db.Raw(`SELECT e.id FROM events e
+		WHERE e.stage = ? AND NOT EXISTS (SELECT 1 FROM voting_results vr WHERE vr.event_id = e.id)
+		ORDER BY e.id`, event.StageResult).Scan(&ids).Error; err != nil {
+		return nil, fmt.Errorf("repair results stage: list events: %w", err)
+	}
+
+	var repaired []RepairedEvent
+	for _, id := range ids {
+		var outcome *RepairedEvent
+		err := r.db.Transaction(func(tx *gorm.DB) error {
+			stage, err := lockEventStage(tx, id)
+			if err != nil {
+				return err
+			}
+			var stored int64
+			if err := tx.Raw("SELECT COUNT(*) FROM voting_results WHERE event_id = ?", id).Scan(&stored).Error; err != nil {
+				return fmt.Errorf("count results: %w", err)
+			}
+			if stage != event.StageResult || stored > 0 {
+				return nil
+			}
+
+			calcErr := tx.Transaction(func(sp *gorm.DB) error {
+				_, err := calculate(NewTransactionContainer(sp), id.String())
+				return err
+			})
+			if calcErr == nil {
+				outcome = &RepairedEvent{EventID: id.String()}
+				return nil
+			}
+			if err := NewTransactionContainer(tx).Events().UpdateStage(id.String(), event.StageVoting); err != nil {
+				return fmt.Errorf("back to voting: %w", err)
+			}
+			outcome = &RepairedEvent{EventID: id.String(), BackToVoting: true, Reason: calcErr}
+			return nil
+		})
+		if err != nil {
+			return repaired, fmt.Errorf("repair results stage: event %s: %w", id, err)
+		}
+		if outcome != nil {
+			repaired = append(repaired, *outcome)
+		}
+	}
+	return repaired, nil
 }

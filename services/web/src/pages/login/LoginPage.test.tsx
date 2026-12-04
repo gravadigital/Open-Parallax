@@ -272,9 +272,7 @@ describe('LoginPage con Google', () => {
     userEvent.click(screen.getByRole('button', { name: 'Continuar con Google' }));
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/events/abc'));
     expect(view.auth.login).toHaveBeenCalled();
-    expect(JSON.parse(screen.getByTestId('location-state').textContent as string)).toEqual({
-      notice: 'googlePasswordRemoved',
-    });
+    expect(sessionStorage.getItem('googlePasswordRemoved')).toBe('1');
   });
 
   it('[ACC-12] without a removed password, it arrives without the notice', async () => {
@@ -288,7 +286,7 @@ describe('LoginPage con Google', () => {
     renderLogin('/login?next=%2Fevents%2Fabc');
     userEvent.click(screen.getByRole('button', { name: 'Continuar con Google' }));
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/events/abc'));
-    expect(screen.getByTestId('location-state')).toHaveTextContent('null');
+    expect(sessionStorage.getItem('googlePasswordRemoved')).toBeNull();
   });
 
   it('[ACC-E16] the account of the email has another Google identity: it does not enter and says why', async () => {

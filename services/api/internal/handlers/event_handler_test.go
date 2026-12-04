@@ -753,119 +753,189 @@ func newRegisterableEvent() (*event.Event, uuid.UUID) {
 	return e, authorID
 }
 
-func TestRegisterParticipant_Success(t *testing.T) {
-	s := newTestEventHandlerSet()
-	e, _ := newRegisterableEvent()
-	s.eventRepo.addEvent(e)
-
-	body := map[string]interface{}{"participant_name": "New Person", "participant_email": "new@example.com"}
-	w := performRequest(t, http.MethodPost, s.handler.RegisterParticipant,
-		gin.Params{{Key: "event_id", Value: e.ID.String()}}, "", body)
-
-	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
-	assert.Equal(t, "PARTICIPANT_REGISTERED", jsonBody(t, w)["code"])
+// verifiedParticipant adds to repo an account with its email verified.
+func verifiedParticipant(repo *mockUserRepository, name, email string) *participant.User {
+	u := participant.NewParticipant(name, "", email)
+	verified := time.Now().Add(-time.Hour)
+	u.EmailVerifiedAt = &verified
+	repo.addUser(u)
+	return u
 }
 
-func TestRegisterParticipant_RejectsWrongStage(t *testing.T) {
-	s := newTestEventHandlerSet()
-	e, _ := newRegisterableEvent()
-	e.Stage = event.StageVoting
-	s.eventRepo.addEvent(e)
-
-	body := map[string]interface{}{"participant_name": "New Person", "participant_email": "new@example.com"}
-	w := performRequest(t, http.MethodPost, s.handler.RegisterParticipant,
-		gin.Params{{Key: "event_id", Value: e.ID.String()}}, "", body)
-
-	assert.Equal(t, http.StatusBadRequest, w.Code)
-	assert.Equal(t, "INVALID_REGISTRATION_STAGE", jsonBody(t, w)["code"])
+// register sends the registration of eventID with the session of userID (no session when empty).
+func register(t *testing.T, s *testEventHandlerSet, eventID uuid.UUID, userID string, body interface{}) *httptest.ResponseRecorder {
+	t.Helper()
+	return performAuthedRequest(t, http.MethodPost, s.handler.RegisterParticipant,
+		gin.Params{{Key: "event_id", Value: eventID.String()}}, userID, body)
 }
 
-func TestRegisterParticipant_RejectsPausedEvent(t *testing.T) {
-	s := newTestEventHandlerSet()
-	e, _ := newRegisterableEvent()
-	e.IsPaused = true
-	s.eventRepo.addEvent(e)
+func TestRegisterParticipant(t *testing.T) {
+	t.Run("[INS-01][GAR-19] the account of the session is registered: the name and email in the body are ignored and no account is created", func(t *testing.T) {
+		s := newTestEventHandlerSet()
+		e, _ := newRegisterableEvent()
+		s.eventRepo.addEvent(e)
+		ana := verifiedParticipant(s.userRepo, "Ana", "ana@example.com")
+		victim := verifiedParticipant(s.userRepo, "Victima", "victim@example.com")
+		accounts := len(s.userRepo.users)
 
-	body := map[string]interface{}{"participant_name": "New Person", "participant_email": "new@example.com"}
-	w := performRequest(t, http.MethodPost, s.handler.RegisterParticipant,
-		gin.Params{{Key: "event_id", Value: e.ID.String()}}, "", body)
+		w := register(t, s, e.ID, ana.ID.String(), map[string]interface{}{
+			"participant_name": "Otra", "participant_email": "victim@example.com",
+		})
 
-	assert.Equal(t, http.StatusForbidden, w.Code)
-	assert.Equal(t, "EVENT_PAUSED", jsonBody(t, w)["code"])
-}
-
-func TestRegisterParticipant_RejectsCreatorSelfRegistration(t *testing.T) {
-	s := newTestEventHandlerSet()
-	e, authorID := newRegisterableEvent()
-	s.eventRepo.addEvent(e)
-	author := &participant.User{ID: authorID, Name: "Author", Email: "author@example.com", Role: participant.RoleOrganizer}
-	s.userRepo.addUser(author)
-
-	body := map[string]interface{}{"participant_name": "Author", "participant_email": "author@example.com"}
-	w := performRequest(t, http.MethodPost, s.handler.RegisterParticipant,
-		gin.Params{{Key: "event_id", Value: e.ID.String()}}, "", body)
-
-	assert.Equal(t, http.StatusBadRequest, w.Code)
-	assert.Equal(t, "CREATOR_CANNOT_REGISTER", jsonBody(t, w)["code"])
-}
-
-func TestRegisterParticipant_RejectsDuplicateRegistration(t *testing.T) {
-	s := newTestEventHandlerSet()
-	e, _ := newRegisterableEvent()
-	s.eventRepo.addEvent(e)
-	existing := participant.NewParticipant("Existing", "Person", "existing@example.com")
-	s.userRepo.addUser(existing)
-	s.eventRepo.byParticipant[existing.ID.String()] = []*event.Event{e}
-
-	body := map[string]interface{}{"participant_name": "Existing", "participant_email": "existing@example.com"}
-	w := performRequest(t, http.MethodPost, s.handler.RegisterParticipant,
-		gin.Params{{Key: "event_id", Value: e.ID.String()}}, "", body)
-
-	assert.Equal(t, http.StatusConflict, w.Code)
-	assert.Equal(t, "ALREADY_REGISTERED", jsonBody(t, w)["code"])
-}
-
-func TestRegisterParticipant_RejectsWhenMaxParticipantsReached(t *testing.T) {
-	s := newTestEventHandlerSet()
-	e, _ := newRegisterableEvent()
-	maxP := 1
-	e.MaxParticipants = &maxP
-	s.eventRepo.addEvent(e)
-
-	existing := participant.NewParticipant("Existing", "Person", "existing@example.com")
-	s.userRepo.addUser(existing)
-	s.userRepo.setEventParticipants(e.ID.String(), []*participant.UserWithEventRole{
-		{User: *existing, EventRole: "participant"},
+		require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+		data := jsonBody(t, w)["data"].(map[string]interface{})
+		assert.Equal(t, ana.ID.String(), data["participant_id"])
+		assert.Equal(t, "Ana", data["participant_name"])
+		assert.Equal(t, "ana@example.com", data["participant_email"])
+		assert.Equal(t, "PARTICIPANT_REGISTERED", jsonBody(t, w)["code"])
+		assert.Equal(t, []string{ana.ID.String()}, s.eventRepo.addedParticipants(e.ID.String()), "only the session's account is registered")
+		assert.NotContains(t, s.eventRepo.addedParticipants(e.ID.String()), victim.ID.String())
+		assert.Len(t, s.userRepo.users, accounts, "no account is created")
 	})
 
-	body := map[string]interface{}{"participant_name": "New Person", "participant_email": "new@example.com"}
-	w := performRequest(t, http.MethodPost, s.handler.RegisterParticipant,
-		gin.Params{{Key: "event_id", Value: e.ID.String()}}, "", body)
+	t.Run("[INS-01] a body that is not even JSON is ignored too", func(t *testing.T) {
+		s := newTestEventHandlerSet()
+		e, _ := newRegisterableEvent()
+		s.eventRepo.addEvent(e)
+		ana := verifiedParticipant(s.userRepo, "Ana", "ana@example.com")
 
-	assert.Equal(t, http.StatusBadRequest, w.Code)
-	assert.Equal(t, "MAX_PARTICIPANTS_REACHED", jsonBody(t, w)["code"])
-}
+		w := register(t, s, e.ID, ana.ID.String(), "not json")
+		assert.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+	})
 
-func TestRegisterParticipant_UsesDefaultMaxParticipantsOfTwenty(t *testing.T) {
-	s := newTestEventHandlerSet()
-	e, _ := newRegisterableEvent() // MaxParticipants left nil -> default 20
-	s.eventRepo.addEvent(e)
+	t.Run("[INS-E21] without a session the handler is never reached by the router; called anyway it answers 401 UNAUTHORIZED and creates nothing", func(t *testing.T) {
+		s := newTestEventHandlerSet()
+		e, _ := newRegisterableEvent()
+		s.eventRepo.addEvent(e)
 
-	existingUsers := make([]*participant.UserWithEventRole, 20)
-	for i := 0; i < 20; i++ {
-		u := participant.NewParticipant("P", "P", uuid.NewString()+"@example.com")
-		existingUsers[i] = &participant.UserWithEventRole{User: *u, EventRole: "participant"}
-	}
-	s.userRepo.setEventParticipants(e.ID.String(), existingUsers)
+		w := register(t, s, e.ID, "", map[string]interface{}{"participant_name": "Ana", "participant_email": "ana@example.com"})
+		assert.Equal(t, http.StatusUnauthorized, w.Code)
+		assert.Equal(t, "UNAUTHORIZED", jsonBody(t, w)["error"])
+		assert.Empty(t, s.userRepo.users)
+		assert.Empty(t, s.eventRepo.addedParticipants(e.ID.String()))
+	})
 
-	body := map[string]interface{}{"participant_name": "New Person", "participant_email": "new21@example.com"}
-	w := performRequest(t, http.MethodPost, s.handler.RegisterParticipant,
-		gin.Params{{Key: "event_id", Value: e.ID.String()}}, "", body)
+	t.Run("[INS-E21] a session whose account does not exist answers 401 UNAUTHORIZED", func(t *testing.T) {
+		s := newTestEventHandlerSet()
+		e, _ := newRegisterableEvent()
+		s.eventRepo.addEvent(e)
 
-	assert.Equal(t, http.StatusBadRequest, w.Code)
-	resp := jsonBody(t, w)
-	assert.Equal(t, "MAX_PARTICIPANTS_REACHED", resp["code"])
-	assert.Equal(t, float64(20), resp["max_participants"])
+		w := register(t, s, e.ID, uuid.NewString(), nil)
+		assert.Equal(t, http.StatusUnauthorized, w.Code)
+		assert.Empty(t, s.eventRepo.addedParticipants(e.ID.String()))
+	})
+
+	t.Run("[INS-E22][INV-14] an account without its email verified is not registered: 403 EMAIL_NOT_VERIFIED", func(t *testing.T) {
+		s := newTestEventHandlerSet()
+		e, _ := newRegisterableEvent()
+		s.eventRepo.addEvent(e)
+		unverified := participant.NewParticipant("Ana", "", "ana@example.com")
+		s.userRepo.addUser(unverified)
+
+		w := register(t, s, e.ID, unverified.ID.String(), nil)
+		assert.Equal(t, http.StatusForbidden, w.Code)
+		assert.Equal(t, "EMAIL_NOT_VERIFIED", jsonBody(t, w)["code"])
+		assert.Empty(t, s.eventRepo.addedParticipants(e.ID.String()))
+	})
+
+	t.Run("[INS-03] the stage is checked before reading the account", func(t *testing.T) {
+		s := newTestEventHandlerSet()
+		e, _ := newRegisterableEvent()
+		e.Stage = event.StageVoting
+		s.eventRepo.addEvent(e)
+		s.userRepo.getByIDErr = errors.New("the account must not be read")
+
+		w := register(t, s, e.ID, uuid.NewString(), nil)
+		assert.Equal(t, http.StatusBadRequest, w.Code)
+		assert.Equal(t, "INVALID_REGISTRATION_STAGE", jsonBody(t, w)["code"])
+	})
+
+	t.Run("[INS-03][INS-E3] the pause is checked before reading the account", func(t *testing.T) {
+		s := newTestEventHandlerSet()
+		e, _ := newRegisterableEvent()
+		e.IsPaused = true
+		s.eventRepo.addEvent(e)
+		s.userRepo.getByIDErr = errors.New("the account must not be read")
+
+		w := register(t, s, e.ID, uuid.NewString(), nil)
+		assert.Equal(t, http.StatusForbidden, w.Code)
+		assert.Equal(t, "EVENT_PAUSED", jsonBody(t, w)["code"])
+	})
+
+	t.Run("[INS-E4][INS-03] the account of the session is the author's: 400 CREATOR_CANNOT_REGISTER, before the verification", func(t *testing.T) {
+		s := newTestEventHandlerSet()
+		e, authorID := newRegisterableEvent()
+		s.eventRepo.addEvent(e)
+		author := &participant.User{ID: authorID, Name: "Author", Email: "author@example.com", Role: participant.RoleOrganizer}
+		s.userRepo.addUser(author) // unverified: the author check comes first
+
+		w := register(t, s, e.ID, authorID.String(), nil)
+		assert.Equal(t, http.StatusBadRequest, w.Code)
+		assert.Equal(t, "CREATOR_CANNOT_REGISTER", jsonBody(t, w)["code"])
+	})
+
+	t.Run("[INS-E5][INS-03] the account is already registered: 409 ALREADY_REGISTERED, before the verification", func(t *testing.T) {
+		s := newTestEventHandlerSet()
+		e, _ := newRegisterableEvent()
+		s.eventRepo.addEvent(e)
+		existing := participant.NewParticipant("Existing", "Person", "existing@example.com") // unverified, registered before #639
+		s.userRepo.addUser(existing)
+		s.eventRepo.byParticipant[existing.ID.String()] = []*event.Event{e}
+
+		w := register(t, s, e.ID, existing.ID.String(), nil)
+		assert.Equal(t, http.StatusConflict, w.Code)
+		assert.Equal(t, "ALREADY_REGISTERED", jsonBody(t, w)["code"])
+	})
+
+	t.Run("[INS-03][INS-E6] the quota is checked after the verification", func(t *testing.T) {
+		s := newTestEventHandlerSet()
+		e, _ := newRegisterableEvent()
+		maxP := 1
+		e.MaxParticipants = &maxP
+		s.eventRepo.addEvent(e)
+		existing := verifiedParticipant(s.userRepo, "Existing", "existing@example.com")
+		s.userRepo.setEventParticipants(e.ID.String(), []*participant.UserWithEventRole{{User: *existing, EventRole: "participant"}})
+
+		unverified := participant.NewParticipant("Ana", "", "ana@example.com")
+		s.userRepo.addUser(unverified)
+		w := register(t, s, e.ID, unverified.ID.String(), nil)
+		assert.Equal(t, "EMAIL_NOT_VERIFIED", jsonBody(t, w)["code"], "an unverified account hears about the verification, not the quota")
+
+		ana := verifiedParticipant(s.userRepo, "Ana", "ana2@example.com")
+		w = register(t, s, e.ID, ana.ID.String(), nil)
+		assert.Equal(t, http.StatusBadRequest, w.Code)
+		assert.Equal(t, "MAX_PARTICIPANTS_REACHED", jsonBody(t, w)["code"])
+	})
+
+	t.Run("[INS-03][INS-E6] the quota defaults to twenty", func(t *testing.T) {
+		s := newTestEventHandlerSet()
+		e, _ := newRegisterableEvent() // MaxParticipants left nil -> default 20
+		s.eventRepo.addEvent(e)
+		existingUsers := make([]*participant.UserWithEventRole, 20)
+		for i := 0; i < 20; i++ {
+			u := participant.NewParticipant("P", "P", uuid.NewString()+"@example.com")
+			existingUsers[i] = &participant.UserWithEventRole{User: *u, EventRole: "participant"}
+		}
+		s.userRepo.setEventParticipants(e.ID.String(), existingUsers)
+		ana := verifiedParticipant(s.userRepo, "Ana", "new21@example.com")
+
+		w := register(t, s, e.ID, ana.ID.String(), nil)
+		assert.Equal(t, http.StatusBadRequest, w.Code)
+		resp := jsonBody(t, w)
+		assert.Equal(t, "MAX_PARTICIPANTS_REACHED", resp["code"])
+		assert.Equal(t, float64(20), resp["max_participants"])
+	})
+
+	t.Run("[INS-E19] a failure reading the account answers 500 RETRIEVAL_ERROR", func(t *testing.T) {
+		s := newTestEventHandlerSet()
+		e, _ := newRegisterableEvent()
+		s.eventRepo.addEvent(e)
+		s.userRepo.getByIDErr = errors.New("connection refused")
+
+		w := register(t, s, e.ID, uuid.NewString(), nil)
+		assert.Equal(t, http.StatusInternalServerError, w.Code)
+		assert.Equal(t, "RETRIEVAL_ERROR", jsonBody(t, w)["code"])
+	})
 }
 
 // ---------------------------------------------------------------------------

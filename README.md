@@ -25,8 +25,8 @@ romperla.
 
 ## Qué hace
 
-Eventos que pasan por `creación → participación → votación → resultados`; inscripción pública con
-un enlace para compartir; una propuesta por participante; reparto y ranking configurables;
+Eventos que pasan por `creación → participación → votación → resultados`; inscripción con un enlace
+para compartir, con una cuenta que confirmó su email; una propuesta por participante; reparto y ranking configurables;
 resultados publicados; y avisos en la web y por email en cada cambio de etapa. Se entra con email y
 contraseña, o con Google.
 
@@ -50,7 +50,9 @@ make logs    # sigue los logs
 | pgAdmin (opcional: `docker compose --profile tools up -d pgadmin`) | http://localhost:5050 |
 
 Para usarlo en local, crea una cuenta desde la web («Crear cuenta»): cualquier cuenta puede crear
-eventos. Los emails (recuperación de contraseña, avisos) no salen de la máquina: llegan a Mailpit.
+eventos. Para inscribirse en un evento, la cuenta confirma su email con el enlace que recibe. Los
+emails (confirmación del email, recuperación de contraseña, avisos) no salen de la máquina: llegan a
+Mailpit.
 
 La configuración está en `.env` (no se versiona), que se crea copiando
 [`.env.example`](.env.example): ahí están todas las variables con su default y para qué sirven. Si

@@ -30,11 +30,8 @@ func testNobodyActsForAParticipant(t *testing.T) {
 
 	participants := make([]user, 3)
 	for i := range participants {
-		p := signUp(t, fmt.Sprintf("Inscrita%d", i+1))
-		r := do(t, http.MethodPost, "/api/v1/events/"+eventID+"/register", "", map[string]any{
-			"participant_name": fmt.Sprintf("Inscrita %d", i+1), "participant_email": p.Email,
-		})
-		expect(t, r, http.StatusCreated, "register "+p.Email)
+		p := participantSignUp(t, fmt.Sprintf("Inscrita%d", i+1))
+		registerIn(t, eventID, p)
 		participants[i] = p
 	}
 	target := participants[0]
@@ -119,11 +116,8 @@ func testDraftValidationForTheParticipant(t *testing.T) {
 	expect(t, r, http.StatusOK, "open registration")
 	participants := make([]user, 3)
 	for i := range participants {
-		p := signUp(t, fmt.Sprintf("Evaluadora%d", i+1))
-		r := do(t, http.MethodPost, "/api/v1/events/"+eventID+"/register", "", map[string]any{
-			"participant_name": fmt.Sprintf("Evaluadora %d", i+1), "participant_email": p.Email,
-		})
-		expect(t, r, http.StatusCreated, "register "+p.Email)
+		p := participantSignUp(t, fmt.Sprintf("Evaluadora%d", i+1))
+		registerIn(t, eventID, p)
 		upload(t, eventID, p, fmt.Sprintf("propuesta-%d.txt", i+1), fmt.Sprintf("Propuesta número %d", i+1))
 		participants[i] = p
 	}
@@ -183,11 +177,8 @@ func testRankingValidationForTheParticipant(t *testing.T) {
 	expect(t, r, http.StatusOK, "open registration")
 	participants := make([]user, 3)
 	for i := range participants {
-		p := signUp(t, fmt.Sprintf("Votante%d", i+1))
-		r := do(t, http.MethodPost, "/api/v1/events/"+eventID+"/register", "", map[string]any{
-			"participant_name": fmt.Sprintf("Votante %d", i+1), "participant_email": p.Email,
-		})
-		expect(t, r, http.StatusCreated, "register "+p.Email)
+		p := participantSignUp(t, fmt.Sprintf("Votante%d", i+1))
+		registerIn(t, eventID, p)
 		upload(t, eventID, p, fmt.Sprintf("propuesta-%d.txt", i+1), fmt.Sprintf("Propuesta número %d", i+1))
 		participants[i] = p
 	}

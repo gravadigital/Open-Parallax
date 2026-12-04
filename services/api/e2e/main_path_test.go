@@ -29,11 +29,8 @@ func testEventLifecycleThroughHTTP(t *testing.T) {
 
 	participants := make([]user, 3)
 	for i := range participants {
-		p := signUp(t, fmt.Sprintf("Participante%d", i+1))
-		r := do(t, http.MethodPost, "/api/v1/events/"+eventID+"/register", "", map[string]any{
-			"participant_name": fmt.Sprintf("Participante %d", i+1), "participant_email": p.Email,
-		})
-		expect(t, r, http.StatusCreated, "register "+p.Email)
+		p := participantSignUp(t, fmt.Sprintf("Participante%d", i+1))
+		r := registerIn(t, eventID, p)
 		if got := str(r.Body, "data", "participant_id"); got != p.ID {
 			t.Fatalf("register %s: participant_id %q, want the existing user %q", p.Email, got, p.ID)
 		}

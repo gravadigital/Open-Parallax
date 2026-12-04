@@ -4,8 +4,8 @@ name: Inscripción y propuestas
 surfaces: [Web]
 covers: Inscribirse en un evento, subir, reemplazar y eliminar la propuesta, y ver y descargar las propuestas
 entities: [Inscripción, Propuesta, Usuario]
-last_requirement: INS-09
-last_failure: INS-E20
+last_requirement: INS-10
+last_failure: INS-E23
 ---
 
 # INS — Inscripción y propuestas
@@ -14,24 +14,24 @@ last_failure: INS-E20
 
 | ID | Requirement | Actor | Origin |
 |---|---|---|---|
-| INS-01 | Cualquiera, sin sesión, inscribe un nombre (2 a 100 caracteres) y un email en un evento en Participación: si el email no tiene cuenta, se crea una sin contraseña; si la tiene, esa cuenta queda inscrita y el nombre enviado se ignora. La respuesta devuelve el identificador, el nombre y el email de la cuenta (para una cuenta existente, su nombre guardado) | U-01 | initial |
-| INS-02 | En la web, inscribirse pide sesión y usa el nombre y el email de la cuenta | U-02 | initial |
-| INS-03 | No se inscribe con el evento pausado, con el cupo completo, al autor ni a quien ya está inscrito. La etapa y la pausa se controlan antes de buscar o crear la cuenta; el autor, la inscripción previa y el cupo, después: una inscripción rechazada por esos motivos deja creada la cuenta sin contraseña de un email nuevo | — | initial |
-| INS-04 | Cualquier usuario con sesión lista los inscritos de un evento, sin el autor, con identificador, nombre, email, rol en el evento (siempre participante) y la fecha de alta de la cuenta (no la de la inscripción); un evento en Creación ajeno no existe | U-02 | initial |
+| INS-01 | Un usuario con sesión se inscribe en un evento en Participación: queda inscrita la cuenta de la sesión; la inscripción nunca crea una cuenta ni usa un nombre o un email enviados en el pedido. La respuesta devuelve el identificador, el nombre y el email de esa cuenta | U-02 | #639 |
+| INS-02 | En la web, inscribirse pide sesión: sin ella, «Participar» lleva a iniciar sesión y después vuelve al evento | U-02 | #639 |
+| INS-03 | No se inscribe con el evento pausado, con el cupo completo, al autor, a quien ya está inscrito ni a una cuenta sin el email verificado. La etapa y la pausa se controlan antes de leer la cuenta; el autor, la inscripción previa, la verificación y el cupo, después | — | #639 |
+| INS-04 | El autor del evento y los administradores listan los inscritos de un evento, sin el autor, con identificador, nombre, email, rol en el evento (siempre participante) y la fecha de alta de la cuenta (no la de la inscripción); un evento en Creación ajeno no existe | U-03 | #639 |
 | INS-05 | Un inscrito sube su propuesta durante Participación, con el evento sin pausar: un archivo de hasta **tamaño máximo de propuesta**, de tipo JPG, PNG, GIF, WebP, PDF, TXT, DOC o DOCX, con una descripción opcional de hasta 1000 bytes (una letra con tilde cuenta dos), sin espacios en los extremos. Tiene a lo sumo una por evento (INV-13). El autor no sube | U-02 | #662 |
 | INS-07 | El dueño elimina su propuesta durante Participación, también con el evento pausado; la web la reemplaza eliminándola y subiendo la nueva, y si la subida falla queda sin propuesta | U-02 | initial |
 | INS-08 | El autor y los administradores ven todas las propuestas del evento; cada inscrito, solo la suya | U-03 | initial |
 | INS-09 | Descargan una propuesta su dueño, el autor y los administradores, con su nombre original, y un evaluador que la tiene asignada, durante Votación o Resultados, con un nombre neutro («propuesta-N») | U-02 | initial |
+| INS-10 | En la web, si la cuenta no verificó su email, «Participar» muestra «Confirma tu email para inscribirte. Te enviamos un enlace a {email}.», con «Reenviar enlace» | U-02 | #639 |
 
 ## Failure conditions
 
 | ID | Condition | Result | Origin |
 |---|---|---|---|
-| INS-E1 | Faltan el nombre o el email de la inscripción, o no cumplen su formato | `400 INVALID_PAYLOAD` | initial |
 | INS-E2 | El evento no está en Participación al inscribirse | `400 INVALID_REGISTRATION_STAGE`, con la etapa actual | initial |
 | INS-E3 | El evento está pausado al inscribirse o al subir la propuesta | `403 EVENT_PAUSED` | initial |
-| INS-E4 | El email es el del autor del evento | `400 CREATOR_CANNOT_REGISTER` | initial |
-| INS-E5 | El email ya está inscrito | `409 ALREADY_REGISTERED` | initial |
+| INS-E4 | La cuenta que se inscribe es la del autor del evento | `400 CREATOR_CANNOT_REGISTER` | #639 |
+| INS-E5 | La cuenta ya está inscrita | `409 ALREADY_REGISTERED` | #639 |
 | INS-E6 | El cupo está completo | `400 MAX_PARTICIPANTS_REACHED`, con la cantidad actual y el cupo | initial |
 | INS-E7 | Se sube o elimina una propuesta fuera de Participación (también al subir a un evento en Creación ajeno, que acá no se oculta) | `400 INVALID_EVENT_STAGE` (al subir, con la etapa actual) | initial |
 | INS-E8 | La subida no trae archivo | `400 NO_FILE` | initial |
@@ -45,5 +45,8 @@ last_failure: INS-E20
 | INS-E16 | La propuesta o su archivo no existen | `404 ATTACHMENT_NOT_FOUND` o `FILE_NOT_FOUND` | initial |
 | INS-E17 | Quien descarga o elimina no tiene permiso sobre la propuesta | `403 FORBIDDEN` | initial |
 | INS-E18 | Faltan o no son válidos los identificadores del participante, o quien sube la propuesta, ve la asignación, guarda o ve el borrador o envía el ranking de un participante no es él (tampoco el autor del evento ni un administrador) | `400 BAD_REQUEST` (`{error, message}`); `403 FORBIDDEN` (`{error, message}`) | #641 |
-| INS-E19 | Falla interna al crear la cuenta, inscribir, guardar o borrar el archivo, o leer | `500 USER_CREATE_ERROR`, `PARTICIPANT_CHECK_ERROR`, `REGISTRATION_ERROR`, `FILE_SAVE_ERROR`, `DB_SAVE_ERROR`, `EVENT_LOOKUP_ERROR`, `DB_DELETE_ERROR` o `RETRIEVAL_ERROR` | initial |
+| INS-E19 | Falla interna al inscribir, guardar o borrar el archivo, o leer | `500 PARTICIPANT_CHECK_ERROR`, `REGISTRATION_ERROR`, `FILE_SAVE_ERROR`, `DB_SAVE_ERROR`, `EVENT_LOOKUP_ERROR`, `DB_DELETE_ERROR` o `RETRIEVAL_ERROR` | #639 |
 | INS-E20 | El archivo está vacío (la api no lo controla y la base lo rechaza) | `500 DB_SAVE_ERROR` | initial |
+| INS-E21 | Se inscribe sin sesión, o con una sesión inválida, vencida o anterior al último cambio de credencial | `401 UNAUTHORIZED`; no se crea ninguna cuenta ni se inscribe a nadie | #639 |
+| INS-E22 | La cuenta de la sesión no tiene el email verificado | `403 EMAIL_NOT_VERIFIED`; no se inscribe. La web muestra INS-10 | #639 |
+| INS-E23 | Lista los inscritos de un evento quien no es su autor ni administrador | `403 FORBIDDEN` | #639 |

@@ -185,8 +185,10 @@ func resolveUser(profile *GoogleProfile, userRepo postgres.UserRepository) (*Use
 		return nil, ErrGoogleIdentityMismatch
 	}
 
-	// 3. Link it, removing the password, in one conditional write (GAR-18).
-	passwordRemoved, err := userRepo.LinkGoogleIdentity(user.ID, profile.GoogleID)
+	// 3. Link it, removing the password, verifying the email and invalidating the sessions issued
+	// before, in one conditional write (GAR-18, ACC-15, INV-15).
+	now := time.Now()
+	passwordRemoved, err := userRepo.LinkGoogleIdentity(user.ID, profile.GoogleID, now)
 	if errors.Is(err, postgres.ErrGoogleIdentityAlreadyLinked) {
 		// A simultaneous sign-in linked it first: it enters only if it linked this same identity.
 		linked, lookupErr := userRepo.GetByGoogleID(profile.GoogleID)
@@ -205,5 +207,8 @@ func resolveUser(profile *GoogleProfile, userRepo postgres.UserRepository) (*Use
 	googleID := profile.GoogleID
 	user.GoogleID = &googleID
 	user.PasswordHash = nil
+	if user.EmailVerifiedAt == nil {
+		user.EmailVerifiedAt = &now
+	}
 	return &UserResolution{Status: "existing_user", User: user, PasswordRemoved: passwordRemoved}, nil
 }

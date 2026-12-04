@@ -1,6 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
-
-const apiURL = process.env.API_URL ?? 'http://localhost:8080';
+import { apiURL, verificationLinks } from './accounts';
 const screenshotsDir = process.env.SCREENSHOTS_DIR ?? '../../../reports/screenshots';
 
 // A console error is a failure, except the ones listed as expected.
@@ -53,12 +52,17 @@ test('[INS-05][INS-E15][INV-13] a participant who already uploaded a proposal is
   const eventId = await eventInParticipation(request);
   const errors = failOnConsoleErrors(page);
 
+  const email = `participant.${Date.now()}@example.com`;
   await page.goto('/register');
   await page.getByLabel('Nombre completo').fill('Participante E2E');
-  await page.getByLabel('Email').fill(`participant.${Date.now()}@example.com`);
+  await page.getByLabel('Email').fill(email);
   await page.getByPlaceholder('Al menos 8 caracteres').fill('e2e-password-123');
   await page.getByRole('button', { name: 'Crear cuenta' }).click();
   await expect(page).toHaveURL(/\/events$/);
+  // The participant confirms the email with the link it received (DEC-16).
+  const [link] = await verificationLinks(request, email);
+  await page.goto(link);
+  await expect(page.getByRole('heading', { name: 'Tu email quedó confirmado' })).toBeVisible();
 
   await page.goto(`/events/${eventId}`);
   await page.getByRole('button', { name: 'Inscribirme al evento' }).click();

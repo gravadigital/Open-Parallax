@@ -48,6 +48,8 @@ type mockEventRepository struct {
 	countCalls        [][]string     // arguments of each CountParticipantsByEventIDs call
 	countErr          error
 	listCalls         int // calls to GetByAuthor or GetUserParticipatingEvents
+	// added records the registrations saved by AddParticipantWithRole, per event.
+	added map[string][]string
 }
 
 func newMockEventRepository() *mockEventRepository {
@@ -174,7 +176,19 @@ func (m *mockEventRepository) AddParticipant(eventID, userID string) error {
 }
 
 func (m *mockEventRepository) AddParticipantWithRole(eventID, userID string, role event.EventParticipantRole) error {
-	return m.addParticipantErr
+	if m.addParticipantErr != nil {
+		return m.addParticipantErr
+	}
+	if m.added == nil {
+		m.added = map[string][]string{}
+	}
+	m.added[eventID] = append(m.added[eventID], userID)
+	return nil
+}
+
+// addedParticipants lists the users AddParticipantWithRole registered in eventID, in order.
+func (m *mockEventRepository) addedParticipants(eventID string) []string {
+	return m.added[eventID]
 }
 
 func (m *mockEventRepository) RemoveParticipant(eventID, userID string) error {
@@ -319,7 +333,7 @@ func (m *mockUserRepository) Update(u *participant.User) error {
 
 // LinkGoogleIdentity mirrors the real conditional write: it links and removes the password only
 // when the account has no Google identity yet (GAR-18).
-func (m *mockUserRepository) LinkGoogleIdentity(userID uuid.UUID, googleID string) (bool, error) {
+func (m *mockUserRepository) LinkGoogleIdentity(userID uuid.UUID, googleID string, now time.Time) (bool, error) {
 	u, ok := m.users[userID.String()]
 	if !ok {
 		return false, errors.New("user not found")
@@ -333,6 +347,10 @@ func (m *mockUserRepository) LinkGoogleIdentity(userID uuid.UUID, googleID strin
 	removed := u.PasswordHash != nil && *u.PasswordHash != ""
 	u.GoogleID = &googleID
 	u.PasswordHash = nil
+	if u.EmailVerifiedAt == nil {
+		u.EmailVerifiedAt = &now
+	}
+	u.SessionsValidFrom = &now
 	return removed, nil
 }
 
@@ -379,12 +397,75 @@ func (m *mockUserRepository) SavePasswordResetToken(u *participant.User) error {
 // also persists whatever PasswordHash is currently set on the user (that's
 // how a password reset is actually saved - see
 // PostgresUserRepository.ClearPasswordResetToken).
-func (m *mockUserRepository) ClearPasswordResetToken(u *participant.User) error {
+func (m *mockUserRepository) ClearPasswordResetToken(u *participant.User, now time.Time) error {
 	if u.PasswordResetToken != nil {
 		delete(m.resetTokenIndex, *u.PasswordResetToken)
 	}
+	if u.EmailVerifiedAt == nil {
+		u.EmailVerifiedAt = &now
+	}
+	u.SessionsValidFrom = &now
 	m.addUser(u)
 	return nil
+}
+
+// CreateWithEmailVerification mirrors the real transaction: the account stays only if send
+// succeeds (GAR-21).
+func (m *mockUserRepository) CreateWithEmailVerification(u *participant.User, v *postgres.EmailVerification, send func() error) error {
+	if _, ok := m.byEmail[u.Email]; ok {
+		return postgres.ErrEmailAlreadyExists
+	}
+	if v != nil {
+		if err := send(); err != nil {
+			return fmt.Errorf("%w: %v", postgres.ErrEmailSend, err)
+		}
+		u.EmailVerificationTokenHash, u.EmailVerificationExpiresAt, u.EmailVerificationSentAt = &v.TokenHash, &v.ExpiresAt, &v.SentAt
+	}
+	return m.Create(u)
+}
+
+func (m *mockUserRepository) VerifyEmail(tokenHash string, now time.Time) (uuid.UUID, error) {
+	for _, u := range m.users {
+		if u.EmailVerificationTokenHash != nil && *u.EmailVerificationTokenHash == tokenHash {
+			if !u.EmailVerificationExpiresAt.After(now) {
+				return uuid.Nil, postgres.ErrVerificationTokenExpired
+			}
+			if u.EmailVerifiedAt == nil {
+				u.EmailVerifiedAt = &now
+			}
+			u.EmailVerificationTokenHash, u.EmailVerificationExpiresAt = nil, nil
+			return u.ID, nil
+		}
+	}
+	return uuid.Nil, postgres.ErrVerificationTokenInvalid
+}
+
+func (m *mockUserRepository) RenewEmailVerification(userID uuid.UUID, v postgres.EmailVerification, interval time.Duration, send func() error) error {
+	u, ok := m.users[userID.String()]
+	if !ok {
+		return postgres.ErrUserNotFound
+	}
+	if u.IsEmailVerified() {
+		return postgres.ErrEmailAlreadyVerified
+	}
+	if u.EmailVerificationSentAt != nil {
+		if next := u.EmailVerificationSentAt.Add(interval); v.SentAt.Before(next) {
+			return &postgres.VerificationTooSoonError{RetryAfter: next.Sub(v.SentAt)}
+		}
+	}
+	if err := send(); err != nil {
+		return fmt.Errorf("%w: %v", postgres.ErrEmailSend, err)
+	}
+	u.EmailVerificationTokenHash, u.EmailVerificationExpiresAt, u.EmailVerificationSentAt = &v.TokenHash, &v.ExpiresAt, &v.SentAt
+	return nil
+}
+
+func (m *mockUserRepository) SessionsValidFrom(userID uuid.UUID) (*time.Time, bool, error) {
+	u, ok := m.users[userID.String()]
+	if !ok {
+		return nil, false, nil
+	}
+	return u.SessionsValidFrom, true, nil
 }
 
 // ---------------------------------------------------------------------------

@@ -18,6 +18,11 @@ describes: Persona con cuenta, con contraseña, con Google o creada al inscribir
 | rol global | enum | no | participant, organizer o admin; participant al crear la cuenta | no | initial |
 | token de recuperación | texto | no | 64 caracteres hexadecimales, único, guardado tal cual | no | initial |
 | vencimiento del token de recuperación | fecha y hora | no | 1 hora después de pedirlo | no | initial |
+| email verificado | fecha y hora | no | momento en que se verificó; vacío mientras no se verifica. Se completa con el enlace de verificación (ACC-13), al crear o vincular la cuenta con Google o al definir la contraseña con el enlace de recuperación (ACC-15) | no | #639 |
+| token de verificación | texto | no | aleatorio de al menos 128 bits, único, guardado como hash; uno solo por cuenta: pedir otro lo reemplaza; se borra al usarse | no | #639 |
+| vencimiento del token de verificación | fecha y hora | no | **vencimiento del enlace de verificación** después de enviarlo | no | #639 |
+| último envío de verificación | fecha y hora | no | para el **intervalo entre enlaces de verificación** | no | #639 |
+| sesiones válidas desde | fecha y hora | no | las sesiones emitidas antes no valen (INV-15); se actualiza al definir la contraseña con el enlace de recuperación y al vincular Google | no | #639 |
 
 ## Relationships
 
@@ -34,8 +39,10 @@ Nunca: no hay forma de eliminar una cuenta.
 |---|---|---|---|
 | con contraseña | initial | Creada con email y contraseña (ACC-01) o con la contraseña definida por enlace | initial |
 | con Google | initial | Creada o vinculada con Google (ACC-03, ACC-04), sin contraseña: al vincularla se borra la que tuviera | #645 |
-| sin contraseña | initial | Creada al inscribirse en un evento (INS-01) | initial |
+| sin contraseña | initial | Creada al inscribirse en un evento antes de #639; ya no se crean cuentas así | #639 |
 | con Google y contraseña | final | Cuenta de Google que además definió una contraseña con el enlace (ACC-06) | initial |
+
+La verificación del email es independiente de los estados (con contraseña, con Google, sin contraseña): cualquiera de ellos puede tener el email verificado o no.
 
 ## Transitions
 

@@ -6,6 +6,8 @@
 # systems that have no local version:
 #   - fake-google: Google's tokeninfo/userinfo, so the Google sign-in runs with no real
 #     account (services/api/e2e/fakegoogle). The api is pointed at it by configuration.
+#   - the api trusts any X-Forwarded-For (each test is its own client for the verification
+#     limit) and allows another verification link after 3 seconds instead of 60.
 #   - e2e-seed: the users with the global roles admin and organizer, which only exist by
 #     writing users.role in the database (infra/e2e/seed.sql).
 # Email goes to Mailpit and files to Garage, as in `make up`.
@@ -23,6 +25,11 @@ services:
       GOOGLE_CLIENT_ID: e2e-google-client
       GOOGLE_TOKENINFO_URL: http://fake-google:8080/tokeninfo
       GOOGLE_USERINFO_URL: http://fake-google:8080/userinfo
+      # Each test is a client of its own for the verification limit (ACC-E24): it sends its
+      # X-Forwarded-For, which the api trusts only here.
+      TRUSTED_PROXIES: 0.0.0.0/0,::/0
+      # A few seconds, so a test can ask for another link without waiting a minute (ACC-14).
+      EMAIL_VERIFICATION_RESEND_INTERVAL_SECONDS: 3
     depends_on:
       fake-google:
         condition: service_started

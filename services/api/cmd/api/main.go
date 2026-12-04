@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/gin-contrib/cors"
 	"github.com/gin-gonic/gin"
@@ -13,6 +14,7 @@ import (
 	"github.com/gravadigital/openparallax/api/internal/logger"
 	"github.com/gravadigital/openparallax/api/internal/middleware/auth"
 	"github.com/gravadigital/openparallax/api/internal/middleware/events"
+	"github.com/gravadigital/openparallax/api/internal/middleware/ratelimit"
 	"github.com/gravadigital/openparallax/api/internal/storage"
 	"github.com/gravadigital/openparallax/api/internal/storage/migrations"
 	"github.com/gravadigital/openparallax/api/internal/storage/postgres"
@@ -62,6 +64,11 @@ func main() {
 	}
 
 	router := gin.Default()
+	// The rate limits identify the client by the address that connects, or by the X-Forwarded-For
+	// of a configured proxy: never by a header the client chooses (ACC-E24).
+	if err := router.SetTrustedProxies(splitList(cfg.Server.TrustedProxies)); err != nil {
+		log.Fatal("Invalid TRUSTED_PROXIES", "error", err)
+	}
 
 	corsConfig := cors.DefaultConfig()
 	if cfg.CORS.AllowOrigins == "*" {
@@ -77,6 +84,8 @@ func main() {
 
 	eventRepo := postgres.NewPostgresEventRepository(db)
 	userRepo := postgres.NewPostgresUserRepository(db)
+	// Every request with a session compares it with the account's last credential change (GAR-20).
+	auth.SetSessionStore(userRepo)
 	attachmentRepo := postgres.NewPostgresAttachmentRepository(db)
 	voteRepo := postgres.NewPostgresVoteRepository(db)
 
@@ -97,6 +106,9 @@ func main() {
 
 	notificationHandler := handlers.NewNotificationHandler(notificationRepo)
 
+	// One count for verifying the email and asking for another link (ACC-E24).
+	verificationLimiter := ratelimit.New(cfg.EmailVerification.RateLimitPerMinute, time.Minute, time.Now)
+
 	voteDraftRepo := postgres.NewPostgresVoteDraftRepository(db)
 	voteDraftHandler := handlers.NewVoteDraftHandler(voteDraftRepo, voteRepo)
 
@@ -116,10 +128,11 @@ func main() {
 		// User management - Public endpoints (no auth required)
 		users := api.Group("/users")
 		{
-			users.POST("", userHandler.CreateUser)                     // Register new user (returns JWT)
-			users.POST("/authenticate", userHandler.AuthenticateUser)  // Login (returns JWT)
-			users.POST("/forgot-password", userHandler.ForgotPassword) // Request password reset email
-			users.POST("/reset-password", userHandler.ResetPassword)   // Set new password with token
+			users.POST("", userHandler.CreateUser)                                                 // Register new user (returns JWT)
+			users.POST("/authenticate", userHandler.AuthenticateUser)                              // Login (returns JWT)
+			users.POST("/forgot-password", userHandler.ForgotPassword)                             // Request password reset email
+			users.POST("/reset-password", userHandler.ResetPassword)                               // Set new password with token
+			users.POST("/verify-email", verificationLimiter.Middleware(), userHandler.VerifyEmail) // Verify the email with the link (ACC-13)
 		}
 
 		// Google OAuth - Public endpoints (no auth required)
@@ -133,6 +146,7 @@ func main() {
 		usersProtected := api.Group("/users")
 		usersProtected.Use(auth.JWTAuthMiddleware())
 		{
+			usersProtected.POST("/verification-email", verificationLimiter.Middleware(), userHandler.ResendEmailVerification) // Another verification link (ACC-14)
 			usersProtected.GET("/:user_id", userHandler.GetUser)
 			usersProtected.GET("/:user_id/events", userHandler.GetUserEvents) // Get events where user participates
 		}
@@ -151,10 +165,9 @@ func main() {
 		eventsPublic := api.Group("/events")
 		eventsPublic.Use(auth.OptionalJWTAuthMiddleware())
 		{
-			eventsPublic.GET("", eventHandler.GetAllEvents)                            // List all events
-			eventsPublic.GET("/:event_id", eventHandler.GetEvent)                      // Get event details
-			eventsPublic.GET("/:event_id/share", eventHandler.GetShareableEventInfo)   // Get shareable metadata
-			eventsPublic.POST("/:event_id/register", eventHandler.RegisterParticipant) // Register for event (creates user if doesn't exist)
+			eventsPublic.GET("", eventHandler.GetAllEvents)                          // List all events
+			eventsPublic.GET("/:event_id", eventHandler.GetEvent)                    // Get event details
+			eventsPublic.GET("/:event_id/share", eventHandler.GetShareableEventInfo) // Get shareable metadata
 
 			// Results are public: visitors can see the final rankings of a
 			// finished event without signing up (RES-05, DEC-09). Read-only —
@@ -169,6 +182,9 @@ func main() {
 		{
 			// Create event - Any authenticated user can create events
 			events.POST("", eventHandler.CreateEvent)
+
+			// Register the account of the session for the event (INS-01, DEC-15)
+			events.POST("/:event_id/register", eventHandler.RegisterParticipant)
 
 			// Edit event data - Only event owner or admin
 			events.PATCH("/:event_id",
@@ -200,8 +216,10 @@ func main() {
 				auth.RequireEventOwner(eventRepo),
 				eventHandler.SendReminder)
 
-			// Get event participants - Any authenticated user
-			events.GET("/:event_id/participants", eventHandler.GetEventParticipants)
+			// Get event participants, with their emails - Only event owner or admin (INS-04, DEC-20)
+			events.GET("/:event_id/participants",
+				auth.RequireEventOwner(eventRepo),
+				eventHandler.GetEventParticipants)
 
 			// Upload a proposal - Only the participant themselves (INS-E18)
 			events.POST("/:event_id/participant/:participant_id/attachment",
@@ -313,4 +331,15 @@ func repairResultsStage(repo postgres.VotingSetupRepository, calculate postgres.
 	if err != nil {
 		log.Error("failed to repair the events in results without results", "error", err)
 	}
+}
+
+// splitList splits a comma separated setting, dropping empty items.
+func splitList(v string) []string {
+	var out []string
+	for _, item := range strings.Split(v, ",") {
+		if item = strings.TrimSpace(item); item != "" {
+			out = append(out, item)
+		}
+	}
+	return out
 }

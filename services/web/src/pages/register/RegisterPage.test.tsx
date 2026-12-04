@@ -43,6 +43,7 @@ const fillAndSubmit = () => {
 beforeEach(() => {
   jest.clearAllMocks();
   localStorage.clear();
+  sessionStorage.clear();
   createUser.mockReset();
 });
 
@@ -82,6 +83,24 @@ describe('RegisterPage', () => {
     renderRegister('/register');
     fillAndSubmit();
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/events$/));
+  });
+
+  it('[ACC-01] al crear la cuenta deja el aviso del enlace de verificación para el email de la cuenta', async () => {
+    createUser.mockResolvedValue({ user: { ...sampleUser, emailVerified: false }, token: 'jwt-new' });
+    renderRegister('/register');
+    fillAndSubmit();
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/events$/));
+    expect(sessionStorage.getItem('verificationSentTo')).toBe('ana@example.com');
+  });
+
+  it('[ACC-E21] si el email de verificación no se pudo enviar, la cuenta no se creó y lo dice', async () => {
+    createUser.mockRejectedValue(apiErr(500, 'EMAIL_SEND_ERROR'));
+    const view = renderRegister();
+    fillAndSubmit();
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('No pudimos enviarte el email. Intenta de nuevo en unos minutos.');
+    expect(view.auth.login).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem('verificationSentTo')).toBeNull();
   });
 
   it('TS-32: validación', () => {

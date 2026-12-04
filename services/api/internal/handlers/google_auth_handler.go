@@ -3,6 +3,7 @@ package handlers
 import (
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/charmbracelet/log"
 	"github.com/gin-gonic/gin"
@@ -121,9 +122,10 @@ func (h *GoogleAuthHandler) VerifyGoogleToken(c *gin.Context) {
 			"token":            token,
 			"password_removed": resolution.PasswordRemoved,
 			"user": gin.H{
-				"id":       resolution.User.ID,
-				"email":    resolution.User.Email,
-				"username": resolution.User.Name,
+				"id":             resolution.User.ID,
+				"email":          resolution.User.Email,
+				"username":       resolution.User.Name,
+				"email_verified": resolution.User.IsEmailVerified(),
 			},
 		})
 		return
@@ -193,13 +195,15 @@ func (h *GoogleAuthHandler) RegisterGoogleUser(c *gin.Context) {
 		return
 	}
 
-	// Create the new user with no password (OAuth user)
+	// Create the new user with no password (OAuth user); Google proved the email (ACC-15).
 	googleID := profile.GoogleID
+	verifiedAt := time.Now()
 	newUser := &participant.User{
-		Name:     req.Username,
-		Email:    profile.Email,
-		GoogleID: &googleID,
-		Role:     participant.RoleParticipant,
+		Name:            req.Username,
+		Email:           profile.Email,
+		GoogleID:        &googleID,
+		Role:            participant.RoleParticipant,
+		EmailVerifiedAt: &verifiedAt,
 	}
 
 	if err := h.userRepo.Create(newUser); err != nil {
@@ -225,9 +229,10 @@ func (h *GoogleAuthHandler) RegisterGoogleUser(c *gin.Context) {
 	c.JSON(http.StatusCreated, gin.H{
 		"token": token,
 		"user": gin.H{
-			"id":       newUser.ID,
-			"email":    newUser.Email,
-			"username": newUser.Name,
+			"id":             newUser.ID,
+			"email":          newUser.Email,
+			"username":       newUser.Name,
+			"email_verified": newUser.IsEmailVerified(),
 		},
 	})
 }

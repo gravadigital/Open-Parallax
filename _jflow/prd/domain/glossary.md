@@ -16,3 +16,4 @@
 | No evaluador | Evaluador que no completó su ranking: sus votos se descartan y su propuesta recibe la sanción | initial |
 | Propuesta no evaluada | Propuesta sin votos: no tiene posición y va al final | initial |
 | Cierre estimado | Fecha que el autor anuncia para el fin de Participación o de Votación; solo se pospone y no cierra la etapa por sí sola | initial |
+| Email verificado | El de una cuenta cuyo dueño probó que lo recibe: con el enlace de verificación, con Google o con el enlace de recuperación. Hace falta para inscribirse | #639 |

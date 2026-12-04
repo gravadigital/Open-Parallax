@@ -34,11 +34,8 @@ func openVoting(t *testing.T) votingE2E {
 	})
 	expect(t, r, http.StatusOK, "open registration")
 	for i := 0; i < 3; i++ {
-		p := signUp(t, fmt.Sprintf("Evaluador%d", i+1))
-		r := do(t, http.MethodPost, "/api/v1/events/"+v.eventID+"/register", "", map[string]any{
-			"participant_name": fmt.Sprintf("Evaluador %d", i+1), "participant_email": p.Email,
-		})
-		expect(t, r, http.StatusCreated, "register "+p.Email)
+		p := participantSignUp(t, fmt.Sprintf("Evaluador%d", i+1))
+		registerIn(t, v.eventID, p)
 		upload(t, v.eventID, p, fmt.Sprintf("propuesta-%d.txt", i+1), fmt.Sprintf("Propuesta número %d", i+1))
 		v.participants = append(v.participants, p)
 	}

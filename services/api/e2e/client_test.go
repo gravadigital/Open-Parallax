@@ -127,6 +127,86 @@ func signUp(t *testing.T, name string) user {
 	return user{ID: str(r.Body, "user", "id"), Email: email, Token: str(r.Body, "token")}
 }
 
+// participantSignUp creates an account with email and password and verifies its email with the
+// link that reaches Mailpit, as the owner of the email does: only then it can register (DEC-16).
+func participantSignUp(t *testing.T, name string) user {
+	t.Helper()
+	u := signUp(t, name)
+	verifyEmail(t, u)
+	return u
+}
+
+var verifyToken = regexp.MustCompile(`verify-email\?token=([0-9a-f]+)`)
+
+// verificationToken waits for the verification email to the address and returns its token; with
+// skip > 0 it ignores that many earlier ones (a link asked again).
+func verificationToken(t *testing.T, to string, skip int) string {
+	t.Helper()
+	deadline := time.Now().Add(30 * time.Second)
+	for time.Now().Before(deadline) {
+		if texts := mailTexts(t, to, "Confirma tu email"); len(texts) > skip {
+			m := verifyToken.FindStringSubmatch(texts[0]) // the newest first
+			if m == nil {
+				t.Fatalf("verification email to %s without a link: %q", to, texts[0])
+			}
+			return m[1]
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	t.Fatalf("no verification email to %s in Mailpit", to)
+	return ""
+}
+
+// verifyEmail opens the verification link of u's email, from a client of its own.
+func verifyEmail(t *testing.T, u user) {
+	t.Helper()
+	r := doFrom(t, newClientAddress(), http.MethodPost, "/api/v1/users/verify-email", "", map[string]any{
+		"token": verificationToken(t, u.Email, 0),
+	})
+	expect(t, r, http.StatusOK, "verify the email of "+u.Email)
+}
+
+// registerIn registers the account of p's session in the event (INS-01).
+func registerIn(t *testing.T, eventID string, p user) response {
+	t.Helper()
+	r := do(t, http.MethodPost, "/api/v1/events/"+eventID+"/register", p.Token, nil)
+	expect(t, r, http.StatusCreated, "register "+p.Email)
+	return r
+}
+
+var clientCounter int64
+
+// newClientAddress is an address no other request of the run uses. The test stack trusts the
+// X-Forwarded-For of any proxy (TRUSTED_PROXIES in docker-compose.test.yml), so each test can be
+// a client of its own for the verification limit (ACC-E24).
+func newClientAddress() string {
+	clientCounter++
+	n := time.Now().UnixNano()/1000 + clientCounter
+	return fmt.Sprintf("10.%d.%d.%d", (n>>16)&0xff, (n>>8)&0xff, n&0xff)
+}
+
+// doFrom is do as the client at address.
+func doFrom(t *testing.T, address, method, path, token string, body any) response {
+	t.Helper()
+	var reader io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			t.Fatalf("marshal: %v", err)
+		}
+		reader = bytes.NewReader(b)
+	}
+	req, err := http.NewRequest(method, apiURL+path, reader)
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	req.Header.Set("X-Forwarded-For", address)
+	return send(t, req, token)
+}
+
 func logIn(t *testing.T, email, password string) user {
 	t.Helper()
 	r := do(t, http.MethodPost, "/api/v1/users/authenticate", "", map[string]any{
@@ -254,6 +334,44 @@ func mailHeaders(t *testing.T, id string) map[string][]string {
 }
 
 var resetToken = regexp.MustCompile(`reset-password\?token=([0-9a-f]+)`)
+
+// mailTexts returns, right now, the plain-text bodies of the emails to the address whose subject
+// contains subject, the newest first.
+func mailTexts(t *testing.T, to, subject string) []string {
+	t.Helper()
+	q := url.QueryEscape(fmt.Sprintf("to:%q", to))
+	res, err := httpClient.Get(mailpitURL + "/api/v1/search?query=" + q)
+	if err != nil {
+		t.Fatalf("mailpit: %v", err)
+	}
+	defer res.Body.Close()
+	var list struct {
+		Messages []struct {
+			ID      string `json:"ID"`
+			Subject string `json:"Subject"`
+		} `json:"messages"`
+	}
+	if err := json.NewDecoder(res.Body).Decode(&list); err != nil {
+		t.Fatalf("mailpit: %v", err)
+	}
+	var texts []string
+	for _, m := range list.Messages {
+		if !strings.Contains(m.Subject, subject) {
+			continue
+		}
+		msg, err := httpClient.Get(mailpitURL + "/api/v1/message/" + m.ID)
+		if err != nil {
+			t.Fatalf("mailpit: %v", err)
+		}
+		var body struct {
+			Text string `json:"Text"`
+		}
+		_ = json.NewDecoder(msg.Body).Decode(&body)
+		msg.Body.Close()
+		texts = append(texts, body.Text)
+	}
+	return texts
+}
 
 // mailCount counts, right now, the emails to the address whose subject contains subject.
 func mailCount(t *testing.T, to, subject string) int {

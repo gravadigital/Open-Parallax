@@ -33,6 +33,15 @@ func respondEventNotFound(c *gin.Context) {
 	})
 }
 
+// respondInvalidSession answers like the authentication middleware does to a session that is not
+// valid: its account cannot be read (INS-E21).
+func respondInvalidSession(c *gin.Context) {
+	c.JSON(http.StatusUnauthorized, gin.H{
+		"error":   "UNAUTHORIZED",
+		"message": "Invalid session",
+	})
+}
+
 // resultsDetailFor reports what a viewer of evt's results may see about how each author
 // evaluated (adjustments and their reasons): everything for the event's author and admins,
 // only their own proposal for anyone else signed in, and nothing for an anonymous visitor.

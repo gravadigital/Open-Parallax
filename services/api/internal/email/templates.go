@@ -72,6 +72,26 @@ El equipo de OpenParallax
 `, resetURL)
 }
 
+func emailVerificationSubject() string {
+	return "[OpenParallax] Confirma tu email"
+}
+
+func emailVerificationBody(verifyURL string, ttlHours int) string {
+	return fmt.Sprintf(`Hola,
+
+Para confirmar tu email en OpenParallax, abre el siguiente enlace (vence en %d horas):
+
+%s
+
+Con el email confirmado puedes inscribirte en los eventos.
+
+Si no creaste una cuenta en OpenParallax, ignora este mensaje.
+
+Saludos,
+El equipo de OpenParallax
+`, ttlHours, verifyURL)
+}
+
 func pauseSubject(eventName string) string {
 	return fmt.Sprintf("[OpenParallax] El evento «%s» fue pausado", eventName)
 }

@@ -11,6 +11,7 @@ import EventResults from '../../components/voting/event-results/EventResults';
 import SortableRankList from '../../components/voting/sortable-rank-list/SortableRankList';
 import Countdown from '../../components/events/countdown/Countdown';
 import NotFoundPage from '../not-found/NotFoundPage';
+import EmailVerificationCallout from '../../components/auth/email-verification-callout/EmailVerificationCallout';
 import { useAuth } from '../../context/AuthContext';
 import { ApiError, getErrorCode } from '../../config/api';
 import {
@@ -93,6 +94,8 @@ const EventDetailPage: React.FC = () => {
   const [fileError, setFileError] = React.useState<TranslationKey | null>(null);
   const [actionError, setActionError] = React.useState<TranslationKey | null>(null);
   const [notice, setNotice] = React.useState(false);
+  // INS-10: la api rechazó la inscripción porque la cuenta no verificó su email.
+  const [needsVerification, setNeedsVerification] = React.useState(false);
 
   const requestRef = React.useRef(0);
   const noticeTimer = React.useRef<number | undefined>(undefined);
@@ -237,14 +240,19 @@ const EventDetailPage: React.FC = () => {
     }
     clearNotice();
     setActionError(null);
+    setNeedsVerification(false);
     setRegistering(true);
     try {
-      await EventService.registerForEvent(event.id, user.name, user.email);
+      await EventService.registerForEvent(event.id);
       joinEvent(event.id);
       await loadAll(true);
     } catch (err) {
-      setActionError(scopedMessageKeyForError(err, REGISTER_ERROR_CODES, 'eventDetail.errors.register'));
       const code = getErrorCode(err);
+      if (code === 'EMAIL_NOT_VERIFIED') {
+        setNeedsVerification(true);
+        return;
+      }
+      setActionError(scopedMessageKeyForError(err, REGISTER_ERROR_CODES, 'eventDetail.errors.register'));
       if (code === 'ALREADY_REGISTERED' || code === 'MAX_PARTICIPANTS_REACHED') {
         await loadAll(true);
       }
@@ -491,6 +499,9 @@ const EventDetailPage: React.FC = () => {
               <li>{t('eventDetail.requirements.size')}</li>
               {deadlineText && <li>{t('eventDetail.requirements.closes', { date: deadlineText })}</li>}
             </ul>
+            {needsVerification && user && (
+              <EmailVerificationCallout email={user.email} message="auth.emailVerification.required" />
+            )}
             {feedback}
           </NextStepCard>
         );

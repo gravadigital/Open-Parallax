@@ -18,6 +18,7 @@ import EventsListPage from './pages/events-list/EventsListPage';
 import MyEventsPage from './pages/my-events/MyEventsPage';
 import NotificationsPage from './pages/notifications/NotificationsPage';
 import ResetPasswordPage from './pages/reset-password/ResetPasswordPage';
+import VerifyEmailPage from './pages/verify-email/VerifyEmailPage';
 import { AuthProvider } from './context/AuthContext';
 import { RUNTIME_CONFIG } from './config/runtime';
 
@@ -45,6 +46,7 @@ export function AppRoutes(): JSX.Element {
       <Route path="/register" element={<RedirectIfAuthenticated><RegisterPage /></RedirectIfAuthenticated>} />
       <Route path="/forgot-password" element={<ForgotPasswordPage />} />
       <Route path="/reset-password" element={<ResetPasswordPage />} />
+      <Route path="/verify-email" element={<VerifyEmailPage />} />
       <Route path="/complete-profile" element={<CompleteProfilePage />} />
     </Routes>
   );

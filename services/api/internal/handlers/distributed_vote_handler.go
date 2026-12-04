@@ -960,7 +960,7 @@ func (h *DistributedVoteHandler) GetStoredResults(c *gin.Context) {
 }
 
 // GetDistributedResults handles POST /api/events/{event_id}/distributed-results/recalculate.
-// The route only lets the event owner, organizers and admins in, and the handler only works in
+// The route only lets the event author and admins in (RES-06), and the handler only works in
 // the results stage.
 func (h *DistributedVoteHandler) GetDistributedResults(c *gin.Context) {
 	eventID := c.Param("event_id")

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/charmbracelet/log"
@@ -733,8 +734,16 @@ func (h *UserHandler) ResendEmailVerification(c *gin.Context) {
 	}
 	user, err := h.userRepo.GetByID(userID.String())
 	if err != nil {
-		h.log.Warn("verification email asked for an account that cannot be read", "user_id", userID, "error", err)
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "UNAUTHORIZED", "message": "The account of the session does not exist"})
+		if strings.HasPrefix(err.Error(), "user not found") {
+			h.log.Warn("verification email asked for an account that does not exist", "user_id", userID)
+			c.JSON(http.StatusUnauthorized, gin.H{"error": "UNAUTHORIZED", "message": "The account of the session does not exist"})
+			return
+		}
+		h.log.Error("failed to read the account of the session", "user_id", userID, "error", err)
+		c.JSON(http.StatusInternalServerError, gin.H{
+			"error": "Failed to read the account",
+			"code":  "DB_ERROR",
+		})
 		return
 	}
 	if user.IsEmailVerified() {

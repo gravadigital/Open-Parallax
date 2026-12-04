@@ -33,15 +33,15 @@ func (r Role) IsValid() bool {
 
 // User represents a system user (admin or participant)
 type User struct {
-	ID           uuid.UUID `json:"id" gorm:"type:uuid;primaryKey;default:uuid_generate_v4()"`
-	Name         string    `json:"name" gorm:"not null"`
-	LastName     string    `json:"lastname" gorm:"column:lastname"`
-	Email        string    `json:"email" gorm:"uniqueIndex;not null"`
-	PasswordHash *string   `json:"-" gorm:"column:password_hash"`
-	GoogleID                *string    `json:"google_id,omitempty" gorm:"column:google_id;uniqueIndex"`
-	Role                    Role       `json:"role" gorm:"type:varchar(20);not null;default:'participant'"`
-	PasswordResetToken      *string    `json:"-" gorm:"column:password_reset_token;uniqueIndex"`
-	PasswordResetExpiresAt  *time.Time `json:"-" gorm:"column:password_reset_expires_at"`
+	ID                     uuid.UUID  `json:"id" gorm:"type:uuid;primaryKey;default:uuid_generate_v4()"`
+	Name                   string     `json:"name" gorm:"not null"`
+	LastName               string     `json:"lastname" gorm:"column:lastname"`
+	Email                  string     `json:"email" gorm:"uniqueIndex;not null"`
+	PasswordHash           *string    `json:"-" gorm:"column:password_hash"`
+	GoogleID               *string    `json:"google_id,omitempty" gorm:"column:google_id;uniqueIndex"`
+	Role                   Role       `json:"role" gorm:"type:varchar(20);not null;default:'participant'"`
+	PasswordResetToken     *string    `json:"-" gorm:"column:password_reset_token;uniqueIndex"`
+	PasswordResetExpiresAt *time.Time `json:"-" gorm:"column:password_reset_expires_at"`
 	// EmailVerifiedAt is when the email was verified: with the verification link, with Google or
 	// with the password reset link (ACC-13, ACC-15). Nil while unverified.
 	EmailVerifiedAt *time.Time `json:"-" gorm:"column:email_verified_at"`
@@ -51,8 +51,8 @@ type User struct {
 	EmailVerificationSentAt    *time.Time `json:"-" gorm:"column:email_verification_sent_at"`
 	// SessionsValidFrom: a session issued before it is not valid (INV-15).
 	SessionsValidFrom *time.Time `json:"-" gorm:"column:sessions_valid_from"`
-	CreatedAt    time.Time `json:"created_at" gorm:"autoCreateTime"`
-	UpdatedAt    time.Time `json:"updated_at" gorm:"autoUpdateTime"`
+	CreatedAt         time.Time  `json:"created_at" gorm:"autoCreateTime"`
+	UpdatedAt         time.Time  `json:"updated_at" gorm:"autoUpdateTime"`
 }
 
 // TableName overrides the table name used by GORM

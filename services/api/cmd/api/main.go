@@ -128,10 +128,10 @@ func main() {
 		// User management - Public endpoints (no auth required)
 		users := api.Group("/users")
 		{
-			users.POST("", userHandler.CreateUser)                     // Register new user (returns JWT)
-			users.POST("/authenticate", userHandler.AuthenticateUser)  // Login (returns JWT)
-			users.POST("/forgot-password", userHandler.ForgotPassword) // Request password reset email
-			users.POST("/reset-password", userHandler.ResetPassword)   // Set new password with token
+			users.POST("", userHandler.CreateUser)                                                 // Register new user (returns JWT)
+			users.POST("/authenticate", userHandler.AuthenticateUser)                              // Login (returns JWT)
+			users.POST("/forgot-password", userHandler.ForgotPassword)                             // Request password reset email
+			users.POST("/reset-password", userHandler.ResetPassword)                               // Set new password with token
 			users.POST("/verify-email", verificationLimiter.Middleware(), userHandler.VerifyEmail) // Verify the email with the link (ACC-13)
 		}
 
@@ -165,9 +165,9 @@ func main() {
 		eventsPublic := api.Group("/events")
 		eventsPublic.Use(auth.OptionalJWTAuthMiddleware())
 		{
-			eventsPublic.GET("", eventHandler.GetAllEvents)                            // List all events
-			eventsPublic.GET("/:event_id", eventHandler.GetEvent)                      // Get event details
-			eventsPublic.GET("/:event_id/share", eventHandler.GetShareableEventInfo)   // Get shareable metadata
+			eventsPublic.GET("", eventHandler.GetAllEvents)                          // List all events
+			eventsPublic.GET("/:event_id", eventHandler.GetEvent)                    // Get event details
+			eventsPublic.GET("/:event_id/share", eventHandler.GetShareableEventInfo) // Get shareable metadata
 
 			// Results are public: visitors can see the final rankings of a
 			// finished event without signing up (RES-05, DEC-09). Read-only —

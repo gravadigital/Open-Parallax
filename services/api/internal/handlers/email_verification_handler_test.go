@@ -251,6 +251,19 @@ func TestResendEmailVerification(t *testing.T) {
 	})
 }
 
+func TestResendEmailVerificationReadFailure(t *testing.T) {
+	t.Run("[ACC-E14] a failure reading the account of the session answers 500 DB_ERROR and sends nothing", func(t *testing.T) {
+		s := newVerificationSet(true)
+		u := s.signUp(t, "ana@example.com")
+		s.userRepo.getByIDErr = errors.New("connection refused")
+		s.clock = s.clock.Add(time.Hour)
+		status, body, _ := s.resend(t, u)
+		assert.Equal(t, http.StatusInternalServerError, status)
+		assert.Equal(t, "DB_ERROR", body["code"])
+		assert.Len(t, s.mailer.sent, 1)
+	})
+}
+
 func TestEmailVerifiedOtherwise(t *testing.T) {
 	t.Run("[ACC-06][ACC-15][INV-15] defining the password with the reset link verifies the email and invalidates the open sessions", func(t *testing.T) {
 		s := newVerificationSet(true)

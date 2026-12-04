@@ -26,11 +26,8 @@ func testOneProposalPerParticipant(t *testing.T) {
 	expect(t, r, http.StatusOK, "open registration")
 
 	register := func(name string) user {
-		p := signUp(t, name)
-		r := do(t, http.MethodPost, "/api/v1/events/"+eventID+"/register", "", map[string]any{
-			"participant_name": name, "participant_email": p.Email,
-		})
-		expect(t, r, http.StatusCreated, "register "+p.Email)
+		p := participantSignUp(t, name)
+		registerIn(t, eventID, p)
 		return p
 	}
 

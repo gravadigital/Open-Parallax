@@ -23,11 +23,8 @@ func testEventNameCannotInjectEmailHeaders(t *testing.T) {
 	})
 	expect(t, r, http.StatusOK, "open registration")
 
-	p := signUp(t, "Participante")
-	r = do(t, http.MethodPost, "/api/v1/events/"+eventID+"/register", "", map[string]any{
-		"participant_name": "Participante", "participant_email": p.Email,
-	})
-	expect(t, r, http.StatusCreated, "register "+p.Email)
+	p := participantSignUp(t, "Participante")
+	r = registerIn(t, eventID, p)
 
 	r = do(t, http.MethodPatch, "/api/v1/events/"+eventID+"/cancel", organizer.Token, nil)
 	expect(t, r, http.StatusOK, "cancel the event")

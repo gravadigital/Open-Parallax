@@ -315,4 +315,3 @@ func TestEmailVerifiedOtherwise(t *testing.T) {
 		_ = u
 	})
 }
-

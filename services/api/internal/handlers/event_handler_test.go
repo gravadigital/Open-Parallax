@@ -107,7 +107,7 @@ func performAuthedRequest(t *testing.T, method string, handlerFunc gin.HandlerFu
 
 func TestCreateEvent_Success(t *testing.T) {
 	s := newTestEventHandlerSet()
-	author := participant.NewOrganizer("Ana", "Author", "author@example.com")
+	author := participant.NewParticipant("Ana", "Author", "author@example.com")
 	s.userRepo.addUser(author)
 
 	body := map[string]interface{}{
@@ -139,7 +139,7 @@ func TestCreateEvent_RejectsUnauthenticated(t *testing.T) {
 
 func TestCreateEvent_RejectsPastStartDate(t *testing.T) {
 	s := newTestEventHandlerSet()
-	author := participant.NewOrganizer("Ana", "Author", "author@example.com")
+	author := participant.NewParticipant("Ana", "Author", "author@example.com")
 	s.userRepo.addUser(author)
 
 	body := map[string]interface{}{
@@ -156,7 +156,7 @@ func TestCreateEvent_RejectsPastStartDate(t *testing.T) {
 
 func TestCreateEvent_RejectsEndBeforeStart(t *testing.T) {
 	s := newTestEventHandlerSet()
-	author := participant.NewOrganizer("Ana", "Author", "author@example.com")
+	author := participant.NewParticipant("Ana", "Author", "author@example.com")
 	s.userRepo.addUser(author)
 
 	body := map[string]interface{}{
@@ -173,7 +173,7 @@ func TestCreateEvent_RejectsEndBeforeStart(t *testing.T) {
 
 func TestCreateEvent_RejectsDurationTooShort(t *testing.T) {
 	s := newTestEventHandlerSet()
-	author := participant.NewOrganizer("Ana", "Author", "author@example.com")
+	author := participant.NewParticipant("Ana", "Author", "author@example.com")
 	s.userRepo.addUser(author)
 
 	sameDay := dateStr(time.Now().AddDate(0, 0, 3))
@@ -191,7 +191,7 @@ func TestCreateEvent_RejectsDurationTooShort(t *testing.T) {
 
 func TestCreateEvent_RejectsDurationTooLong(t *testing.T) {
 	s := newTestEventHandlerSet()
-	author := participant.NewOrganizer("Ana", "Author", "author@example.com")
+	author := participant.NewParticipant("Ana", "Author", "author@example.com")
 	s.userRepo.addUser(author)
 
 	body := map[string]interface{}{
@@ -208,7 +208,7 @@ func TestCreateEvent_RejectsDurationTooLong(t *testing.T) {
 
 func TestCreateEvent_RejectsDuplicateName(t *testing.T) {
 	s := newTestEventHandlerSet()
-	author := participant.NewOrganizer("Ana", "Author", "author@example.com")
+	author := participant.NewParticipant("Ana", "Author", "author@example.com")
 	s.userRepo.addUser(author)
 	existing := event.NewEvent("Star Party", "desc", author.ID, time.Now(), time.Now().AddDate(0, 0, 1), "org")
 	s.eventRepo.addEvent(existing)
@@ -227,7 +227,7 @@ func TestCreateEvent_RejectsDuplicateName(t *testing.T) {
 
 func TestCreateEvent_RejectsMaxParticipantsBelowOne(t *testing.T) {
 	s := newTestEventHandlerSet()
-	author := participant.NewOrganizer("Ana", "Author", "author@example.com")
+	author := participant.NewParticipant("Ana", "Author", "author@example.com")
 	s.userRepo.addUser(author)
 
 	body := map[string]interface{}{
@@ -245,7 +245,7 @@ func TestCreateEvent_RejectsMaxParticipantsBelowOne(t *testing.T) {
 
 func TestCreateEvent_RejectsMaxParticipantsAboveLimit(t *testing.T) {
 	s := newTestEventHandlerSet()
-	author := participant.NewOrganizer("Ana", "Author", "author@example.com")
+	author := participant.NewParticipant("Ana", "Author", "author@example.com")
 	s.userRepo.addUser(author)
 
 	body := map[string]interface{}{
@@ -263,7 +263,7 @@ func TestCreateEvent_RejectsMaxParticipantsAboveLimit(t *testing.T) {
 
 func TestCreateEvent_AcceptsValidMaxParticipants(t *testing.T) {
 	s := newTestEventHandlerSet()
-	author := participant.NewOrganizer("Ana", "Author", "author@example.com")
+	author := participant.NewParticipant("Ana", "Author", "author@example.com")
 	s.userRepo.addUser(author)
 
 	body := map[string]interface{}{
@@ -866,7 +866,7 @@ func TestRegisterParticipant(t *testing.T) {
 		s := newTestEventHandlerSet()
 		e, authorID := newRegisterableEvent()
 		s.eventRepo.addEvent(e)
-		author := &participant.User{ID: authorID, Name: "Author", Email: "author@example.com", Role: participant.RoleOrganizer}
+		author := &participant.User{ID: authorID, Name: "Author", Email: "author@example.com", Role: participant.RoleParticipant}
 		s.userRepo.addUser(author) // unverified: the author check comes first
 
 		w := register(t, s, e.ID, authorID.String(), nil)

@@ -18,7 +18,6 @@ type Role string
 const (
 	RoleAdmin       Role = "admin"
 	RoleParticipant Role = "participant"
-	RoleOrganizer   Role = "organizer"
 )
 
 // String returns the string representation of the role
@@ -28,7 +27,7 @@ func (r Role) String() string {
 
 // IsValid checks if the role is valid
 func (r Role) IsValid() bool {
-	return r == RoleAdmin || r == RoleParticipant || r == RoleOrganizer
+	return r == RoleAdmin || r == RoleParticipant
 }
 
 // User represents a system user (admin or participant)
@@ -89,11 +88,6 @@ func NewParticipant(name, lastName, email string) *User {
 // NewAdmin creates a new admin user
 func NewAdmin(name, lastName, email string) *User {
 	return NewUser(name, lastName, email, RoleAdmin)
-}
-
-// NewOrganizer creates a new organizer user
-func NewOrganizer(name, lastName, email string) *User {
-	return NewUser(name, lastName, email, RoleOrganizer)
 }
 
 // GetFullName returns the full name of the user
@@ -197,11 +191,6 @@ func (u *User) IsParticipant() bool {
 	return u.Role == RoleParticipant
 }
 
-// IsOrganizer checks if the user has organizer role
-func (u *User) IsOrganizer() bool {
-	return u.Role == RoleOrganizer
-}
-
 // Validate checks if the user data is valid
 func (u *User) Validate() error {
 	if u.Name == "" {
@@ -213,7 +202,7 @@ func (u *User) Validate() error {
 	// TODO: Add email format validation using regex
 	// Example: regexp.MustCompile(`^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$`)
 	if !u.Role.IsValid() {
-		return fmt.Errorf("role must be 'admin', 'participant', or 'organizer', got: %s", u.Role)
+		return fmt.Errorf("role must be 'admin' or 'participant', got: %s", u.Role)
 	}
 	return nil
 }
@@ -232,17 +221,17 @@ func (u *User) GetName() string {
 
 // CanCreateEvent checks if user can create events
 func (u *User) CanCreateEvent() bool {
-	return u.IsAdmin() || u.IsOrganizer()
+	return u.IsAdmin()
 }
 
 // CanManageParticipants checks if user can manage event participants
 func (u *User) CanManageParticipants() bool {
-	return u.IsAdmin() || u.IsOrganizer()
+	return u.IsAdmin()
 }
 
 // CanVote checks if user can participate in voting
 func (u *User) CanVote() bool {
-	return u.IsParticipant() || u.IsAdmin() || u.IsOrganizer()
+	return u.IsParticipant() || u.IsAdmin()
 }
 
 // CanViewResults checks if user can view voting results
@@ -254,7 +243,7 @@ func (u *User) CanViewResults() bool {
 
 // CanModifyVotingConfiguration checks if user can modify voting settings
 func (u *User) CanModifyVotingConfiguration() bool {
-	return u.IsAdmin() || u.IsOrganizer()
+	return u.IsAdmin()
 }
 
 // HasPermission checks if user has a specific permission

@@ -26,7 +26,7 @@ type scopeFixture struct {
 
 func newScopeFixture() scopeFixture {
 	s := newTestUserHandlerSet()
-	u := participant.NewOrganizer("Ana", "Author", "ana@example.com")
+	u := participant.NewParticipant("Ana", "Author", "ana@example.com")
 	s.userRepo.addUser(u)
 
 	base := time.Now().Add(-10 * time.Hour)
@@ -96,7 +96,7 @@ func userEventsByName(t *testing.T, body map[string]interface{}) map[string]map[
 func TestGetUserEvents_ScopeAllIncludesOrganizedAndParticipating(t *testing.T) {
 	f := newScopeFixture()
 
-	code, body := f.get(t, "all", f.user.ID, participant.RoleOrganizer)
+	code, body := f.get(t, "all", f.user.ID, participant.RoleParticipant)
 	require.Equal(t, http.StatusOK, code)
 
 	data := body["data"].([]interface{})
@@ -130,7 +130,7 @@ func TestGetUserEvents_ScopeAllIncludesOrganizedAndParticipating(t *testing.T) {
 
 func TestGetUserEvents_ScopeAllMyStatus(t *testing.T) {
 	f := newScopeFixture()
-	_, body := f.get(t, "all", f.user.ID, participant.RoleOrganizer)
+	_, body := f.get(t, "all", f.user.ID, participant.RoleParticipant)
 	byName := userEventsByName(t, body)
 
 	assert.Equal(t, map[string]interface{}{"has_attachment": true, "has_assignment": false, "ranking_submitted": false, "result_position": nil, "result_total": nil}, byName["P1"]["my_status"])
@@ -140,7 +140,7 @@ func TestGetUserEvents_ScopeAllMyStatus(t *testing.T) {
 
 func TestGetUserEvents_ScopeAllUsesOneBatchQueryPerTable(t *testing.T) {
 	f := newScopeFixture()
-	_, _ = f.get(t, "all", f.user.ID, participant.RoleOrganizer)
+	_, _ = f.get(t, "all", f.user.ID, participant.RoleParticipant)
 
 	require.Len(t, f.s.eventRepo.countCalls, 1)
 	assert.ElementsMatch(t, f.allEventIDs, f.s.eventRepo.countCalls[0])
@@ -158,14 +158,14 @@ func TestGetUserEvents_MyStatusWithoutUsableResults(t *testing.T) {
 	f := newScopeFixture()
 
 	delete(f.s.resultsRepo.byEvent, f.p3.ID.String())
-	_, body := f.get(t, "all", f.user.ID, participant.RoleOrganizer)
+	_, body := f.get(t, "all", f.user.ID, participant.RoleParticipant)
 	status := userEventsByName(t, body)["P3"]["my_status"].(map[string]interface{})
 	assert.Nil(t, status["result_position"])
 	assert.Nil(t, status["result_total"])
 
 	f.s.resultsRepo.byEvent[f.p3.ID.String()] = &vote.VotingResults{EventID: f.p3.ID,
 		AdjustedRanking: vote.AttachmentResultSlice{{ParticipantID: uuid.New(), AdjustedRank: 1}}}
-	_, body = f.get(t, "all", f.user.ID, participant.RoleOrganizer)
+	_, body = f.get(t, "all", f.user.ID, participant.RoleParticipant)
 	status = userEventsByName(t, body)["P3"]["my_status"].(map[string]interface{})
 	assert.Nil(t, status["result_position"])
 	assert.Nil(t, status["result_total"])
@@ -175,7 +175,7 @@ func TestGetUserEvents_WithoutScopeKeepsHistoricalShape(t *testing.T) {
 	for _, scope := range []string{"", "participating"} {
 		t.Run("scope="+scope, func(t *testing.T) {
 			f := newScopeFixture()
-			code, body := f.get(t, scope, f.user.ID, participant.RoleOrganizer)
+			code, body := f.get(t, scope, f.user.ID, participant.RoleParticipant)
 			require.Equal(t, http.StatusOK, code)
 
 			data := body["data"].([]interface{})
@@ -222,7 +222,7 @@ func TestGetUserEvents_ScopeAllOnAnotherUser(t *testing.T) {
 func TestGetUserEvents_InvalidScope(t *testing.T) {
 	f := newScopeFixture()
 
-	code, body := f.get(t, "mine", f.user.ID, participant.RoleOrganizer)
+	code, body := f.get(t, "mine", f.user.ID, participant.RoleParticipant)
 	assert.Equal(t, http.StatusBadRequest, code)
 	assert.Equal(t, "INVALID_PAYLOAD", body["code"])
 	assert.Equal(t, "scope must be one of: participating, all", body["details"])
@@ -239,7 +239,7 @@ func TestGetUserEvents_ScopeAllBatchFailure(t *testing.T) {
 	f := newScopeFixture()
 	f.s.voteRepo.batchErr = errors.New("db down")
 
-	code, body := f.get(t, "all", f.user.ID, participant.RoleOrganizer)
+	code, body := f.get(t, "all", f.user.ID, participant.RoleParticipant)
 	assert.Equal(t, http.StatusInternalServerError, code)
 	assert.Equal(t, "RETRIEVAL_ERROR", body["code"])
 }

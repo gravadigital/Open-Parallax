@@ -44,7 +44,7 @@ func signed(t *testing.T, method jwt.SigningMethod, key interface{}, exp time.Ti
 	claims := &Claims{
 		UserID: uuid.New().String(),
 		Email:  "ana@example.com",
-		Role:   participant.RoleOrganizer,
+		Role:   participant.RoleParticipant,
 		RegisteredClaims: jwt.RegisteredClaims{
 			ExpiresAt: jwt.NewNumericDate(exp),
 		},
@@ -62,7 +62,7 @@ func TestOptionalJWTAuthMiddleware_NoHeaderIsAnonymous(t *testing.T) {
 
 func TestOptionalJWTAuthMiddleware_ValidTokenIdentifies(t *testing.T) {
 	uid := uuid.New()
-	tok, err := GenerateToken(uid, "ana@example.com", participant.RoleOrganizer)
+	tok, err := GenerateToken(uid, "ana@example.com", participant.RoleParticipant)
 	require.NoError(t, err)
 
 	w := doProbe(probeRouter(OptionalJWTAuthMiddleware()), "Bearer "+tok)
@@ -70,11 +70,11 @@ func TestOptionalJWTAuthMiddleware_ValidTokenIdentifies(t *testing.T) {
 	assert.Contains(t, w.Body.String(), `"has_user":true`)
 	assert.Contains(t, w.Body.String(), uid.String())
 	assert.Contains(t, w.Body.String(), `"email":"ana@example.com"`)
-	assert.Contains(t, w.Body.String(), `"role":"organizer"`)
+	assert.Contains(t, w.Body.String(), `"role":"participant"`)
 }
 
 func TestOptionalJWTAuthMiddleware_InvalidCredentialsAreAnonymous(t *testing.T) {
-	valid, err := GenerateToken(uuid.New(), "ana@example.com", participant.RoleOrganizer)
+	valid, err := GenerateToken(uuid.New(), "ana@example.com", participant.RoleParticipant)
 	require.NoError(t, err)
 
 	cases := map[string]string{

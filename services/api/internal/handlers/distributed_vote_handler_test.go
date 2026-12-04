@@ -1086,7 +1086,7 @@ func TestGetVotingConfiguration_OnlyTheAuthorOrAdmin(t *testing.T) {
 	}
 
 	t.Run("author", func(t *testing.T) {
-		w := serve(e.ID.String(), e.AuthorID, participant.RoleOrganizer)
+		w := serve(e.ID.String(), e.AuthorID, participant.RoleParticipant)
 		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 		assert.Equal(t, e.ID.String(), jsonBody(t, w)["data"].(map[string]interface{})["event_id"])
 	})
@@ -1265,7 +1265,7 @@ func TestPreviewVotingConfiguration_OnlyTheAuthorCanSeeIt(t *testing.T) {
 	assert.Equal(t, http.StatusForbidden, w.Code)
 	assert.Equal(t, "FORBIDDEN", jsonBody(t, w)["error"])
 
-	w = serve(e.AuthorID, participant.RoleOrganizer)
+	w = serve(e.AuthorID, participant.RoleParticipant)
 	assert.Equal(t, http.StatusOK, w.Code, w.Body.String())
 }
 

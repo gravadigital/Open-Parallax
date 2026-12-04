@@ -220,7 +220,7 @@ func TestUploadAttachment_RejectsCreatorUploading(t *testing.T) {
 	s := newTestAttachmentHandlerSet()
 	e, authorID := newParticipationStageEvent()
 	s.eventRepo.addEvent(e)
-	author := &participant.User{ID: authorID, Name: "Author", Email: "author@example.com", Role: participant.RoleOrganizer}
+	author := &participant.User{ID: authorID, Name: "Author", Email: "author@example.com", Role: participant.RoleParticipant}
 	s.userRepo.addUser(author)
 
 	w, c := buildMultipartUpload(t,
@@ -525,7 +525,7 @@ func TestDownloadAttachment_AllowsEventOwner(t *testing.T) {
 	s.attachmentRepo.addAttachment(att)
 	s.fileStorage.files["storage-key"] = []byte("hello")
 
-	w, c := newDownloadTestContext(gin.Params{{Key: "attachment_id", Value: att.ID.String()}}, authorID, participant.RoleOrganizer)
+	w, c := newDownloadTestContext(gin.Params{{Key: "attachment_id", Value: att.ID.String()}}, authorID, participant.RoleParticipant)
 	s.handler.DownloadAttachment(c)
 
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
@@ -642,7 +642,7 @@ func TestDeleteAttachment_RejectsEventOwner(t *testing.T) {
 	s.attachmentRepo.addAttachment(att)
 
 	w, c := newAuthedTestContext(http.MethodDelete,
-		gin.Params{{Key: "attachment_id", Value: att.ID.String()}}, authorID, participant.RoleOrganizer)
+		gin.Params{{Key: "attachment_id", Value: att.ID.String()}}, authorID, participant.RoleParticipant)
 	s.handler.DeleteAttachment(c)
 
 	assert.Equal(t, http.StatusForbidden, w.Code, w.Body.String())

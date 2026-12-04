@@ -27,28 +27,6 @@ func testAdminIdentitySeesEventsInCreation(t *testing.T) {
 	expect(t, r, http.StatusOK, "event in creation seen by the admin")
 }
 
-// A user with the global role organizer (seeded) gets through the organizer check on
-// an event that is not theirs: the request reaches the stage rule, not a 403.
-func TestOrganizerRoleIdentityActsOnAnyEvent(t *testing.T) {
-	t.Run("[VOT-13] a global organizer gets through the permission check of any event", testOrganizerRoleIdentityActsOnAnyEvent)
-}
-
-func testOrganizerRoleIdentityActsOnAnyEvent(t *testing.T) {
-	author := signUp(t, "Autora")
-	eventID := createEvent(t, author)
-
-	organizer := logIn(t, organizerEmail, seededPassword)
-	r := do(t, http.MethodPost, "/api/v1/events/"+eventID+"/voting-config", organizer.Token, map[string]any{
-		"attachments_per_evaluator": 2,
-	})
-	if r.Status == http.StatusForbidden || r.Status == http.StatusUnauthorized {
-		t.Fatalf("organizer role rejected by the permission check: %d %s", r.Status, r.Raw)
-	}
-	if str(r.Body, "code") != "INVALID_EVENT_STAGE" {
-		t.Fatalf("organizer role: want the stage rule (INVALID_EVENT_STAGE), got %d %s", r.Status, r.Raw)
-	}
-}
-
 // Sign-in with Google, against the fake Google of docker-compose.test.yml: a new Google
 // account chooses its name and gets a session; the next time it is an existing user.
 func TestGoogleSignIn(t *testing.T) {

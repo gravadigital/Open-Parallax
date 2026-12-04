@@ -24,7 +24,6 @@ import (
 // Seeded by infra/e2e/seed.sql.
 const (
 	adminEmail     = "admin.e2e@openparallax.test"
-	organizerEmail = "organizer.e2e@openparallax.test"
 	seededPassword = "e2e-password-123"
 )
 

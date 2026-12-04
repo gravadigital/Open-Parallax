@@ -8,8 +8,8 @@
 #     account (services/api/e2e/fakegoogle). The api is pointed at it by configuration.
 #   - the api trusts any X-Forwarded-For (each test is its own client for the verification
 #     limit) and allows another verification link after 3 seconds instead of 60.
-#   - e2e-seed: the users with the global roles admin and organizer, which only exist by
-#     writing users.role in the database (infra/e2e/seed.sql).
+#   - e2e-seed: the user with the global role admin, which only exists by writing
+#     users.role in the database (infra/e2e/seed.sql).
 # Email goes to Mailpit and files to Garage, as in `make up`.
 services:
   fake-google:

@@ -150,7 +150,7 @@ func (h *DistributedVoteHandler) CreateVotingConfiguration(c *gin.Context) {
 		return
 	}
 
-	// Authorization handled by RequireEventOwnerOrOrganizer middleware
+	// Authorization handled by RequireEventOwner middleware (author or admin)
 	// User is guaranteed to have permission to configure this event
 
 	var req VotingConfigRequest
@@ -176,7 +176,7 @@ func (h *DistributedVoteHandler) CreateVotingConfiguration(c *gin.Context) {
 		return
 	}
 
-	// Authorization handled by RequireEventOwnerOrOrganizer middleware
+	// Authorization handled by RequireEventOwner middleware (author or admin)
 	// User is guaranteed to have permission to configure this event
 
 	// Only allow configuration during participation or voting stages
@@ -313,7 +313,7 @@ func (h *DistributedVoteHandler) GenerateAssignments(c *gin.Context) {
 		return
 	}
 
-	// Authorization handled by RequireEventOwnerOrOrganizer middleware
+	// Authorization handled by RequireEventOwner middleware (author or admin)
 	// User is guaranteed to have permission to generate assignments
 
 	// Check if event exists and is in voting stage

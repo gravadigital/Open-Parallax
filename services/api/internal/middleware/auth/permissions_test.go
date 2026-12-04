@@ -47,9 +47,9 @@ func TestRequireSelfParticipant(t *testing.T) {
 		assert.Equal(t, http.StatusOK, status)
 	})
 
-	t.Run("[INS-E18] any other user, an admin or a global organizer is refused with 403 FORBIDDEN", func(t *testing.T) {
+	t.Run("[INS-E18] any other user, an admin or an organizer session is refused with 403 FORBIDDEN", func(t *testing.T) {
 		target := uuid.New()
-		for _, role := range []participant.Role{participant.RoleParticipant, participant.RoleAdmin, participant.RoleOrganizer} {
+		for _, role := range []participant.Role{participant.RoleParticipant, participant.RoleAdmin, legacyOrganizer} {
 			status, body := callAs(t, selfOnlyRouter(), uuid.New(), role, target.String())
 			assert.Equal(t, http.StatusForbidden, status, "role %s", role)
 			assert.Equal(t, "FORBIDDEN", body["error"], "role %s", role)

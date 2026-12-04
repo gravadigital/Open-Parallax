@@ -208,6 +208,12 @@ func GetMigrations() []Migration {
 			Up:   migration030Up,
 			Down: migration030Down,
 		},
+		{
+			ID:   "031",
+			Name: "remove_global_organizer_role",
+			Up:   migration031Up,
+			Down: migration031Down,
+		},
 	}
 }
 

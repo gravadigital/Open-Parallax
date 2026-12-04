@@ -229,9 +229,9 @@ func main() {
 			// Get event attachments - Any authenticated user
 			events.GET("/:event_id/attachments", attachmentHandler.GetEventAttachments)
 
-			// Voting configuration - Only event owner/organizer/admin
+			// Voting configuration - Only event owner/admin (VOT-12, VOT-E19)
 			events.POST("/:event_id/voting-config",
-				auth.RequireEventOwnerOrOrganizer(eventRepo),
+				auth.RequireEventOwner(eventRepo),
 				distributedVoteHandler.CreateVotingConfiguration)
 
 			// Preview of the distribution (min/max/recommended m) - Only event owner/admin
@@ -244,9 +244,9 @@ func main() {
 				auth.RequireEventOwner(eventRepo),
 				distributedVoteHandler.GetVotingConfiguration)
 
-			// Generate assignments - Only event owner/organizer/admin
+			// Generate assignments - Only event owner/admin (VOT-12, VOT-E19)
 			events.POST("/:event_id/generate-assignments",
-				auth.RequireEventOwnerOrOrganizer(eventRepo),
+				auth.RequireEventOwner(eventRepo),
 				distributedVoteHandler.GenerateAssignments)
 
 			// Get participant assignment - Only the participant themselves (INS-E18)
@@ -267,11 +267,11 @@ func main() {
 				auth.RequireSelfParticipant(),
 				voteDraftHandler.GetDraft)
 
-			// Recalculate results - Only event owner/organizer/admin, and only in
+			// Recalculate results - Only event owner/admin (RES-06), and only in
 			// the results stage: recomputes the MBC ranking and overwrites the
 			// stored copy (the public GET never writes)
 			events.POST("/:event_id/distributed-results/recalculate",
-				auth.RequireEventOwnerOrOrganizer(eventRepo),
+				auth.RequireEventOwner(eventRepo),
 				distributedVoteHandler.GetDistributedResults)
 		}
 

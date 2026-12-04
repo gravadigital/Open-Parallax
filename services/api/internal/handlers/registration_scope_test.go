@@ -70,7 +70,7 @@ func TestListEventParticipants(t *testing.T) {
 		for _, caller := range []struct {
 			id   uuid.UUID
 			role participant.Role
-		}{{luz.ID, participant.RoleParticipant}, {uuid.New(), participant.RoleParticipant}, {uuid.New(), participant.RoleOrganizer}} {
+		}{{luz.ID, participant.RoleParticipant}, {uuid.New(), participant.RoleParticipant}, {uuid.New(), legacyOrganizer}} {
 			w := listParticipants(participantsRoute(s, caller.id, caller.role), e.ID)
 			assert.Equal(t, http.StatusForbidden, w.Code)
 			assert.Equal(t, "FORBIDDEN", jsonBody(t, w)["error"])

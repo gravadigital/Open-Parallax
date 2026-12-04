@@ -13,7 +13,6 @@ del consenso evaluó.
 | U-02 | Participante | Cuenta con email y contraseña, o con Google; con el email verificado se inscribe en un evento, sube su propuesta y evalúa las que le tocan | Recuperar contraseña por email (enlace de 1 hora); una cuenta creada al inscribirse define así su primera contraseña | #639 |
 | U-03 | Organizador | Cualquier cuenta: es el autor del evento que crea y lo gestiona | Igual que U-02 | initial |
 | U-04 | Administrador | Cuenta con el rol global admin, asignado escribiendo en la base; actúa como autor en cualquier evento (solo por la api) | Igual que U-02 | initial |
-| U-05 | Organizador global | Cuenta con el rol global organizer, asignado escribiendo en la base; configura la votación, genera asignaciones y recalcula resultados de cualquier evento (solo por la api) | Igual que U-02 | initial |
 
 ## Surfaces
 

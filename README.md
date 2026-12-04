@@ -64,8 +64,8 @@ activarlo, crea un *OAuth client ID* de tipo *Web application* en
 `http://localhost:3000` como *Authorized JavaScript origin* y pon su Client ID en `GOOGLE_CLIENT_ID`
 de tu `.env`.
 
-**Roles admin y organizer.** Solo se asignan escribiendo en la base (`users.role`); toda cuenta nueva
-es `participant`.
+**Rol admin.** Solo se asigna escribiendo en la base (`users.role`); toda cuenta nueva es
+`participant`, y no hay otro rol global.
 
 ## Comandos
 

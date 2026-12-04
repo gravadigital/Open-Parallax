@@ -14,8 +14,8 @@
 
 | Credential | Role | From | Passes through | Verifies | Origin |
 |---|---|---|---|---|---|
-| CRED-01 | participant, organizer, admin | web | `Authorization: Bearer` | api: firma, vencimiento y emisión posterior a «sesiones válidas desde» de la cuenta, leído de la base; el rol se toma del token | #639 |
-| CRED-02 | participant, organizer, admin | web | cuerpo de `POST /api/v1/users/authenticate` | api.participant | initial |
+| CRED-01 | participant, admin | web | `Authorization: Bearer` | api: firma, vencimiento y emisión posterior a «sesiones válidas desde» de la cuenta, leído de la base; el rol se toma del token | #642 |
+| CRED-02 | participant, admin | web | cuerpo de `POST /api/v1/users/authenticate` | api.participant | #642 |
 | CRED-03 | — | email → web | cuerpo de `POST /api/v1/users/reset-password` | api.participant | initial |
 | CRED-04 | — | web | cuerpo de `POST /api/v1/auth/google/verify` y `/register` | api, con Google: audiencia igual a `GOOGLE_CLIENT_ID` y email verificado | initial |
 | CRED-05 | — | email → web | cuerpo de `POST /api/v1/users/verify-email` | api.participant | #639 |
@@ -25,7 +25,6 @@
 | Role | Actors | Allows | Origin |
 |---|---|---|---|
 | participant | U-02, U-03 | Todo lo que no es exclusivo de los otros roles; gestionar los eventos de los que es autor | initial |
-| organizer | U-05 | Además: configurar la votación, generar asignaciones y recalcular los resultados de cualquier evento | initial |
 | admin | U-04 | Además: actuar como autor en cualquier evento y ver eventos en Creación ajenos | initial |
 
 ## External identity providers

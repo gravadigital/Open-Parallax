@@ -24,8 +24,7 @@ last_failure: VOT-E21
 | VOT-08 | El evaluador envía su ranking durante Votación: todas sus propuestas asignadas, cada una una vez, en las posiciones 1 a m (1 es la mejor). Reenviarlo reemplaza entero el anterior. La api lo acepta también con el evento pausado; la web no muestra el ranking con el evento pausado o cancelado, y solo permite reenviarlo si cambió el orden | U-02 | initial |
 | VOT-10 | Cualquiera, sin sesión, ve por la api el avance de la votación: votos, asignaciones completas, porcentaje y quién envió su ranking (la web lo muestra solo en la gestión). Un evento en Creación ajeno responde 404 | U-01 | initial |
 | VOT-11 | El autor consulta la configuración de votación aplicada al evento | U-03 | initial |
-| VOT-12 | Configurar la votación y generar las asignaciones como pasos separados siguen en la api (la web no los usa) para el autor, un organizador global o un administrador. Configurar se acepta en Participación y en Votación; una configuración creada así en Participación se reemplaza sin aviso al abrir la votación, y en Votación ya existe (VOT-E16). Generar asignaciones solo se acepta en Votación, cuando la apertura ya las creó: siempre termina en VOT-E17 | U-03 | initial |
-| VOT-13 | Un organizador global configura la votación, genera asignaciones y recalcula los resultados de cualquier evento | U-05 | initial |
+| VOT-12 | Configurar la votación y generar las asignaciones como pasos separados siguen en la api (la web no los usa) para el autor o un administrador. Configurar se acepta en Participación y en Votación; una configuración creada así en Participación se reemplaza sin aviso al abrir la votación, y en Votación ya existe (VOT-E16). Generar asignaciones solo se acepta en Votación, cuando la apertura ya las creó: siempre termina en VOT-E17 | U-03 | #642 |
 
 ## Failure conditions
 
@@ -49,7 +48,7 @@ last_failure: VOT-E21
 | VOT-E16 | Ya hay una configuración (paso separado) | `409 CONFIG_EXISTS` | initial |
 | VOT-E17 | Ya hay asignaciones (paso separado) | `409 ASSIGNMENTS_EXIST` | initial |
 | VOT-E18 | Se configura fuera de Participación y Votación, o se generan asignaciones fuera de Votación | `400 INVALID_EVENT_STAGE` | initial |
-| VOT-E19 | Quien configura o genera asignaciones no es el autor, un organizador global ni un administrador | `403 FORBIDDEN` (`{error, message}`) | initial |
+| VOT-E19 | Quien configura, genera asignaciones o recalcula los resultados no es el autor ni un administrador | `403 FORBIDDEN` (`{error, message}`) | #642 |
 | VOT-E20 | Falla interna al preparar o guardar la votación, el ranking o el borrador, o al leer | `500 VOTING_SETUP_ERROR`, `ATTACHMENTS_ERROR`, `PARTICIPANTS_ERROR`, `DB_SAVE_ERROR`, `GENERATION_FAILED`, `CONFIG_LOOKUP_ERROR`, `RETRIEVAL_ERROR`, `DRAFT_SAVE_ERROR`, `DRAFT_GET_ERROR`, «Failed to save votes», «Failed to get votes» o «Failed to get assignments» (también con un identificador de evento mal formado en las estadísticas) | #662 |
 | VOT-E21 | Un valor de la configuración está fuera de rango: m fuera de 1 a 50, un umbral fuera de 0 a 1, n fuera de 1 a 10 o las evaluaciones mínimas fuera de 1 a 20 | `400 INVALID_PAYLOAD`, con el detalle | initial |
 

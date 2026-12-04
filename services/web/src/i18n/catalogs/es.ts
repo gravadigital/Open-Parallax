@@ -199,6 +199,9 @@ export const es = {
       continue: 'Continuar con Google',
       separator: 'o con tu email',
       error: 'No pudimos conectarte con Google. Inténtalo de nuevo.',
+      passwordRemovedTitle: 'Tu cuenta ahora entra con Google.',
+      passwordRemovedText: 'Si quieres usar también una contraseña, créala con «¿La olvidaste?».',
+      passwordRemovedDismiss: 'Entendido',
     },
     validation: {
       emailInvalid: 'Ingresa un email válido.',
@@ -1149,6 +1152,7 @@ export const es = {
     FORBIDDEN: 'No tienes permiso para hacer esto.',
     GENERATION_FAILED: 'No pudimos generar las asignaciones. Inténtalo de nuevo.',
     GOOGLE_API_ERROR: 'No pudimos conectar con Google. Inténtalo de nuevo en unos minutos.',
+    GOOGLE_IDENTITY_MISMATCH: 'Este email ya tiene cuenta con otra cuenta de Google. Ingresa con esa cuenta o con tu contraseña.',
     INSUFFICIENT_ATTACHMENTS: 'Se necesitan al menos 3 propuestas para abrir la votación.',
     INSUFFICIENT_PARTICIPANTS: 'Faltan participantes para continuar.',
     INTERNAL_ERROR: 'No pudimos completar la acción en el servidor. Inténtalo de nuevo en unos minutos.',

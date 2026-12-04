@@ -70,6 +70,10 @@ export const API_CONFIG: ApiConfig = {
     // Recuperación de contraseña
     USER_FORGOT_PASSWORD: '/api/v1/users/forgot-password',
     USER_RESET_PASSWORD: '/api/v1/users/reset-password',
+
+    // Verificación del email (ACC-13, ACC-14)
+    USER_VERIFY_EMAIL: '/api/v1/users/verify-email',
+    USER_VERIFICATION_EMAIL: '/api/v1/users/verification-email',
   }
 };
 

@@ -54,7 +54,7 @@ const collectApiCodes = (): Set<string> => {
 describe('catálogo', () => {
   it('TS-23: cubre todos los códigos de api.yaml', () => {
     const codes = collectApiCodes();
-    expect(codes.size).toBe(109);
+    expect(codes.size).toBe(116);
     ['EVENT_NOT_FOUND', 'UNAUTHORIZED', 'FORBIDDEN', 'INSUFFICIENT_ATTACHMENTS'].forEach((c) =>
       expect(codes.has(c)).toBe(true)
     );
@@ -105,7 +105,7 @@ describe('catálogo', () => {
     expect(es.auth.completeProfile.title).toBe('Elige tu nombre');
     expect(en.auth.login.createOne).toBe('Create one for free');
     const leaves = flattenLeaves(es.auth);
-    expect(leaves.length).toBe(79);
+    expect(leaves.length).toBe(94);
     leaves.forEach(([key, text]) => {
       expect(findVoseo(text)).toEqual([]);
       expect(findGenderMarks(text)).toEqual([]);

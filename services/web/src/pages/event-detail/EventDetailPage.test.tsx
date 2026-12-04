@@ -9,6 +9,7 @@ import {
   AttachmentService,
   DistributedVotingService,
   EventService,
+  UserService,
   VoteDraftService,
   extensionForMime,
 } from '../../services/api';
@@ -21,6 +22,7 @@ jest.mock('../../services/api');
 const getEvent = EventService.getEventById as jest.Mock;
 const listEvents = EventService.listEvents as jest.Mock;
 const register = EventService.registerForEvent as jest.Mock;
+const resend = UserService.resendVerificationEmail as jest.Mock;
 const getParticipants = EventService.getParticipants as jest.Mock;
 const getAttachments = AttachmentService.getEventAttachments as jest.Mock;
 const upload = AttachmentService.uploadAttachment as jest.Mock;
@@ -275,7 +277,7 @@ describe('EventDetailPage', () => {
   });
 
   describe('Participación', () => {
-    it('TS-50: sin sesión "Inscribirme" lleva al login con next', async () => {
+    it('[INS-02] TS-50: sin sesión "Inscribirme" lleva al login con next', async () => {
       renderPage();
       await loaded();
       userEvent.click(screen.getByRole('button', { name: 'Inscribirme al evento' }));
@@ -295,7 +297,7 @@ describe('EventDetailPage', () => {
       await act(async () => {
         resolve();
       });
-      expect(register).toHaveBeenCalledWith('e-1', 'Ana Pérez', 'ana@example.com');
+      expect(register).toHaveBeenCalledWith('e-1');
       expect(auth.joinEvent).toHaveBeenCalledWith('e-1');
       expect(await screen.findByRole('heading', { level: 2, name: 'Sube tu propuesta' })).toBeInTheDocument();
       expect(screen.getByText('Inscrito · falta tu archivo')).toBeInTheDocument();
@@ -328,6 +330,50 @@ describe('EventDetailPage', () => {
       userEvent.click(screen.getByRole('button', { name: 'Inscribirme al evento' }));
       expect(await screen.findByRole('alert')).toHaveTextContent('No pudimos inscribirte. Intenta de nuevo.');
       expect(document.body.textContent).not.toContain('server-secret');
+    });
+
+    describe('[INS-10] cuenta sin el email verificado', () => {
+      const notVerified = () =>
+        register.mockRejectedValueOnce(new ApiError({ status: 403, body: { error: 'x', code: 'EMAIL_NOT_VERIFIED' } }));
+      const tryToRegister = async () => {
+        renderPage(signedIn());
+        await loaded();
+        userEvent.click(screen.getByRole('button', { name: 'Inscribirme al evento' }));
+        return screen.findByText('Confirma tu email para inscribirte. Te enviamos un enlace a ana@example.com.');
+      };
+
+      it('[INS-10][INS-E22] «Participar» muestra que falta confirmar el email, con «Reenviar enlace»', async () => {
+        notVerified();
+        const message = await tryToRegister();
+        expect(message.closest('section')).toHaveTextContent('Tu próximo paso');
+        expect(screen.getByRole('button', { name: 'Reenviar enlace' })).toBeInTheDocument();
+        expect(document.body.textContent).not.toContain('EMAIL_NOT_VERIFIED');
+        expect(screen.queryByRole('alert')).toBeNull();
+      });
+
+      it('[INS-10][ACC-14] «Reenviar enlace» pide otro enlace y lo dice', async () => {
+        notVerified();
+        resend.mockResolvedValueOnce(undefined);
+        await tryToRegister();
+        userEvent.click(screen.getByRole('button', { name: 'Reenviar enlace' }));
+        expect(await screen.findByText('Te enviamos un enlace nuevo a ana@example.com.')).toBeInTheDocument();
+        expect(resend).toHaveBeenCalledTimes(1);
+      });
+
+      it.each([
+        ['ACC-E19', 429, 'VERIFICATION_EMAIL_TOO_SOON', 'Espera un momento antes de pedir otro enlace.'],
+        ['ACC-E20', 409, 'EMAIL_ALREADY_VERIFIED', 'Tu email ya está confirmado.'],
+        ['ACC-E21', 500, 'EMAIL_SEND_ERROR', 'No pudimos enviarte el email. Intenta de nuevo en unos minutos.'],
+        ['ACC-E22', 503, 'EMAIL_DISABLED', 'No pudimos enviarte el email. Intenta de nuevo en unos minutos.'],
+        ['ACC-E24', 429, 'TOO_MANY_REQUESTS', 'Hiciste demasiados intentos. Espera un minuto y vuelve a intentarlo.'],
+      ])('[%s] «Reenviar enlace» que responde %i %s', async (_id, status, code, text) => {
+        notVerified();
+        resend.mockRejectedValueOnce(new ApiError({ status, body: { error: 'server text', code } }));
+        await tryToRegister();
+        userEvent.click(screen.getByRole('button', { name: 'Reenviar enlace' }));
+        expect(await screen.findByText(text)).toBeInTheDocument();
+        expect(document.body.textContent).not.toContain('server text');
+      });
     });
 
     describe('inscrito sin propuesta', () => {

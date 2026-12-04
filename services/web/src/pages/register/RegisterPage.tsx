@@ -12,6 +12,7 @@ import type { TranslationKey } from '../../i18n';
 import { RUNTIME_CONFIG } from '../../config/runtime';
 import { useGoogleSignIn } from '../../hooks/useGoogleSignIn';
 import { UserService } from '../../services/api';
+import { markVerificationSent } from '../../components/auth/verification-sent-notice/VerificationSentNotice';
 
 type RegisterField = 'name' | 'email' | 'password';
 type InputRef = HTMLInputElement | HTMLTextAreaElement;
@@ -73,6 +74,8 @@ const RegisterPage: React.FC = () => {
         password: formData.password,
       });
       login(user, token);
+      // ACC-01: el aviso del enlace de verificación lo muestra el layout al llegar.
+      markVerificationSent(user.email);
       navigate(safeNextPath(next), { replace: true });
     } catch (err) {
       const code = err instanceof ApiError ? err.code : undefined;
@@ -83,7 +86,8 @@ const RegisterPage: React.FC = () => {
         setFieldErrors({ password: 'errors.INVALID_PASSWORD' });
         refs.password.current?.focus();
       } else {
-        setFormError(scopedMessageKeyForError(err, ['INVALID_PAYLOAD'], 'auth.register.error'));
+        // ACC-E21: el email de verificación no se pudo enviar y la cuenta no se creó.
+        setFormError(scopedMessageKeyForError(err, ['INVALID_PAYLOAD', 'EMAIL_SEND_ERROR'], 'auth.register.error'));
         setFormData((prev) => ({ ...prev, password: '' }));
       }
     } finally {

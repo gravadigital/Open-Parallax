@@ -438,15 +438,16 @@ describe("S-015 · servicios del detalle", () => {
     ]);
   });
 
-  it("TS-17 la inscripción manda nombre y email sin console.log", async () => {
+  it("[INS-01] TS-17 la inscripción va con la sesión y sin nombre ni email, sin console.log", async () => {
     const log = jest.spyOn(console, "log").mockImplementation(() => undefined);
     mockedApiRequest.mockResolvedValueOnce({ data: {}, code: "PARTICIPANT_REGISTERED" });
 
-    await EventService.registerForEvent("e-1", "Ana Pérez", "ana@example.com");
+    await EventService.registerForEvent("e-1");
 
     const [url, options] = mockedApiRequest.mock.calls[0];
     expect(url).toBe("/api/v1/events/e-1/register");
-    expect(options?.body).toBe('{"participant_name":"Ana Pérez","participant_email":"ana@example.com"}');
+    expect(options?.method).toBe("POST");
+    expect(options?.body).toBeUndefined();
     expect(log).not.toHaveBeenCalled();
     log.mockRestore();
   });

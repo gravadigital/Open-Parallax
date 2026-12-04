@@ -2,7 +2,7 @@ openapi: 3.0.3
 
 info:
   title: OpenParallax API
-  version: 1.4.0
+  version: 1.5.0
   description: |
     API de OpenParallax, plataforma de asignación de recursos escasos por revisión distribuida entre pares.
 
@@ -12,7 +12,9 @@ info:
     ## Autenticación
 
     JWT Bearer HS256 con vigencia de 24 horas, obtenido de `/users/authenticate`,
-    `/users` o `/auth/google/verify`. No hay refresh token.
+    `/users` o `/auth/google/verify`. No hay refresh token. Una sesión emitida antes de que se
+    defina la contraseña con el enlace de recuperación o se vincule Google a la cuenta responde
+    `401 UNAUTHORIZED` en toda operación con sesión (INV-15, GAR-20).
 
     ## Formas de error
 
@@ -103,11 +105,15 @@ paths:
   /api/v1/users:
     post:
       operationId: createUser
-      x-requirements: [ACC-01, ACC-07, ACC-09]
-      x-origin: initial
+      x-requirements: [ACC-01, ACC-07, ACC-09, NOT-12, GAR-21]
+      x-origin: '#639'
       tags: [participant]
       summary: Registrar usuario
-      description: Crea el usuario y devuelve un JWT listo para usar.
+      description: |
+        Crea el usuario con el email sin verificar y devuelve un JWT listo para usar. Con el
+        envío de emails habilitado, el email de verificación (NOT-12) se manda dentro del pedido
+        y la cuenta solo queda creada si se envió (GAR-21); si falla, `500 EMAIL_SEND_ERROR` y la
+        cuenta no se crea. Con el envío deshabilitado la cuenta se crea sin verificar y sin enlace.
       security: []
       requestBody:
         required: true
@@ -141,8 +147,8 @@ paths:
           description: '`EMAIL_ALREADY_EXISTS`'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '500':
-          x-failure: [ACC-E14]
-          description: '`CREATION_ERROR`, `TOKEN_GENERATION_ERROR`'
+          x-failure: [ACC-E14, ACC-E21]
+          description: '`CREATION_ERROR`, `TOKEN_GENERATION_ERROR`, `EMAIL_SEND_ERROR` (el email de verificación no se pudo enviar: la cuenta no se crea)'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
 
   /api/v1/users/authenticate:
@@ -233,10 +239,13 @@ paths:
   /api/v1/users/reset-password:
     post:
       operationId: resetPassword
-      x-requirements: [ACC-06, ACC-09]
-      x-origin: initial
+      x-requirements: [ACC-06, ACC-09, ACC-15, INV-15, GAR-20]
+      x-origin: '#639'
       tags: [participant]
       summary: Definir nueva password con token
+      description: |
+        En la misma escritura que guarda la contraseña, el email de la cuenta queda verificado
+        (ACC-15) y las sesiones emitidas antes dejan de valer (INV-15, GAR-20).
       security: []
       requestBody:
         required: true
@@ -266,11 +275,112 @@ paths:
           description: '`DB_ERROR`'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
 
+  /api/v1/users/verify-email:
+    post:
+      operationId: verifyEmail
+      x-requirements: [ACC-13]
+      x-origin: '#639'
+      tags: [participant]
+      summary: Verificar el email con el enlace
+      description: |
+        Pública, con o sin sesión: recibe el token del enlace de verificación (NOT-12) y marca el
+        email de su cuenta verificado. El enlace sirve una vez y vence en el **vencimiento del
+        enlace de verificación**; no cambia las sesiones abiertas. Sujeta al **límite de intentos
+        de verificación** por cliente, compartido con `requestVerificationEmail`.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token: { type: string, description: 'El del enlace: 64 caracteres hex' }
+      responses:
+        '200':
+          description: Email verificado
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string, example: Email verified. }
+                  user_id: { type: string, format: uuid, description: La cuenta verificada }
+                  email_verified: { type: boolean, enum: [true] }
+        '400':
+          x-failure: [ACC-E1, ACC-E17, ACC-E18]
+          description: '`INVALID_PAYLOAD` (sin token), `INVALID_VERIFICATION_TOKEN` (no existe o ya se usó), `EXPIRED_VERIFICATION_TOKEN`'
+          content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
+        '429':
+          x-failure: [ACC-E24]
+          description: '`TOO_MANY_REQUESTS` — el cliente superó el límite de intentos de verificación; con `Retry-After`'
+          headers:
+            Retry-After: { schema: { type: integer }, description: Segundos hasta el próximo minuto del cliente }
+          content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
+        '500':
+          x-failure: [ACC-E14]
+          description: '`DB_ERROR`'
+          content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
+
+  /api/v1/users/verification-email:
+    post:
+      operationId: requestVerificationEmail
+      x-requirements: [ACC-14, NOT-12]
+      x-origin: '#639'
+      tags: [participant]
+      summary: Pedir otro enlace de verificación
+      description: |
+        Sin body. Envía a la cuenta de la sesión, con el email sin verificar, un enlace nuevo
+        dentro del pedido, que deja sin efecto el anterior; a lo sumo uno por **intervalo entre
+        enlaces de verificación**. Si el envío falla, el enlace anterior sigue valiendo. Sujeta al
+        **límite de intentos de verificación** por cliente.
+      responses:
+        '200':
+          description: Enlace enviado
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string, example: Verification email sent. }
+        '401':
+          $ref: '#/components/responses/MiddlewareUnauthorized'
+          x-failure: [ACC-E13]
+        '409':
+          x-failure: [ACC-E20]
+          description: '`EMAIL_ALREADY_VERIFIED` — no se envía nada'
+          content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
+        '429':
+          x-failure: [ACC-E19, ACC-E24]
+          description: |
+            `VERIFICATION_EMAIL_TOO_SOON` — se pidió antes del intervalo entre enlaces, con
+            `retry_after_seconds`; `TOO_MANY_REQUESTS` — el cliente superó el límite de intentos.
+            Las dos con `Retry-After`; no se envía nada.
+          headers:
+            Retry-After: { schema: { type: integer }, description: Segundos hasta poder pedirlo }
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiError'
+                  - type: object
+                    properties:
+                      retry_after_seconds: { type: integer, description: 'Solo en `VERIFICATION_EMAIL_TOO_SOON`' }
+        '500':
+          x-failure: [ACC-E14, ACC-E21]
+          description: '`EMAIL_SEND_ERROR` (el email no se pudo enviar), `TOKEN_GENERATION_ERROR`, `DB_ERROR`'
+          content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
+        '503':
+          x-failure: [ACC-E22]
+          description: '`EMAIL_DISABLED` — el envío de emails está deshabilitado; no se envía nada'
+          content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
+
   /api/v1/auth/google/verify:
     post:
       operationId: verifyGoogleToken
-      x-requirements: [ACC-03, ACC-04, ACC-12]
-      x-origin: '#645'
+      x-requirements: [ACC-03, ACC-04, ACC-12, ACC-15, GAR-18, INV-15]
+      x-origin: '#639'
       tags: [participant]
       summary: Verificar token de Google
       description: |
@@ -285,8 +395,10 @@ paths:
 
         Si no hay cuenta con esa identidad de Google pero sí una con el mismo email y sin
         identidad de Google, se vincula y se le borra la contraseña, en una sola escritura que
-        nunca reemplaza otra identidad (ACC-04, GAR-18): `password_removed` dice si la tenía. Si
-        la cuenta del email ya tiene otra identidad de Google, responde `409` (ACC-E16).
+        nunca reemplaza otra identidad (ACC-04, GAR-18): `password_removed` dice si la tenía. La
+        misma escritura marca el email verificado (ACC-15) e invalida las sesiones emitidas antes
+        (INV-15); la sesión que devuelve esta respuesta vale. Si la cuenta del email ya tiene
+        otra identidad de Google, responde `409` (ACC-E16).
       security: []
       requestBody:
         required: true
@@ -315,6 +427,7 @@ paths:
                           id: { type: string, format: uuid }
                           email: { type: string, format: email }
                           username: { type: string, description: Mapea a User.Name }
+                          email_verified: { type: boolean }
                       password_removed:
                         type: boolean
                         description: Esta entrada vinculó la cuenta por su email y le borró la contraseña (ACC-04); la web lo avisa (ACC-12)
@@ -348,7 +461,7 @@ paths:
   /api/v1/auth/google/register:
     post:
       operationId: registerGoogleUser
-      x-requirements: [ACC-03, ACC-07, ACC-11]
+      x-requirements: [ACC-03, ACC-07, ACC-11, ACC-15]
       x-origin: initial
       tags: [participant]
       summary: Registrar usuario con Google
@@ -382,6 +495,7 @@ paths:
                       id: { type: string, format: uuid }
                       email: { type: string, format: email }
                       username: { type: string }
+                      email_verified: { type: boolean, description: 'Siempre true: Google prueba el email (ACC-15)' }
         '400':
           x-failure: [ACC-E1]
           description: '`INVALID_PAYLOAD`'
@@ -403,12 +517,13 @@ paths:
     get:
       operationId: getUser
       x-requirements: [ACC-08]
-      x-origin: initial
+      x-origin: '#639'
       tags: [participant]
       summary: Obtener usuario
       description: |
-        **No verifica ownership**: cualquier usuario autenticado puede leer cualquier otro.
-        Tampoco valida el formato del UUID: un `user_id` mal formado responde 404 USER_NOT_FOUND.
+        Solo la propia cuenta, o cualquiera para un `admin` (DEC-20). Otro usuario recibe `403`
+        antes de buscar la cuenta, exista o no. Para un administrador, un `user_id` mal formado
+        responde 404 USER_NOT_FOUND.
       parameters:
         - $ref: '#/components/parameters/UserId'
       responses:
@@ -423,6 +538,10 @@ paths:
         '401':
           $ref: '#/components/responses/MiddlewareUnauthorized'
           x-failure: [ACC-E13]
+        '403':
+          x-failure: [ACC-E23]
+          description: '`FORBIDDEN` — un usuario que no es administrador consulta otra cuenta'
+          content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '404':
           x-failure: [ACC-E12]
           description: '`USER_NOT_FOUND`'
@@ -831,31 +950,22 @@ paths:
   /api/v1/events/{event_id}/register:
     post:
       operationId: registerParticipant
-      x-requirements: [INS-01, INS-03]
-      x-origin: initial
+      x-requirements: [INS-01, INS-03, INV-14, GAR-19]
+      x-origin: '#639'
       tags: [event]
-      summary: Registrarse en un evento
+      summary: Inscribirse en un evento
       description: |
-        Endpoint público, pensado para el link compartible. **Crea el usuario si el email no
-        existe** (sin password). Solo durante la etapa `participation`. El creador del evento
-        no puede registrarse como participante. Cupo por defecto 20 si el evento no define uno.
+        Inscribe a la **cuenta de la sesión** (DEC-15). No recibe nombre ni email: si el pedido
+        trae un body, se ignora; nunca crea una cuenta. Solo durante la etapa `participation`,
+        con el evento sin pausar (controlados antes de leer la cuenta); después, que la cuenta
+        no sea la del autor, que no esté inscrita, que tenga el email verificado (leído de la
+        base, GAR-19) y que haya cupo (20 por defecto si el evento no define uno).
 
         Efectos: notificación `registration_confirmed` al inscripto y
         `participant_registered` (agregada por evento mientras no se lea) al autor. Un evento
         en `creation` ajeno responde 404.
-      security: []
       parameters:
         - $ref: '#/components/parameters/EventId'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [participant_name, participant_email]
-              properties:
-                participant_name: { type: string, minLength: 2, maxLength: 100 }
-                participant_email: { type: string, format: email }
       responses:
         '201':
           description: Participante registrado
@@ -867,7 +977,7 @@ paths:
                   data:
                     type: object
                     properties:
-                      participant_id: { type: string, format: uuid }
+                      participant_id: { type: string, format: uuid, description: La cuenta de la sesión }
                       participant_name: { type: string }
                       participant_email: { type: string, format: email }
                       event_id: { type: string, format: uuid }
@@ -876,15 +986,18 @@ paths:
                   message: { type: string }
                   code: { type: string, example: PARTICIPANT_REGISTERED }
         '400':
-          x-failure: [EVE-E21, INS-E1, INS-E2, INS-E4, INS-E6]
+          x-failure: [EVE-E21, INS-E2, INS-E4, INS-E6]
           description: |
-            `MISSING_EVENT_ID`, `INVALID_EVENT_ID`, `INVALID_PAYLOAD`,
+            `MISSING_EVENT_ID`, `INVALID_EVENT_ID`,
             `INVALID_REGISTRATION_STAGE` (+ `current_stage`), `CREATOR_CANNOT_REGISTER`,
             `MAX_PARTICIPANTS_REACHED` (+ `current_count`, `max_participants`)
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
+        '401':
+          $ref: '#/components/responses/MiddlewareUnauthorized'
+          x-failure: [ACC-E13, INS-E21]
         '403':
-          x-failure: [INS-E3]
-          description: '`EVENT_PAUSED`'
+          x-failure: [INS-E3, INS-E22]
+          description: '`EVENT_PAUSED`, `EMAIL_NOT_VERIFIED` (la cuenta de la sesión no verificó su email)'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '404':
           x-failure: [EVE-E22]
@@ -896,7 +1009,7 @@ paths:
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '500':
           x-failure: [INS-E19]
-          description: '`USER_CREATE_ERROR`, `PARTICIPANT_CHECK_ERROR`, `REGISTRATION_ERROR`'
+          description: '`PARTICIPANT_CHECK_ERROR`, `REGISTRATION_ERROR`, `RETRIEVAL_ERROR` (al leer la cuenta)'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
 
   /api/v1/events/{event_id}/stage:
@@ -1215,15 +1328,12 @@ paths:
     get:
       operationId: listEventParticipants
       x-requirements: [INS-04]
-      x-origin: initial
+      x-origin: '#639'
       tags: [event]
       summary: Listar participantes del evento
       description: |
-        Cualquier usuario autenticado. El `role` es el rol **dentro del evento**.
-        Un evento en `creation` ajeno responde 404.
-
-        ⚠️ Devuelve `email` a cualquier usuario autenticado; la web solo lo muestra al
-        organizador. Deuda de privacidad: ver INS-04.
+        Solo el autor o un `admin` (`RequireEventOwner`, DEC-20): devuelve el `email` de cada
+        inscrito. El `role` es el rol **dentro del evento**.
       parameters:
         - $ref: '#/components/parameters/EventId'
       responses:
@@ -1256,14 +1366,17 @@ paths:
                   count: { type: integer }
         '400':
           x-failure: [EVE-E21]
-          description: '`MISSING_EVENT_ID`, `INVALID_EVENT_ID`'
+          description: '`MISSING_EVENT_ID`, `INVALID_EVENT_ID`, `BAD_REQUEST` (id con formato inválido, del middleware de permisos)'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '401':
           $ref: '#/components/responses/MiddlewareUnauthorized'
           x-failure: [ACC-E13]
+        '403':
+          $ref: '#/components/responses/MiddlewareForbidden'
+          x-failure: [INS-E23]
         '404':
           x-failure: [EVE-E22]
-          description: '`EVENT_NOT_FOUND`'
+          description: '`EVENT_NOT_FOUND`, `NOT_FOUND` (evento inexistente, del middleware de permisos)'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '500':
           x-failure: [INS-E19]
@@ -2445,7 +2558,7 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
-      description: 'JWT HS256, 24 horas de vigencia. Header: `Authorization: Bearer <token>`'
+      description: 'JWT HS256, 24 horas de vigencia, con `iat_ms` (emisión en milisegundos). Deja de valer si se define la contraseña con el enlace de recuperación o se vincula Google a la cuenta (GAR-20). Header: `Authorization: Bearer <token>`'
       x-credential: CRED-01
 
   parameters:
@@ -2474,8 +2587,11 @@ components:
     MiddlewareUnauthorized:
       x-failure: [ACC-E13]
       description: |
-        Token ausente, mal formado o inválido. Emitido por `JWTAuthMiddleware`, con la
-        forma `{error: "UNAUTHORIZED", message: "..."}` — inversa a la de los handlers.
+        Token ausente, mal formado, inválido o vencido, o emitido antes de que se definiera la
+        contraseña con el enlace de recuperación o se vinculara Google a la cuenta (INV-15).
+        Emitido por `JWTAuthMiddleware`, que lee la cuenta en cada pedido (GAR-20), con la
+        forma `{error: "UNAUTHORIZED", message: "..."}` — inversa a la de los handlers. Si esa
+        lectura falla responde `500 DB_ERROR` (ACC-E14).
       content:
         application/json:
           schema: { $ref: '#/components/schemas/MiddlewareError' }
@@ -2566,6 +2682,9 @@ components:
           nullable: true
           description: 'Rol global. Distinto del rol por evento (creator/participant)'
         created_at: { type: string, format: date-time }
+        email_verified:
+          type: boolean
+          description: 'Si la cuenta verificó su email (DEC-16). Lo devuelven crear la cuenta e iniciar sesión; no la consulta de un usuario'
 
     EventListItem:
       type: object

@@ -42,6 +42,7 @@ export const useGoogleSignIn = (next: string | null): GoogleSignIn => {
             role: 'participant',
             joinedEventIDs: [],
             createdEventIDs: [],
+            emailVerified: result.user.email_verified === true,
           };
           // ACC-12: la vinculación borró la contraseña; el aviso lo muestra el layout al llegar.
           if (result.password_removed) markGooglePasswordRemoved();

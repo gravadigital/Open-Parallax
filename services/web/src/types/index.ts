@@ -7,6 +7,11 @@ export interface User {
   role: 'participant' | 'organizer' | 'admin' | 'creator';
   joinedEventIDs: string[];
   createdEventIDs: string[];
+  /**
+   * Si la cuenta verificó su email (DEC-16), según lo dijo la api al crear la cuenta o iniciar
+   * sesión. Una sesión guardada antes de #639 no lo trae: se trata como no verificada.
+   */
+  emailVerified?: boolean;
 }
 
 export interface Event {
@@ -100,6 +105,8 @@ export interface ApiConfig {
     // Recuperación de contraseña
     USER_FORGOT_PASSWORD: string;
     USER_RESET_PASSWORD: string;
+    USER_VERIFY_EMAIL: string;
+    USER_VERIFICATION_EMAIL: string;
   };
 }
 

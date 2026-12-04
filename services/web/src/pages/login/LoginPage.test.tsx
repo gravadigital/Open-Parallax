@@ -243,19 +243,19 @@ describe('LoginPage', () => {
 });
 
 describe('LoginPage con Google', () => {
-  it('TS-26: usuario existente', async () => {
+  it('[ACC-15] TS-26: usuario existente, con el email verificado por Google', async () => {
     googleResponds('g-access-token');
     verify.mockResolvedValue({
       status: 'existing_user',
       token: 'jwt-g',
-      user: { id: 'u-9', email: 'leo@example.com', username: 'Leo' },
+      user: { id: 'u-9', email: 'leo@example.com', username: 'Leo', email_verified: true },
     });
     const view = renderLogin('/login?next=%2Fevents%2Fabc');
     userEvent.click(screen.getByRole('button', { name: 'Continuar con Google' }));
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/events/abc'));
     expect(verify).toHaveBeenCalledWith('g-access-token');
     expect(view.auth.login).toHaveBeenCalledWith(
-      { id: 'u-9', name: 'Leo', email: 'leo@example.com', role: 'participant', joinedEventIDs: [], createdEventIDs: [] },
+      { id: 'u-9', name: 'Leo', email: 'leo@example.com', role: 'participant', joinedEventIDs: [], createdEventIDs: [], emailVerified: true },
       'jwt-g'
     );
   });

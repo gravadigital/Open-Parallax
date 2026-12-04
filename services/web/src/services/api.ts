@@ -57,6 +57,7 @@ interface ApiUser {
   role: "participant" | "organizer" | "admin";
   joined_event_ids?: string[];
   created_event_ids?: string[];
+  email_verified?: boolean;
 }
 
 // Mapea el detalle de la api (`EventDetail`) al tipo del front.
@@ -263,20 +264,12 @@ export const EventService = {
     }
   },
 
-  async registerForEvent(eventId: string, participantName: string, participantEmail: string): Promise<void> {
+  /** Inscribe a la cuenta de la sesión (INS-01): la api no recibe nombre ni email. */
+  async registerForEvent(eventId: string): Promise<void> {
     try {
       await apiRequest<any>(
         API_CONFIG.ENDPOINTS.EVENT_REGISTER(eventId),
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            participant_name: participantName,
-            participant_email: participantEmail
-          }),
-        }
+        { method: "POST" }
       );
     } catch (error) {
       console.error("❌ Failed to register for event:", error);
@@ -329,7 +322,8 @@ export const UserService = {
           email: apiUser.email,
           role: apiUser.role,
           joinedEventIDs: apiUser.joined_event_ids || [],
-          createdEventIDs: apiUser.created_event_ids || []
+          createdEventIDs: apiUser.created_event_ids || [],
+          emailVerified: apiUser.email_verified === true,
         },
         token: response.token
       };
@@ -382,7 +376,8 @@ export const UserService = {
           email: apiUser.email,
           role: apiUser.role,
           joinedEventIDs: apiUser.joined_event_ids || [],
-          createdEventIDs: apiUser.created_event_ids || []
+          createdEventIDs: apiUser.created_event_ids || [],
+          emailVerified: apiUser.email_verified === true,
         },
         token: response.token
       };
@@ -403,6 +398,22 @@ export const UserService = {
     await apiRequest<{ message: string }>(API_CONFIG.ENDPOINTS.USER_RESET_PASSWORD, {
       method: "POST",
       body: JSON.stringify({ token, password }),
+    });
+  },
+
+  /** Verifica el email con el token del enlace (ACC-13); devuelve la cuenta verificada. */
+  async verifyEmail(token: string): Promise<{ userId: string }> {
+    const response = await apiRequest<{ user_id: string }>(API_CONFIG.ENDPOINTS.USER_VERIFY_EMAIL, {
+      method: "POST",
+      body: JSON.stringify({ token }),
+    });
+    return { userId: response.user_id };
+  },
+
+  /** Pide otro enlace de verificación para la cuenta de la sesión (ACC-14). */
+  async resendVerificationEmail(): Promise<void> {
+    await apiRequest<{ message: string }>(API_CONFIG.ENDPOINTS.USER_VERIFICATION_EMAIL, {
+      method: "POST",
     });
   },
 
@@ -739,6 +750,7 @@ interface GoogleApiUser {
   id: string;
   email: string;
   username: string;
+  email_verified?: boolean;
 }
 
 interface GoogleVerifyResponse {
@@ -788,6 +800,7 @@ export const GoogleAuthService = {
         role: 'participant',
         joinedEventIDs: [],
         createdEventIDs: [],
+        emailVerified: apiUser.email_verified === true,
       },
       token: response.token,
     };

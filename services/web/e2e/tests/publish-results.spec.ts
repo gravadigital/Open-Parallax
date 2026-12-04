@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { apiAccount, apiURL } from './accounts';
 
-const apiURL = process.env.API_URL ?? 'http://localhost:8080';
 const screenshotsDir = process.env.SCREENSHOTS_DIR ?? '../../../reports/screenshots';
 
 // A console error is a failure, except the ones listed as expected.
@@ -38,14 +38,9 @@ async function eventInVoting(request: APIRequestContext, organizerToken: string)
   expect(opened.status()).toBe(200);
 
   for (let i = 1; i <= 3; i += 1) {
-    const email = `evaluator${i}.${Date.now()}@example.com`;
-    const signUp = await request.post(`${apiURL}/api/v1/users`, {
-      data: { name: `Evaluador ${i}`, email, password: 'e2e-password-123' },
-    });
-    expect(signUp.status()).toBe(201);
-    const token = (await signUp.json()).token as string;
+    const { token } = await apiAccount(request, `Evaluador ${i}`);
     const registered = await request.post(`${apiURL}/api/v1/events/${eventId}/register`, {
-      data: { participant_name: `Evaluador ${i}`, participant_email: email },
+      headers: { Authorization: `Bearer ${token}` },
     });
     expect(registered.status()).toBe(201);
     const participantId = (await registered.json()).data.participant_id as string;

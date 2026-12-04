@@ -40,8 +40,8 @@ No hay procesos programados, workers ni colas. Lo único que corre fuera del ped
 
 ## Configuración
 
-Todo se configura con variables de entorno (ver `.env.example`). La api solo exige `JWT_SECRET` al
-arrancar; la base y el almacenamiento fallan al conectarse si están mal, y el resto (email, Google)
+Todo se configura con variables de entorno (ver `.env.example`). La api solo exige `JWT_SECRET` (y que
+los tres parámetros de verificación del email sean mayores que 0) al arrancar; la base y el almacenamiento fallan al conectarse si están mal, y el resto (email, Google)
 recién falla al usarse. Un número o booleano mal escrito toma su default sin avisar.
 
 | Variable | Servicio | Para qué | Default |
@@ -62,6 +62,10 @@ recién falla al usarse. Un número o booleano mal escrito toma su default sin a
 | `EMAIL_ENABLED` | api | Enviar emails | `false` (Compose: `true`, a Mailpit) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_SECURE` | api | El servidor SMTP: siempre STARTTLS (o TLS directo con `SMTP_SECURE=true`) y autenticación | vacío, `587`, vacío, vacío, `false` |
 | `EMAIL_FROM`, `EMAIL_FROM_NAME` | api | El remitente | vacío, `OpenParallax` |
+| `EMAIL_VERIFICATION_TTL_HOURS` | api | **Vencimiento del enlace de verificación** del email, en horas | `24` |
+| `EMAIL_VERIFICATION_RESEND_INTERVAL_SECONDS` | api | **Intervalo entre enlaces de verificación** de una misma cuenta, en segundos | `60` |
+| `EMAIL_VERIFICATION_RATE_LIMIT_PER_MINUTE` | api | **Límite de intentos de verificación** (verificar el email o pedir otro enlace) por cliente y por minuto | `20` |
+| `TRUSTED_PROXIES` | api | IPs o rangos CIDR, separados por comas, de los proxies inversos cuyo `X-Forwarded-For` identifica al cliente en el límite de intentos. Vacío: el cliente es la dirección que se conecta; detrás de un proxy sin configurarlo, todos los clientes comparten el límite | vacío |
 | `API_URL` | web (contenedor) | La url de la api como la ve el navegador | vacío (usa `http://localhost:8080`) |
 | `UPLOADS_DIR` | api | Solo se registra en el log | `./uploads` |
 
@@ -88,7 +92,7 @@ así que los umbrales son un punto de partida a ajustar con el uso.
 | Latencia | Percentil 95 de la duración de los pedidos, desde el proxy de entrada (la api no publica métricas) | Más de 2 s durante 10 minutos |
 | Proceso que no corrió | No aplica: no hay procesos programados | — |
 | Cola acumulada | No aplica: no hay colas | — |
-| Emails que fallan | Líneas «failed to send email to recipient» o «failed to connect» del servicio de email en el log de la api | Cualquiera |
+| Emails que fallan | Líneas «failed to send email to recipient», «failed to send email verification» o «failed to connect» del servicio de email en el log de la api. Sin email no se pueden crear cuentas con email y contraseña (DEC-19) | Cualquiera |
 
 ## Secretos del CI
 
@@ -126,5 +130,11 @@ El despliegue a servidores vive en otro repositorio. Lo que necesita una instala
   (ver [Procesos en segundo plano](#procesos-en-segundo-plano)): un evento devuelto a Votación queda
   con su cierre estimado vencido o como estaba; su autor lo pospone y puede volver a publicar cuando
   algún evaluador envíe su ranking.
+- La migración 030 (#639) agrega la verificación del email: las cuentas con Google quedan
+  verificadas y las demás sin verificar (verifican con el enlace antes de su próxima inscripción);
+  las cuentas «sin contraseña» y las inscripciones existentes no cambian, y ninguna sesión abierta
+  deja de valer (DEC-17). Con `EMAIL_ENABLED=false` las cuentas nuevas con email y contraseña no
+  pueden verificarse ni inscribirse hasta habilitar el envío y pedir otro enlace (DEC-19). Detrás de
+  un proxy inverso, configurar `TRUSTED_PROXIES`.
 - El primer usuario se crea desde la web («Crear cuenta»). Los roles admin y organizer se asignan
   escribiendo `users.role` en la base.

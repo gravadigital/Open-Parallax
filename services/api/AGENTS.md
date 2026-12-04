@@ -45,19 +45,20 @@ the official documentation for the stable version and its recommended practices.
 - `cmd/migrate/`: the standalone migration runner (`-rollback`).
 - `internal/domain/{event,participant,attachment,vote,notification}/`: entities and pure rules (stages, MBC, Q, G′, the assignment algorithm in `vote/voting_service.go`).
 - `internal/handlers/`: HTTP handlers per module, with their unit tests and the hand-written mocks (`mocks_*_test.go`).
-- `internal/middleware/auth/`: JWT and the permission middlewares (`permissions.go`).
+- `internal/middleware/auth/`: JWT and the permission middlewares (`permissions.go`). `JWTAuthMiddleware` reads the account's `sessions_valid_from` on every request (`SetSessionStore`, GAR-20): a session issued before it answers 401.
+- `internal/middleware/ratelimit/`: in-memory fixed-window limit per client (`gin.Context.ClientIP`, honoring only `TRUSTED_PROXIES`), used by the email verification routes (ACC-E24).
 - `internal/storage/postgres/`: repositories and their integration tests (`*_integration_test.go`).
 - `internal/storage/migrations/`: numbered migrations, registered in order in `migrations.go`; `004_constraints_and_triggers.go` holds the triggers. A migration that deletes records with a stored file sets `UpRemovingFiles` instead of `Up` and returns their storage keys; the runner deletes the files after the commit and only logs the ones it cannot delete (029, DEC-10). That is why `cmd/api` opens the file storage before migrating.
 - `internal/storage/`: file storage (S3 and local).
 - `internal/email/`: SMTP service and the email templates.
-- `e2e/`: end-to-end tests (build tag `e2e`) and `e2e/fakegoogle/`, the fake Google of the tests.
+- `e2e/`: end-to-end tests (build tag `e2e`) and `e2e/fakegoogle/`, the fake Google of the tests. `participantSignUp` verifies the email with the link read from Mailpit, and `registerIn` registers with the participant's session (#639).
 
 ## Canonical examples
 
 | Kind | File |
 |---|---|
 | Endpoint with validation and error mapping | `internal/handlers/event_handler.go` (`CreateEvent`) |
-| Transaction with a guarantee | `internal/storage/postgres/voting_setup_repository.go` (`OpenVoting`, GAR-07; `PublishResults`, GAR-17, with the event row under `FOR UPDATE` and the calculation passed in as a `ResultsCalculator`); `vote_repository.go` (ranking replacement under `FOR UPDATE`, GAR-08) |
+| Transaction with a guarantee | `internal/storage/postgres/voting_setup_repository.go` (`OpenVoting`, GAR-07; `PublishResults`, GAR-17, with the event row under `FOR UPDATE` and the calculation passed in as a `ResultsCalculator`); `vote_repository.go` (ranking replacement under `FOR UPDATE`, GAR-08); `user_verification_repository.go` (an SMTP send inside the transaction that commits only if it was sent, GAR-21) |
 | Rule in the database | `internal/storage/migrations/004_constraints_and_triggers.go` |
 | Unit test of a handler | `internal/handlers/event_handler_test.go` |
 | Integration test | `internal/storage/postgres/vote_triggers_integration_test.go` |

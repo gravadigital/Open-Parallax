@@ -29,5 +29,5 @@
 | api.event → api.notification | Avisos de cambio de etapa, cancelación, pausa, cierre, inscripción y recordatorios | NOT | initial |
 | api.event → api.email | Emails de cambio de etapa, cancelación, pausa, cierre y recordatorios | NOT | initial |
 | api.vote → api.notification | Aviso de ranking enviado | NOT | initial |
-| api.participant → api.email | Email de recuperación de contraseña | ACC, NOT | initial |
+| api.participant → api.email | Emails de recuperación de contraseña y de verificación del email | ACC, NOT | #639 |
 | api.attachment → api.vote | Descarga de una propuesta por el evaluador que la tiene asignada | INS, VOT | initial |

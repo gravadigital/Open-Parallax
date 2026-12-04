@@ -14,3 +14,5 @@
 | INV-11 | Dos eventos no tienen el mismo nombre | Evento | EVE | initial |
 | INV-12 | Una asignación está completa si y solo si su evaluador votó todas sus propuestas, y el contador de votos de cada propuesta es la cantidad de sus votos | Asignación, Voto, Propuesta | VOT | initial |
 | INV-13 | Un inscrito tiene a lo sumo una propuesta por evento | Propuesta | INS | #662 |
+| INV-14 | Una inscripción nueva solo se crea para la cuenta de la sesión, y solo si esa cuenta tiene el email verificado | Inscripción, Usuario | INS | #639 |
+| INV-15 | Una sesión emitida antes de que se defina la contraseña con el enlace de recuperación o se vincule Google a la cuenta no vale | Usuario | ACC | #639 |

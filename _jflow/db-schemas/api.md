@@ -23,7 +23,7 @@ the deviations are listed in the adoption report.
 | History | No se guarda historia: los votos se reemplazan al reenviar el ranking y los resultados al recalcular |
 | Deletion | Borrado físico; no hay `deleted_at`. Las notificaciones se borran a los 90 días |
 | Currency | No aplica |
-| Re-delivered tokens | No aplica: el token de recuperación se entrega una sola vez y se guarda tal cual (sin hash) |
+| Re-delivered tokens | No aplica: el token de recuperación se entrega una sola vez y se guarda tal cual (sin hash); el de verificación del email se guarda solo como hash SHA-256 (#639) |
 
 ## Schema
 
@@ -69,6 +69,11 @@ Table users {
   google_id varchar [unique, note: 'identidad de Google · dato personal']
   password_reset_token varchar(64) [unique, note: 'token de recuperación']
   password_reset_expires_at timestamptz [note: 'vencimiento del token de recuperación']
+  email_verified_at timestamptz [note: 'email verificado']
+  email_verification_token_hash varchar(64) [unique, note: 'token de verificación (hash SHA-256)']
+  email_verification_expires_at timestamptz [note: 'vencimiento del token de verificación']
+  email_verification_sent_at timestamptz [note: 'último envío de verificación']
+  sessions_valid_from timestamptz [note: 'sesiones válidas desde (INV-15)']
   created_at timestamptz
   updated_at timestamptz
   Note: 'Entidad: Usuario'
@@ -246,6 +251,10 @@ Foreign keys have the names GORM generated (`fk_users_authored_events`, `fk_even
 those of `notifications` and `vote_drafts`, which are `ON DELETE CASCADE`. On a fresh database `events.is_cancelled`
 and `events.is_paused` are nullable (the `NOT NULL` of migrations 018 and 020 only applies to databases that already
 had the columns).
+
+Migration 030 (#639) adds the verification of the email and `sessions_valid_from`: `email_verified_at` takes the moment
+of the deploy in the accounts with `google_id` and stays empty in the others (DEC-17, 639-AC-01); `sessions_valid_from`
+stays empty in every account, so no existing session stops being valid.
 
 ## Constraints DBML does not express
 

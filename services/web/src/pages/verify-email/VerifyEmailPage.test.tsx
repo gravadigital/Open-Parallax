@@ -64,6 +64,14 @@ describe('VerifyEmailPage', () => {
     expect(document.body).not.toHaveTextContent(code);
   });
 
+  it('[ACC-E17] a malformed link (the api answers INVALID_PAYLOAD) is not valid either, and offers «Reenviar enlace» to an unverified session', async () => {
+    verifyEmail.mockRejectedValue(apiErr(400, 'INVALID_PAYLOAD'));
+    renderVerify('/verify-email?token=abc', unverified);
+    expect(await screen.findByRole('heading', { name: 'El enlace no es válido o venció' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Reenviar enlace' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reintentar' })).toBeNull();
+  });
+
   it('[ACC-E17] a link without a token is not valid, and is not even sent', async () => {
     renderVerify('/verify-email');
     expect(await screen.findByRole('heading', { name: 'El enlace no es válido o venció' })).toBeInTheDocument();

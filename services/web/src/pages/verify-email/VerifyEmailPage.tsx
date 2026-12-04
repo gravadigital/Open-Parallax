@@ -11,7 +11,9 @@ import { UserService } from '../../services/api';
 
 type View = 'checking' | 'success' | 'invalid' | 'error';
 
-const TOKEN_ERRORS = ['INVALID_VERIFICATION_TOKEN', 'EXPIRED_VERIFICATION_TOKEN'];
+// The token is the only thing sent: INVALID_PAYLOAD means a malformed link (cut by a mail client,
+// mistyped), which is a link that does not exist (ACC-E17).
+const TOKEN_ERRORS = ['INVALID_VERIFICATION_TOKEN', 'EXPIRED_VERIFICATION_TOKEN', 'INVALID_PAYLOAD'];
 
 /**
  * Adonde lleva el enlace del email de verificación (ACC-13): lo verifica con o sin sesión. Un

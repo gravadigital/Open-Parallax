@@ -120,3 +120,16 @@ test('[ACC-E17] a link without a token, opened without a session, is not valid',
   await expect(page.getByRole('button', { name: 'Reenviar enlace' })).toHaveCount(0);
   expect(errors).toEqual([]);
 });
+
+// ACC-E17 with a malformed link (cut by a mail client): the real api refuses its format, and the
+// page says the link is not valid instead of offering a retry that cannot work.
+test('[ACC-E17] a malformed link is not valid', async ({ page }) => {
+  const errors = failOnConsoleErrors(page, [
+    /status of 400/,
+    /API request failed: \{endpoint: \/api\/v1\/users\/verify-email,/,
+  ]);
+  await page.goto('/verify-email?token=abc');
+  await expect(page.getByRole('heading', { name: 'El enlace no es válido o venció' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Reintentar' })).toHaveCount(0);
+  expect(errors).toEqual([]);
+});

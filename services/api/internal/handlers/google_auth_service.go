@@ -26,10 +26,17 @@ type GoogleProfile struct {
 	Name     string
 }
 
+// ErrGoogleIdentityMismatch is returned when the account with the profile's email already has
+// another Google identity linked (ACC-E16): a reassigned email does not inherit the account.
+var ErrGoogleIdentityMismatch = errors.New("the account of this email has another google identity linked")
+
 // UserResolution holds the result of resolving a Google profile against the local user store.
 type UserResolution struct {
 	Status string // "new_user" or "existing_user"
 	User   *participant.User
+	// PasswordRemoved is true when this sign-in linked the account by its email and removed the
+	// password it had (ACC-04), so the web can say so (ACC-12).
+	PasswordRemoved bool
 }
 
 // ErrGoogleAuthNotConfigured is returned when GOOGLE_CLIENT_ID is not set, so
@@ -149,7 +156,11 @@ func (v *googleAccessTokenVerifier) getJSON(endpoint, bearer string, out interfa
 }
 
 // resolveUser looks up a user by google_id then by email.
-// If found by email without google_id, it links the google_id automatically.
+//
+// Found by email, the account is linked to the Google identity and loses its password (ACC-04):
+// signing in with Google proves the email belongs to whoever enters, while the password may have
+// been set by anyone who registered that email without verifying it. An account that already has
+// another Google identity is refused with ErrGoogleIdentityMismatch (ACC-E16).
 // Returns UserResolution with Status "existing_user" or "new_user".
 func resolveUser(profile *GoogleProfile, userRepo postgres.UserRepository) (*UserResolution, error) {
 	// 1. Search by google_id
@@ -170,14 +181,29 @@ func resolveUser(profile *GoogleProfile, userRepo postgres.UserRepository) (*Use
 		return nil, fmt.Errorf("failed to look up user by email: %w", err)
 	}
 
-	// Found by email without google_id — link automatically
-	if user.GoogleID == nil {
-		googleID := profile.GoogleID
-		user.GoogleID = &googleID
-		if err := userRepo.Update(user); err != nil {
-			return nil, fmt.Errorf("failed to link google_id to existing user: %w", err)
-		}
+	if user.GoogleID != nil {
+		return nil, ErrGoogleIdentityMismatch
 	}
 
-	return &UserResolution{Status: "existing_user", User: user}, nil
+	// 3. Link it, removing the password, in one conditional write (GAR-18).
+	passwordRemoved, err := userRepo.LinkGoogleIdentity(user.ID, profile.GoogleID)
+	if errors.Is(err, postgres.ErrGoogleIdentityAlreadyLinked) {
+		// A simultaneous sign-in linked it first: it enters only if it linked this same identity.
+		linked, lookupErr := userRepo.GetByGoogleID(profile.GoogleID)
+		if lookupErr == nil {
+			return &UserResolution{Status: "existing_user", User: linked}, nil
+		}
+		if lookupErr.Error() != "user not found" {
+			return nil, fmt.Errorf("failed to look up user by google_id: %w", lookupErr)
+		}
+		return nil, ErrGoogleIdentityMismatch
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to link google_id to existing user: %w", err)
+	}
+
+	googleID := profile.GoogleID
+	user.GoogleID = &googleID
+	user.PasswordHash = nil
+	return &UserResolution{Status: "existing_user", User: user, PasswordRemoved: passwordRemoved}, nil
 }

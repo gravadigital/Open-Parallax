@@ -745,6 +745,8 @@ interface GoogleVerifyResponse {
   status: 'existing_user' | 'new_user';
   token?: string;
   user?: GoogleApiUser;
+  /** El usuario existente se vinculó por su email y se le borró la contraseña (ACC-04, ACC-12). */
+  password_removed?: boolean;
   profile?: { suggested_name: string; email: string };
 }
 

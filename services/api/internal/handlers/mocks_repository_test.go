@@ -234,6 +234,8 @@ type mockUserRepository struct {
 	getParticipantsErr error
 	getByIDErr         error
 	usernameExistsFn   func(username string) (bool, error)
+	// linkGoogleIdentityFn replaces LinkGoogleIdentity, to simulate a concurrent link.
+	linkGoogleIdentityFn func(u *participant.User, googleID string) (bool, error)
 }
 
 func newMockUserRepository() *mockUserRepository {
@@ -313,6 +315,25 @@ func (m *mockUserRepository) GetAllPaginated(params postgres.PaginationParams) (
 func (m *mockUserRepository) Update(u *participant.User) error {
 	m.addUser(u)
 	return nil
+}
+
+// LinkGoogleIdentity mirrors the real conditional write: it links and removes the password only
+// when the account has no Google identity yet (GAR-18).
+func (m *mockUserRepository) LinkGoogleIdentity(userID uuid.UUID, googleID string) (bool, error) {
+	u, ok := m.users[userID.String()]
+	if !ok {
+		return false, errors.New("user not found")
+	}
+	if m.linkGoogleIdentityFn != nil {
+		return m.linkGoogleIdentityFn(u, googleID)
+	}
+	if u.GoogleID != nil {
+		return false, postgres.ErrGoogleIdentityAlreadyLinked
+	}
+	removed := u.PasswordHash != nil && *u.PasswordHash != ""
+	u.GoogleID = &googleID
+	u.PasswordHash = nil
+	return removed, nil
 }
 
 func (m *mockUserRepository) Delete(id string) error {

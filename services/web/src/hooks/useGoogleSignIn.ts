@@ -5,9 +5,10 @@ import { safeNextPath } from '../domain/redirect';
 import { scopedMessageKeyForError } from '../i18n';
 import type { TranslationKey } from '../i18n';
 import { GoogleAuthService } from '../services/api';
+import { markGooglePasswordRemoved } from '../components/auth/google-link-notice/GoogleLinkNotice';
 import type { User } from '../types';
 
-const GOOGLE_ERROR_CODES = ['INVALID_GOOGLE_TOKEN', 'GOOGLE_API_ERROR'] as const;
+const GOOGLE_ERROR_CODES = ['INVALID_GOOGLE_TOKEN', 'GOOGLE_API_ERROR', 'GOOGLE_IDENTITY_MISMATCH'] as const;
 
 export interface GoogleSignIn {
   busy: boolean;
@@ -18,7 +19,7 @@ export interface GoogleSignIn {
 
 /**
  * Flujo de dos pasos de Google compartido por login y registro: usuario existente → sesión y `next`;
- * usuario nuevo → `/complete-profile`, con la credencial solo en el estado del router (nunca en
+ * si la vinculación borró la contraseña, con el aviso (ACC-12); usuario nuevo → `/complete-profile`, con la credencial solo en el estado del router (nunca en
  * almacenamiento persistente).
  */
 export const useGoogleSignIn = (next: string | null): GoogleSignIn => {
@@ -42,6 +43,8 @@ export const useGoogleSignIn = (next: string | null): GoogleSignIn => {
             joinedEventIDs: [],
             createdEventIDs: [],
           };
+          // ACC-12: la vinculación borró la contraseña; el aviso lo muestra el layout al llegar.
+          if (result.password_removed) markGooglePasswordRemoved();
           login(user, result.token);
           navigate(safeNextPath(next), { replace: true });
         } else if (result.status === 'new_user') {

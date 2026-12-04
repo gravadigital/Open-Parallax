@@ -260,6 +260,47 @@ describe('LoginPage con Google', () => {
     );
   });
 
+  it('[ACC-12] when the link removed the password, it arrives at next with the notice', async () => {
+    googleResponds('g-access-token');
+    verify.mockResolvedValue({
+      status: 'existing_user',
+      token: 'jwt-g',
+      user: { id: 'u-9', email: 'leo@example.com', username: 'Leo' },
+      password_removed: true,
+    });
+    const view = renderLogin('/login?next=%2Fevents%2Fabc');
+    userEvent.click(screen.getByRole('button', { name: 'Continuar con Google' }));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/events/abc'));
+    expect(view.auth.login).toHaveBeenCalled();
+    expect(sessionStorage.getItem('googlePasswordRemoved')).toBe('1');
+  });
+
+  it('[ACC-12] without a removed password, it arrives without the notice', async () => {
+    googleResponds('g-access-token');
+    verify.mockResolvedValue({
+      status: 'existing_user',
+      token: 'jwt-g',
+      user: { id: 'u-9', email: 'leo@example.com', username: 'Leo' },
+      password_removed: false,
+    });
+    renderLogin('/login?next=%2Fevents%2Fabc');
+    userEvent.click(screen.getByRole('button', { name: 'Continuar con Google' }));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/events/abc'));
+    expect(sessionStorage.getItem('googlePasswordRemoved')).toBeNull();
+  });
+
+  it('[ACC-E16] the account of the email has another Google identity: it does not enter and says why', async () => {
+    googleResponds('g-access-token');
+    verify.mockRejectedValue(apiErr(409, 'GOOGLE_IDENTITY_MISMATCH'));
+    const view = renderLogin();
+    userEvent.click(screen.getByRole('button', { name: 'Continuar con Google' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Este email ya tiene cuenta con otra cuenta de Google. Ingresa con esa cuenta o con tu contraseña.'
+    );
+    expect(view.auth.login).not.toHaveBeenCalled();
+    expect(screen.getByTestId('location')).toHaveTextContent('/login');
+  });
+
   it('TS-27: usuario nuevo va a completar perfil sin guardar la credencial', async () => {
     googleResponds('g-access-token');
     verify.mockResolvedValue({

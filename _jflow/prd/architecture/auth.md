@@ -5,7 +5,7 @@
 | ID | Credential | Issuer | Obtained | Lifetime and renewal | Revocation | Origin |
 |---|---|---|---|---|---|---|
 | CRED-01 | Sesión (JWT HS256 con `user_id`, `email`, `role`, firmado con `JWT_SECRET`) | api | Al crear la cuenta, iniciar sesión, o entrar con Google | 24 horas; no se renueva | No se revoca: sigue valiendo hasta vencer, aun tras cambiar la contraseña | initial |
-| CRED-02 | Contraseña (hash bcrypt) | el usuario | Al crear la cuenta o por el enlace de recuperación | Sin vencimiento | Se reemplaza con el enlace de recuperación | initial |
+| CRED-02 | Contraseña (hash bcrypt) | el usuario | Al crear la cuenta o por el enlace de recuperación | Sin vencimiento | Se reemplaza con el enlace de recuperación, y se borra al vincular Google a la cuenta por su email (ACC-04) | #645 |
 | CRED-03 | Enlace de recuperación (token aleatorio de 32 bytes) | api | Al pedir recuperar la contraseña, por email | 1 hora; un solo uso | Se consume al usarse; uno nuevo reemplaza al anterior | initial |
 | CRED-04 | Token de acceso de Google | Google | En la web, con el flujo implícito de Google | El de Google | El de Google | initial |
 
@@ -30,4 +30,4 @@
 
 | Provider | Protocol | For which roles | Data it takes | How it is linked to the account | Reference | Origin |
 |---|---|---|---|---|---|---|
-| Google | OAuth 2.0 (token de acceso; tokeninfo y userinfo) | participant | Identidad (`sub`), email verificado, nombre | Por la identidad de Google; si no existe, por el email de una cuenta existente (ACC-04) | INT-01 | initial |
+| Google | OAuth 2.0 (token de acceso; tokeninfo y userinfo) | participant | Identidad (`sub`), email verificado, nombre | Por la identidad de Google; si no existe, por el email de una cuenta existente sin otra identidad de Google vinculada, a la que se le borra la contraseña (ACC-04); si la cuenta tiene otra identidad, se rechaza (ACC-E16) | INT-01 | #645 |

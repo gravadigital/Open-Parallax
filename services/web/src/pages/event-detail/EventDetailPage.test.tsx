@@ -984,7 +984,7 @@ describe('EventDetailPage', () => {
       expect(screen.queryByRole('alert')).toBeNull();
     });
 
-    it('TS-42: visitante o no inscripto no piden la asignación', async () => {
+    it('TS-42: visitante o no inscrito no piden la asignación', async () => {
       getEvent.mockResolvedValue(resultsEv);
       const first = renderPage(guest);
       await screen.findByRole('list', { name: 'Ranking final' });

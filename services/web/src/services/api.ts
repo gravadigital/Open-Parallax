@@ -601,7 +601,7 @@ export const DistributedVotingService = {
       }>(API_CONFIG.ENDPOINTS.GET_ASSIGNMENT(eventId, participantId));
       return response.assignment;
     } catch (error) {
-      // Inscripto sin propuesta: no es un error, simplemente no evalúa
+      // Inscrito sin propuesta: no es un error, simplemente no evalúa
       if (getErrorCode(error) === 'NO_ASSIGNMENT') {
         return null;
       }

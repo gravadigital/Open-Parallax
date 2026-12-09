@@ -322,6 +322,13 @@ const EventDetailPage: React.FC = () => {
         setReplacing(false);
       }
       setActionError(scopedMessageKeyForError(err, UPLOAD_ERROR_CODES, 'eventDetail.errors.upload'));
+      if (getErrorCode(err) === 'DUPLICATE_ATTACHMENT') {
+        // The participant already has a proposal (e.g. uploaded from another tab): show it instead of the form.
+        setSelectedFile(null);
+        setComment('');
+        setReplacing(false);
+        await loadAll(true);
+      }
     } finally {
       setSending(false);
     }

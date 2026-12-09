@@ -64,3 +64,4 @@ check the official documentation for the stable version and its recommended prac
 One line per mistake that showed up twice (in verification, in CI or in review).
 
 - Every visible text goes through the catalogs (`t(...)`): a literal in JSX fails the lint, and every api error code must have its translation (`src/i18n/catalog.test.ts`).
+- Running the end-to-end suite several times in a row against the same api trips the per-client limit on verifying the email and asking for another link (ACC-E24): sign-up and verification tests then fail. `make down` before running it again.

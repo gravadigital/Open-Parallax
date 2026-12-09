@@ -125,7 +125,7 @@ func TestGetAllEvents_BlankQueryDoesNotFilter(t *testing.T) {
 
 func TestGetAllEvents_ParticipantsCountPerItem(t *testing.T) {
 	s := newTestEventHandlerSet()
-	e := seedEvent(s, "Con inscriptos", "org", event.StageParticipation)
+	e := seedEvent(s, "Con inscritos", "org", event.StageParticipation)
 	setEventParticipantCount(s, e.ID.String(), 12)
 
 	w := performRequest(t, http.MethodGet, s.handler.GetAllEvents, nil, "stage=participation", nil)

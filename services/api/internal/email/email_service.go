@@ -113,7 +113,7 @@ func (s *EmailService) SendPauseNotification(eventName string, recipients []stri
 	return s.send(recipients, pauseSubject(eventName), pauseBody(eventName))
 }
 
-// SendFileReminder recuerda a los inscriptos sin propuesta que deben subirla.
+// SendFileReminder recuerda a los inscritos sin propuesta que deben subirla.
 func (s *EmailService) SendFileReminder(eventName, deadline string, recipients []string) error {
 	if !s.cfg.Email.Enabled {
 		s.log.Debug("email disabled, skipping file reminder",

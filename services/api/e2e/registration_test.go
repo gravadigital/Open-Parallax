@@ -180,7 +180,7 @@ func testVerificationAttemptsLimit(t *testing.T) {
 func testPersonalDataScope(t *testing.T) {
 	organizer := participantSignUp(t, "Autora")
 	eventID := openRegistration(t, organizer)
-	p := participantSignUp(t, "Inscripta")
+	p := participantSignUp(t, "Inscrita")
 	registerIn(t, eventID, p)
 	other := participantSignUp(t, "Curiosa")
 	admin := logIn(t, adminEmail, seededPassword)

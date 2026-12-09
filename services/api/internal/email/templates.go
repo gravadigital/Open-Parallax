@@ -11,7 +11,7 @@ func stageChangeBody(eventName, newStage string) string {
 
 Te informamos que el evento «%s» en el que participas ha avanzado a la etapa: %s.
 
-Ingresá a OpenParallax para ver los detalles y próximos pasos.
+Ingresa a OpenParallax para ver los detalles y próximos pasos.
 
 Saludos,
 El equipo de OpenParallax
@@ -27,7 +27,7 @@ func cancellationBody(eventName string) string {
 
 Lamentamos informarte que el evento «%s» en el que participabas ha sido cancelado.
 
-Si tenés preguntas, comunicate con el organizador del evento.
+Si tienes preguntas, comunícate con el organizador del evento.
 
 Saludos,
 El equipo de OpenParallax
@@ -45,7 +45,7 @@ Te informamos que la fecha estimada de cierre de la etapa %s del evento «%s» f
 
 Nueva fecha estimada: %s
 
-Ingresá a OpenParallax para ver los detalles.
+Ingresa a OpenParallax para ver los detalles.
 
 Saludos,
 El equipo de OpenParallax
@@ -61,11 +61,11 @@ func passwordResetBody(resetURL string) string {
 
 Recibimos una solicitud para restablecer la contraseña de tu cuenta en OpenParallax.
 
-Hacé clic en el siguiente enlace para crear una nueva contraseña (válido por 1 hora):
+Haz clic en el siguiente enlace para crear una nueva contraseña (válido por 1 hora):
 
 %s
 
-Si no solicitaste este cambio, podés ignorar este mensaje. Tu contraseña actual no será modificada.
+Si no solicitaste este cambio, puedes ignorar este mensaje. Tu contraseña actual no será modificada.
 
 Saludos,
 El equipo de OpenParallax
@@ -103,7 +103,7 @@ Te informamos que el evento «%s» en el que participas ha sido pausado temporal
 
 Durante la pausa no es posible registrarse ni enviar archivos al evento.
 
-Ingresá a OpenParallax para más información.
+Ingresa a OpenParallax para más información.
 
 Saludos,
 El equipo de OpenParallax

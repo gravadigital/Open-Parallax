@@ -7,14 +7,14 @@ describe('EmptyState', () => {
     const fn = jest.fn();
     render(
       <EmptyState
-        title="Todavía no hay inscriptos"
+        title="Todavía no hay inscritos"
         description="Compartí el enlace de invitación."
         headingLevel={3}
         action={{ label: 'Compartir', onClick: fn }}
       />
     );
     expect(
-      screen.getByRole('heading', { level: 3, name: 'Todavía no hay inscriptos' })
+      screen.getByRole('heading', { level: 3, name: 'Todavía no hay inscritos' })
     ).toBeInTheDocument();
     userEvent.click(screen.getByRole('button', { name: 'Compartir' }));
     expect(fn).toHaveBeenCalledTimes(1);

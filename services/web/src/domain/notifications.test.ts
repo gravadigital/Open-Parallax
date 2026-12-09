@@ -138,7 +138,7 @@ describe('describe (domain/notifications)', () => {
     expect(one.d.bodyKey).toBeNull();
     const many = render(make({ type: 'participant_registered', data: { count: 5 } }));
     expect(many.title).toBe('5 personas se inscribieron en «Cúmulos 2026»');
-    expect(many.action).toBe('Ver inscriptos');
+    expect(many.action).toBe('Ver inscritos');
     expect(many.d.route).toBe('/events/e-1/manage');
     expect(many.tag).toBe('Inscripción');
   });

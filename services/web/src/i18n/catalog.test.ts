@@ -4,7 +4,7 @@ import path from 'path';
 import YAML from 'yaml';
 import { es } from './catalogs/es';
 import { en } from './catalogs/en';
-import { findGenderMarks, findVoseo } from './neutral-spanish';
+import { findGenderMarks, findRegionalForms, findVoseo } from './neutral-spanish';
 
 type Tree = { [key: string]: unknown };
 
@@ -87,6 +87,13 @@ describe('catálogo', () => {
   it('TS-25: el catálogo es no tiene voseo', () => {
     const offenders = flattenLeaves(es).flatMap(([key, text]) =>
       findVoseo(text).map((form) => `${key}: "${form}"`)
+    );
+    expect(offenders).toEqual([]);
+  });
+
+  it('[DEC-08] the es catalog says «inscrito», not the regional «inscripto»', () => {
+    const offenders = flattenLeaves(es).flatMap(([key, text]) =>
+      findRegionalForms(text).map((form) => `${key}: "${form}"`)
     );
     expect(offenders).toEqual([]);
   });

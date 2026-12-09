@@ -239,7 +239,7 @@ describe('ManageEventPage', () => {
       expect(within(aside).getByRole('button', { name: 'Pausar evento' })).toHaveClass('ui-button--tertiary');
 
       expect(screen.getByRole('heading', { level: 2, name: 'Participantes · 0 / 20' })).toBeInTheDocument();
-      expect(screen.getByText('Todavía no hay inscriptos')).toBeInTheDocument();
+      expect(screen.getByText('Todavía no hay inscritos')).toBeInTheDocument();
       expect(screen.getByText('Cuando abras la inscripción podrás compartir el enlace.')).toBeInTheDocument();
       expect(document.querySelector('.ui-stat-tile')).toBeNull();
       expect(getParticipants).not.toHaveBeenCalled();
@@ -253,7 +253,7 @@ describe('ManageEventPage', () => {
       await loaded();
       expect(await screen.findByText('Eva Torres')).toBeInTheDocument();
       expect(screen.getByText('Inscripción abierta · cierra en 5 días')).toBeInTheDocument();
-      expect(tile('Inscriptos')).toHaveTextContent('4 / 20');
+      expect(tile('Inscritos')).toHaveTextContent('4 / 20');
       expect(tile('Archivos recibidos')).toHaveTextContent('3 / 4');
       expect(tile('Cierre')).toHaveTextContent('5 días');
       expect(queryTile('Rankings enviados')).toBeNull();
@@ -430,8 +430,8 @@ describe('ManageEventPage', () => {
       const alert = await screen.findByRole('alert');
       expect(alert).toHaveTextContent('No pudimos cargar los participantes.');
       expect(screen.queryByRole('table')).toBeNull();
-      expect(screen.queryByText('Todavía no hay inscriptos')).toBeNull();
-      expect(tile('Inscriptos')).toHaveTextContent('—');
+      expect(screen.queryByText('Todavía no hay inscritos')).toBeNull();
+      expect(tile('Inscritos')).toHaveTextContent('—');
       expect(tile('Archivos recibidos')).toHaveTextContent('—');
       expect(screen.getByRole('button', { name: 'Configurar y abrir votación →' })).toBeDisabled();
       expect(screen.queryByRole('button', { name: /Recordar a quienes/ })).toBeNull();
@@ -558,12 +558,12 @@ describe('ManageEventPage', () => {
       expect(await screen.findByText('No pudimos descargar «luna.pdf». Intenta de nuevo.')).toBeInTheDocument();
     });
 
-    it('Participación sin inscriptos: EmptyState con copiar enlace', async () => {
+    it('Participación sin inscritos: EmptyState con copiar enlace', async () => {
       getEvent.mockResolvedValue({ ...base, participant_ids: [] });
       getParticipants.mockResolvedValue([]);
       getAttachments.mockResolvedValue([]);
       renderPage();
-      expect(await screen.findByText('Todavía no hay inscriptos')).toBeInTheDocument();
+      expect(await screen.findByText('Todavía no hay inscritos')).toBeInTheDocument();
       expect(screen.getByText('Comparte el enlace de invitación para sumar participantes.')).toBeInTheDocument();
       expect(screen.getAllByRole('button', { name: 'Compartir' })).toHaveLength(2);
       expect(screen.queryByRole('table')).toBeNull();
@@ -956,7 +956,7 @@ describe('ManageEventPage', () => {
         )
       ).toBeInTheDocument();
       const nextTitle = screen.getByRole('heading', { level: 2, name: 'Pasar a votación' });
-      const metrics = tile('Inscriptos');
+      const metrics = tile('Inscritos');
       const table = screen.getByRole('table');
       // eslint-disable-next-line no-bitwise
       expect(metrics.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

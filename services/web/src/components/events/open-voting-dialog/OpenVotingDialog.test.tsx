@@ -71,7 +71,7 @@ describe('OpenVotingDialog', () => {
     expect(within(screen.getByRole('status')).getByText('Evaluaciones por archivo')).toBeInTheDocument();
     expect(tile('Evaluaciones por archivo', 2)).toBeInTheDocument();
     expect(
-      screen.getByText('1 inscripto no subió su propuesta: no va a evaluar ni ser evaluado.')
+      screen.getByText('1 inscrito no subió su propuesta: no va a evaluar ni ser evaluado.')
     ).toBeInTheDocument();
     expect(screen.getByText('Cierre de la votación')).toBeInTheDocument();
     expect(screen.getByText('lun, 12 oct 2026')).toBeInTheDocument();
@@ -88,7 +88,7 @@ describe('OpenVotingDialog', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it('TS-36: sin inscriptos afuera no muestra el aviso', async () => {
+  it('TS-36: sin inscritos afuera no muestra el aviso', async () => {
     getVotingConfigPreview.mockResolvedValue({ ...preview, participants_count: 3 });
     setup();
     await screen.findByText('Propuestas');

@@ -3,6 +3,7 @@
 package e2e
 
 import (
+	"mime"
 	"net/http"
 	"strings"
 	"testing"
@@ -35,8 +36,12 @@ func testEventNameCannotInjectEmailHeaders(t *testing.T) {
 		t.Fatalf("the event name added a header: X-Injected %q", got)
 	}
 	want := "[OpenParallax] El evento «" + base + " X-Injected: yes Cuerpo falso» fue cancelado"
-	if got := headers["Subject"]; len(got) != 1 || got[0] != want {
-		t.Fatalf("Subject %q, want [%q]", got, want)
+	got := headers["Subject"]
+	if len(got) != 1 {
+		t.Fatalf("Subject %q, want one", got)
+	}
+	if subject, err := new(mime.WordDecoder).DecodeHeader(got[0]); err != nil || subject != want {
+		t.Fatalf("Subject %q (decoded %q, %v), want %q", got[0], subject, err, want)
 	}
 	if strings.HasPrefix(strings.TrimSpace(text), "Cuerpo falso") || !strings.Contains(text, "ha sido cancelado") {
 		t.Fatalf("the event name changed the body: %q", text)

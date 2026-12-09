@@ -47,8 +47,9 @@ const uploadResponse = (page: Page) =>
   page.waitForResponse((r) => r.url().includes('/attachment') && r.request().method() === 'POST');
 
 // A participant with the event open in two tabs uploads from both: the second upload is refused
-// with the INS-E15 message, and the event keeps only the first proposal.
-test('[INS-05][INS-E15][INV-13] a participant who already uploaded a proposal is told so when uploading again', async ({ page, context, request }) => {
+// with the INS-E15 message, the second tab then shows the first proposal (INS-08), and the event
+// keeps only that one.
+test('[INS-05][INS-E15][INV-13][INS-08] a participant who already uploaded a proposal is told so when uploading again, and sees it', async ({ page, context, request }) => {
   const eventId = await eventInParticipation(request);
   const errors = failOnConsoleErrors(page);
 
@@ -86,12 +87,18 @@ test('[INS-05][INS-E15][INV-13] a participant who already uploaded a proposal is
   await second.getByRole('button', { name: 'Enviar propuesta' }).click();
   expect((await refused).status()).toBe(409);
   await expect(second.getByRole('alert')).toHaveText('Ya subiste una propuesta a este evento.');
+  // INS-08: without reloading, the refused tab shows the proposal already uploaded, not the upload form.
+  await expect(second.getByRole('heading', { level: 2, name: 'Tu propuesta está enviada' })).toBeVisible();
+  await expect(second.getByText('primera.txt')).toBeVisible();
+  await expect(second.getByText('segunda.txt')).toHaveCount(0);
+  await expect(second.getByText('Inscrito · falta tu archivo')).toHaveCount(0);
+  await expect(second.getByRole('button', { name: 'Enviar propuesta' })).toHaveCount(0);
 
   await second.setViewportSize({ width: 1280, height: 900 });
-  await second.screenshot({ path: `${screenshotsDir}/662/event-detail-duplicate-desktop.png`, fullPage: true });
+  await second.screenshot({ path: `${screenshotsDir}/664/event-detail-duplicate-desktop.png`, fullPage: true });
   await second.setViewportSize({ width: 390, height: 844 });
   await expect(second.getByRole('alert')).toHaveText('Ya subiste una propuesta a este evento.');
-  await second.screenshot({ path: `${screenshotsDir}/662/event-detail-duplicate-phone.png`, fullPage: true });
+  await second.screenshot({ path: `${screenshotsDir}/664/event-detail-duplicate-phone.png`, fullPage: true });
 
   // The participant has only the first proposal in the event.
   const token = await page.evaluate(() => localStorage.getItem('openparallax_token'));

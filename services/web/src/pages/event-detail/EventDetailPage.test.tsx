@@ -495,6 +495,27 @@ describe('EventDetailPage', () => {
         userEvent.click(screen.getByRole('button', { name: 'Enviar propuesta' }));
         expect(await screen.findByRole('alert')).toHaveTextContent('Ya subiste una propuesta a este evento.');
       });
+
+      it('[INS-08] after an upload rejected as a duplicate the page shows the proposal already uploaded', async () => {
+        upload.mockRejectedValueOnce(
+          new ApiError({ status: 409, body: { error: 'x', code: 'DUPLICATE_ATTACHMENT', existing_attachment_id: 'a-1' } }),
+        );
+        getAttachments.mockResolvedValueOnce([]).mockResolvedValue([myAtt]);
+        renderPage(signedIn());
+        await screen.findByRole('heading', { level: 2, name: 'Sube tu propuesta' });
+        userEvent.upload(dropzoneInput(), pdfFile());
+        userEvent.type(screen.getByLabelText(/Comentario/), 'Hola');
+        userEvent.click(screen.getByRole('button', { name: 'Enviar propuesta' }));
+        expect(await screen.findByRole('heading', { level: 2, name: 'Tu propuesta está enviada' })).toBeInTheDocument();
+        expect(screen.getByRole('alert')).toHaveTextContent('Ya subiste una propuesta a este evento.');
+        expect(screen.getByText('afiche.pdf')).toBeInTheDocument();
+        expect(screen.queryByText('propuesta.pdf')).toBeNull();
+        expect(screen.queryByText('Inscrito · falta tu archivo')).toBeNull();
+        expect(screen.queryByRole('button', { name: /Enviar propuesta/ })).toBeNull();
+        expect(screen.queryByLabelText(/Comentario/)).toBeNull();
+        const progress = screen.getByRole('heading', { level: 2, name: 'Tu progreso' }).closest('section')!;
+        expect(within(progress).getByText('Enviada')).toBeInTheDocument();
+      });
     });
 
     describe('reemplazo', () => {
@@ -551,6 +572,21 @@ describe('EventDetailPage', () => {
         userEvent.click(screen.getByRole('button', { name: 'Enviar propuesta' }));
         await waitFor(() => expect(upload).toHaveBeenCalledTimes(2));
         expect(remove).toHaveBeenCalledTimes(1);
+      });
+
+      it('[INS-08] DELETE ok and POST rejected as a duplicate: shows the proposal another tab uploaded', async () => {
+        const other: Attachment = { ...myAtt, id: 'a-9', original_name: 'otra.pdf' };
+        remove.mockResolvedValue(undefined);
+        upload.mockRejectedValueOnce(
+          new ApiError({ status: 409, body: { error: 'x', code: 'DUPLICATE_ATTACHMENT', existing_attachment_id: 'a-9' } }),
+        );
+        getAttachments.mockResolvedValueOnce([myAtt]).mockResolvedValue([other]);
+        await startReplace();
+        userEvent.click(screen.getByRole('button', { name: 'Enviar nueva versión' }));
+        expect(await screen.findByText('otra.pdf')).toBeInTheDocument();
+        expect(screen.getByRole('heading', { level: 2, name: 'Tu propuesta está enviada' })).toBeInTheDocument();
+        expect(screen.getByRole('alert')).toHaveTextContent('Ya subiste una propuesta a este evento.');
+        expect(screen.queryByRole('button', { name: /Enviar/ })).toBeNull();
       });
     });
 

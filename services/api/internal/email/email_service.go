@@ -1,11 +1,16 @@
 package email
 
 import (
+	"crypto/rand"
 	"crypto/tls"
 	"encoding/base64"
+	"encoding/hex"
 	"fmt"
+	"mime/quotedprintable"
+	"net/mail"
 	"net/smtp"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/charmbracelet/log"
@@ -239,10 +244,10 @@ func (s *EmailService) newClient() (*smtp.Client, error) {
 
 // sendOne envía un único correo a un destinatario usando un cliente SMTP ya autenticado.
 func (s *EmailService) sendOne(client *smtp.Client, to, subject, body string) error {
-	from := fmt.Sprintf("%s <%s>", s.cfg.Email.FromName, s.cfg.Email.FromAddress)
-	msg := buildMessage(from, to, subject, body)
+	from := s.cfg.Email.FromAddress
+	msg := buildMessage(s.cfg.Email.FromName, from, to, subject, body, time.Now(), newMessageID(from))
 
-	if err := client.Mail(s.cfg.Email.FromAddress); err != nil {
+	if err := client.Mail(from); err != nil {
 		return err
 	}
 	if err := client.Rcpt(to); err != nil {
@@ -258,19 +263,91 @@ func (s *EmailService) sendOne(client *smtp.Client, to, subject, body string) er
 	return w.Close()
 }
 
-// buildMessage assembles the plain-text message: its headers, a blank line and the body.
-// Every header value goes through headerValue, so none of them (the subject carries the
-// event name) can end its header and add others or start the body.
-func buildMessage(from, to, subject, body string) string {
+// buildMessage assembles the plain-text message as RFC 5322 asks: its headers (Date and
+// Message-ID included), a blank line and the body. Every header value goes through headerValue,
+// so none of them (the subject carries the event name) can end its header and add others or
+// start the body. The message is ASCII: the sender name and the subject are encoded words
+// (RFC 2047) when they need it, and the body is quoted-printable.
+func buildMessage(fromName, fromAddress, to, subject, body string, date time.Time, messageID string) string {
+	from := mail.Address{Name: headerValue(fromName), Address: headerValue(fromAddress)}
 	return strings.Join([]string{
-		"From: " + headerValue(from),
+		"From: " + from.String(),
 		"To: " + headerValue(to),
-		"Subject: " + headerValue(subject),
+		"Subject: " + encodeHeader(headerValue(subject)),
+		"Date: " + date.Format(time.RFC1123Z),
+		"Message-ID: " + headerValue(messageID),
 		"MIME-Version: 1.0",
 		"Content-Type: text/plain; charset=UTF-8",
+		"Content-Transfer-Encoding: quoted-printable",
 		"",
-		body,
+		quotedPrintable(body),
 	}, "\r\n")
+}
+
+// encodeHeader returns the value of the Subject: as it is when it is ASCII and fits in one line,
+// otherwise as Q encoded words (RFC 2047), one per line, short enough that no line, the first one
+// after "Subject: " included, passes 76 characters. A value that looks like an encoded word ("=?")
+// is encoded too, so a reader shows it as it was written.
+func encodeHeader(s string) string {
+	const maxText = 76 - len("Subject: ") - len("=?UTF-8?q??=")
+	plain := len(s) <= 76-len("Subject: ") && !strings.Contains(s, "=?")
+	for _, r := range s {
+		if r < ' ' || r > '~' {
+			plain = false
+			break
+		}
+	}
+	if plain {
+		return s
+	}
+	var words []string
+	var text strings.Builder
+	for _, r := range s {
+		enc := qEncodeRune(r)
+		if text.Len()+len(enc) > maxText {
+			words = append(words, "=?UTF-8?q?"+text.String()+"?=")
+			text.Reset()
+		}
+		text.WriteString(enc)
+	}
+	words = append(words, "=?UTF-8?q?"+text.String()+"?=")
+	return strings.Join(words, "\r\n ")
+}
+
+// qEncodeRune is the Q encoding (RFC 2047) of a character of an unstructured header.
+func qEncodeRune(r rune) string {
+	switch {
+	case r == ' ':
+		return "_"
+	case r > ' ' && r <= '~' && r != '=' && r != '?' && r != '_':
+		return string(r)
+	}
+	var b strings.Builder
+	for _, c := range []byte(string(r)) {
+		fmt.Fprintf(&b, "=%02X", c)
+	}
+	return b.String()
+}
+
+// quotedPrintable encodes the body as quoted-printable, with CRLF line breaks.
+func quotedPrintable(body string) string {
+	var b strings.Builder
+	w := quotedprintable.NewWriter(&b)
+	_, _ = w.Write([]byte(body)) // a strings.Builder does not fail
+	_ = w.Close()
+	return b.String()
+}
+
+// newMessageID returns a unique Message-ID on the domain of the sender address (localhost
+// when it has none).
+func newMessageID(fromAddress string) string {
+	domain := "localhost"
+	if at := strings.LastIndex(fromAddress, "@"); at >= 0 && at < len(fromAddress)-1 {
+		domain = fromAddress[at+1:]
+	}
+	id := make([]byte, 16)
+	_, _ = rand.Read(id) // crypto/rand.Read never returns an error
+	return "<" + hex.EncodeToString(id) + "@" + headerValue(domain) + ">"
 }
 
 // headerValue keeps a header value on its own line: each run of line breaks or other

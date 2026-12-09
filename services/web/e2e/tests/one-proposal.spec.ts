@@ -98,6 +98,18 @@ test('[INS-05][INS-E15][INV-13][INS-08] a participant who already uploaded a pro
   await second.screenshot({ path: `${screenshotsDir}/664/event-detail-duplicate-desktop.png`, fullPage: true });
   await second.setViewportSize({ width: 390, height: 844 });
   await expect(second.getByRole('alert')).toHaveText('Ya subiste una propuesta a este evento.');
+  // On the phone the participant still reads which proposal it is: the name is not cut and the
+  // size and date do not run under the replace button.
+  const name = second.locator('.ui-file-dropzone__name');
+  await expect(name).toHaveText('primera.txt');
+  expect(await name.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  const meta = await second.locator('.ui-file-dropzone__meta').boundingBox();
+  const replace = await second.getByRole('button', { name: /Reemplazar archivo/ }).boundingBox();
+  expect(meta && replace).toBeTruthy();
+  const overlaps =
+    meta!.x < replace!.x + replace!.width && replace!.x < meta!.x + meta!.width &&
+    meta!.y < replace!.y + replace!.height && replace!.y < meta!.y + meta!.height;
+  expect(overlaps, 'size and date overlap the replace button').toBe(false);
   await second.screenshot({ path: `${screenshotsDir}/664/event-detail-duplicate-phone.png`, fullPage: true });
 
   // The participant has only the first proposal in the event.

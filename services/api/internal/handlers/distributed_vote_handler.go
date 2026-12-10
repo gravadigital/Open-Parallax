@@ -930,18 +930,20 @@ func (h *DistributedVoteHandler) GetStoredResults(c *gin.Context) {
 	// adjustment of each proposal (how many places and why), and whether it was excluded for not
 	// evaluating, reveal how its author evaluated: the event's author and admins see them all with
 	// G; anyone else gets only G′, sees them only for their own proposal and sees an excluded
-	// proposal like an unevaluated one (RES-05, DEC-27, DEC-28).
+	// proposal like an unevaluated one (RES-05, DEC-28, DEC-29).
 	seeAll, viewer := resultsDetailFor(c, eventObj)
 	resultData := gin.H{
 		"id":                        results.ID.String(),
 		"event_id":                  results.EventID.String(),
 		"total_participants":        results.TotalParticipants,
-		"total_votes":               results.TotalVotes,
 		"attachments_per_evaluator": results.AttachmentsPerEvaluator,
 		"calculated_at":             results.CalculatedAt,
 		"updated_at":                results.UpdatedAt,
 	}
+	// The total of evaluations minus the votes of the ranked proposals gives the votes the
+	// proposals without position received, which tells an excluded one apart (DEC-29).
 	if seeAll {
+		resultData["total_votes"] = results.TotalVotes
 		resultData["global_ranking"] = results.GlobalRanking
 		resultData["adjusted_ranking"] = results.AdjustedRanking
 	} else {
@@ -1050,8 +1052,9 @@ func (h *DistributedVoteHandler) GetVotingStatistics(c *gin.Context) {
 		respondInvalidEventID(c)
 		return
 	}
-	evt, ok := visibleEvent(c, h.eventRepo, eventID)
-	if !ok {
+	// The route lets in only the event's author and the admins (VOT-10, DEC-29); RequireEventOwner
+	// does not look the event up for an admin, so a missing or hidden one is still answered here.
+	if _, ok := visibleEvent(c, h.eventRepo, eventID); !ok {
 		return
 	}
 
@@ -1094,23 +1097,19 @@ func (h *DistributedVoteHandler) GetVotingStatistics(c *gin.Context) {
 		completionRate = float64(completedAssignments) / float64(totalAssignments)
 	}
 
-	data := gin.H{
-		"event_id":               eventID,
-		"total_votes":            totalVotes,
-		"total_assignments":      totalAssignments,
-		"completed_assignments":  completedAssignments,
-		"completion_rate":        completionRate,
-		"attachments_with_votes": len(attachmentVotes),
-		"unique_voters":          len(participantVotes),
-	}
-	// Who sent their ranking tells who did not evaluate: only the event's author and the admins
-	// see it (VOT-10, DEC-27).
-	if seeAll, _ := resultsDetailFor(c, evt); seeAll {
-		data["participant_voting_status"] = participantVotingStatus(assignments)
-	}
-
 	// Wrap response in {data: ...} for frontend consistency
-	c.JSON(http.StatusOK, gin.H{"data": data})
+	c.JSON(http.StatusOK, gin.H{
+		"data": gin.H{
+			"event_id":                  eventID,
+			"total_votes":               totalVotes,
+			"total_assignments":         totalAssignments,
+			"completed_assignments":     completedAssignments,
+			"completion_rate":           completionRate,
+			"attachments_with_votes":    len(attachmentVotes),
+			"unique_voters":             len(participantVotes),
+			"participant_voting_status": participantVotingStatus(assignments),
+		},
+	})
 }
 
 // Helper function to get participant voting status

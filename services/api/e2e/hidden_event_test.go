@@ -33,7 +33,7 @@ func (c eventCall) on(t *testing.T, eventID string, caller user) response {
 }
 
 // managementCalls is how many of everyEventCall's operations, the first ones, are management.
-const managementCalls = 12
+const managementCalls = 13
 
 // everyEventCall is every operation on an event of the contract that a user other than its
 // author can attempt, with the participant id of the caller where the path has one.
@@ -57,6 +57,7 @@ func everyEventCall(caller user) []eventCall {
 		{name: "configure the voting", method: http.MethodPost, path: "/voting-config", body: map[string]any{"attachments_per_evaluator": 2}},
 		{name: "generate assignments", method: http.MethodPost, path: "/generate-assignments"},
 		{name: "recalculate results", method: http.MethodPost, path: "/distributed-results/recalculate"},
+		{name: "voting progress", method: http.MethodGet, path: "/voting-statistics"},
 		// Anyone with a session, or anyone at all.
 		{name: "detail", method: http.MethodGet, path: ""},
 		{name: "share", method: http.MethodGet, path: "/share"},
@@ -66,7 +67,6 @@ func everyEventCall(caller user) []eventCall {
 		{name: "assignment", method: http.MethodGet, path: p + "/assignment"},
 		{name: "send the ranking", method: http.MethodPost, path: p + "/ranking-votes", body: ranking},
 		{name: "results", method: http.MethodGet, path: "/distributed-results"},
-		{name: "voting progress", method: http.MethodGet, path: "/voting-statistics"},
 	}
 }
 
@@ -120,7 +120,7 @@ func testHiddenEventLooksMissing(t *testing.T) {
 	}
 
 	// Without a session, the public operations too.
-	for _, path := range []string{"", "/share", "/distributed-results", "/voting-statistics"} {
+	for _, path := range []string{"", "/share", "/distributed-results"} {
 		got := do(t, http.MethodGet, "/api/v1/events/"+hidden+path, "", nil)
 		want := do(t, http.MethodGet, "/api/v1/events/"+missing+path, "", nil)
 		if got.Status != http.StatusNotFound || !bytes.Equal(got.Raw, want.Raw) {
@@ -170,11 +170,13 @@ func testHiddenEventLooksMissing(t *testing.T) {
 	if str(r.Body, "current_stage") != "participation" {
 		t.Fatalf("results in participation: want the stage (RES-E1), got %s", r.Raw)
 	}
+	// The voting progress is management (VOT-10, DEC-29): without a session it is refused before
+	// anything else; another account gets the event's absence or its own lack of permission.
 	r = do(t, http.MethodGet, "/api/v1/events/"+hidden+"/voting-statistics", "", nil)
-	expect(t, r, http.StatusOK, "voting progress of a visible event (VOT-10)")
-	r = do(t, http.MethodGet, "/api/v1/events/"+missing+"/voting-statistics", "", nil)
+	expect(t, r, http.StatusUnauthorized, "voting progress of a visible event without a session (VOT-10)")
+	r = do(t, http.MethodGet, "/api/v1/events/"+missing+"/voting-statistics", stranger.Token, nil)
 	expect(t, r, http.StatusNotFound, "voting progress of a missing event (VOT-10)")
-	r = do(t, http.MethodGet, "/api/v1/events/not-a-uuid/voting-statistics", "", nil)
+	r = do(t, http.MethodGet, "/api/v1/events/not-a-uuid/voting-statistics", stranger.Token, nil)
 	expect(t, r, http.StatusBadRequest, "voting progress with a malformed id (EVE-E21)")
 	r = do(t, http.MethodGet, "/api/v1/events/"+missing+"/attachments", stranger.Token, nil)
 	expect(t, r, http.StatusNotFound, "proposals of a missing event (INS-08)")

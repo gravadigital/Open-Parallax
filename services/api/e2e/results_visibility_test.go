@@ -12,7 +12,7 @@ import (
 // Who did not evaluate is not public: whoever is not the event's author, an admin or the
 // proposal's owner gets only G′, where an excluded proposal is only "without position".
 func TestResultsVisibility(t *testing.T) {
-	t.Run("[RES-05][DEC-27][DEC-28][DEC-04] an excluded proposal is only without position for the public and the other participants; its owner, the author and the admins see why", testExcludedProposalVisibility)
+	t.Run("[RES-05][DEC-29][DEC-28][DEC-04] an excluded proposal is only without position for the public and the other participants; its owner, the author and the admins see why", testExcludedProposalVisibility)
 }
 
 func testExcludedProposalVisibility(t *testing.T) {
@@ -57,6 +57,12 @@ func testExcludedProposalVisibility(t *testing.T) {
 		data, raw := results(viewer.Token, who)
 		if _, ok := data["global_ranking"]; ok {
 			t.Fatalf("%s receives G: %s", who, raw)
+		}
+		if _, ok := data["total_votes"]; ok {
+			t.Fatalf("%s receives the total of evaluations: %s", who, raw)
+		}
+		if data["total_participants"] != float64(3) {
+			t.Fatalf("%s does not receive the number of participants: %s", who, raw)
 		}
 		for _, word := range []string{`"excluded`, `"unevaluated`, `"non_evaluator`} {
 			if strings.Contains(raw, word) {
@@ -113,6 +119,9 @@ func testExcludedProposalVisibility(t *testing.T) {
 		data, raw := results(token, who)
 		if g, _ := data["global_ranking"].([]any); len(g) != 3 {
 			t.Fatalf("%s does not receive G: %s", who, raw)
+		}
+		if _, ok := data["total_votes"]; !ok {
+			t.Fatalf("%s does not receive the total of evaluations: %s", who, raw)
 		}
 		row := rowOf(data, nonEvaluator.ID)
 		if row["excluded"] != true || row["adjustment_reason"] != "non_evaluator" {

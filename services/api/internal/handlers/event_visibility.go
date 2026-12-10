@@ -75,8 +75,7 @@ func respondInvalidSession(c *gin.Context) {
 
 // resultsDetailFor reports what a viewer of evt's results may see about how each author
 // evaluated: everything for the event's author and admins (seeAll), only their own proposal for
-// anyone else signed in, and nothing for an anonymous visitor. The same split decides who sees who
-// sent their ranking in the voting progress (VOT-10).
+// anyone else signed in, and nothing for an anonymous visitor.
 func resultsDetailFor(c *gin.Context, evt *event.Event) (seeAll bool, viewer uuid.UUID) {
 	if role, err := auth.GetUserRoleFromContext(c); err == nil && role == participant.RoleAdmin {
 		return true, uuid.Nil

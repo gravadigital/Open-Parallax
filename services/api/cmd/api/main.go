@@ -174,11 +174,10 @@ func main() {
 			eventsPublic.GET("/:event_id/share", eventHandler.GetShareableEventInfo) // Get shareable metadata
 
 			// Results are public: visitors can see the official ranking G′ of a
-			// finished event without signing up (RES-05, DEC-27). Read-only —
+			// finished event without signing up (RES-05, DEC-29). Read-only —
 			// never recalculates, and only answers in the results stage. The
 			// optional session decides how much detail each viewer gets.
 			eventsPublic.GET("/:event_id/distributed-results", distributedVoteHandler.GetStoredResults)
-			eventsPublic.GET("/:event_id/voting-statistics", distributedVoteHandler.GetVotingStatistics)
 		}
 
 		// Event management - Protected endpoints (require authentication)
@@ -253,6 +252,12 @@ func main() {
 			events.GET("/:event_id/voting-config",
 				auth.RequireEventOwner(eventRepo),
 				distributedVoteHandler.GetVotingConfiguration)
+
+			// Voting progress, its counts and who sent their ranking - Only event owner/admin
+			// (VOT-10, DEC-29)
+			events.GET("/:event_id/voting-statistics",
+				auth.RequireEventOwner(eventRepo),
+				distributedVoteHandler.GetVotingStatistics)
 
 			// Generate assignments - Only event owner/admin (VOT-12, VOT-E19)
 			events.POST("/:event_id/generate-assignments",

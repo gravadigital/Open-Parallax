@@ -2,12 +2,14 @@ package handlers
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/gravadigital/openparallax/api/internal/domain/participant"
 	"github.com/gravadigital/openparallax/api/internal/domain/vote"
+	"github.com/gravadigital/openparallax/api/internal/middleware/auth"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -78,7 +80,7 @@ func keysOf(m map[string]interface{}) []string {
 }
 
 func TestGetStoredResults_ExcludedLooksUnevaluatedToWhoeverDoesNotSeeTheDetail(t *testing.T) {
-	t.Run("[RES-05][DEC-28][DEC-27] a visitor and another participant get only G′, and an excluded proposal comes last exactly like an unevaluated one, only without position", func(t *testing.T) {
+	t.Run("[RES-05][DEC-28][DEC-29] a visitor and another participant get only G′ and the number of participants, and an excluded proposal comes last exactly like an unevaluated one, only without position", func(t *testing.T) {
 		for name, viewer := range map[string]struct {
 			id   uuid.UUID
 			role participant.Role
@@ -94,12 +96,12 @@ func TestGetStoredResults_ExcludedLooksUnevaluatedToWhoeverDoesNotSeeTheDetail(t
 
 				data, raw := storedResultsAs(t, s, e.ID, viewer.id, viewer.role)
 
-				assert.NotContains(t, data, "global_ranking", "G is not public (DEC-27)")
+				assert.NotContains(t, data, "global_ranking", "G is not public (DEC-29)")
 				for _, word := range []string{"excluded", "unevaluated", "non_evaluator", "adjustment", "global_rank"} {
 					assert.NotContains(t, raw, `"`+word, "the public results carry %q", word)
 				}
-				assert.EqualValues(t, 4, data["total_participants"], "the totals stay")
-				assert.EqualValues(t, 6, data["total_votes"], "the totals stay")
+				assert.EqualValues(t, 4, data["total_participants"], "the number of participants stays public")
+				assert.NotContains(t, data, "total_votes", "the total of evaluations is not public (DEC-29)")
 
 				ranking := data["adjusted_ranking"].([]interface{})
 				require.Len(t, ranking, 4)
@@ -137,6 +139,7 @@ func TestGetStoredResults_ExcludedLooksUnevaluatedToWhoeverDoesNotSeeTheDetail(t
 		data, _ := storedResultsAs(t, s, e.ID, sc.excluded.ParticipantID, participant.RoleParticipant)
 
 		assert.NotContains(t, data, "global_ranking")
+		assert.NotContains(t, data, "total_votes")
 		ranking := data["adjusted_ranking"].([]interface{})
 		require.Len(t, ranking, 4)
 		own := ranking[2].(map[string]interface{})
@@ -150,7 +153,7 @@ func TestGetStoredResults_ExcludedLooksUnevaluatedToWhoeverDoesNotSeeTheDetail(t
 		assert.NotContains(t, ranking[0].(map[string]interface{}), "adjustment")
 	})
 
-	t.Run("[RES-05] the event author and the admins see G and why each proposal has no position", func(t *testing.T) {
+	t.Run("[RES-05] the event author and the admins see G, the total of evaluations and why each proposal has no position", func(t *testing.T) {
 		for name, viewer := range map[string]struct {
 			author bool
 			role   participant.Role
@@ -167,6 +170,7 @@ func TestGetStoredResults_ExcludedLooksUnevaluatedToWhoeverDoesNotSeeTheDetail(t
 
 				data, _ := storedResultsAs(t, s, e.ID, id, viewer.role)
 
+				assert.EqualValues(t, 6, data["total_votes"])
 				global := data["global_ranking"].([]interface{})
 				require.Len(t, global, 4)
 				assert.EqualValues(t, 3, global[2].(map[string]interface{})["global_rank"])
@@ -182,8 +186,8 @@ func TestGetStoredResults_ExcludedLooksUnevaluatedToWhoeverDoesNotSeeTheDetail(t
 	})
 }
 
-func TestGetVotingStatistics_WhoSentTheirRankingOnlyForTheAuthorAndAdmins(t *testing.T) {
-	t.Run("[VOT-10][DEC-27] who sent their ranking is seen only by the event author and the admins; everyone else gets the progress without it", func(t *testing.T) {
+func TestGetVotingStatistics_OnlyTheAuthorAndAdmins(t *testing.T) {
+	t.Run("[VOT-10][DEC-29][EVE-E20][ACC-E13] the voting progress, its counts and who sent their ranking are only for the event author and the admins", func(t *testing.T) {
 		s := newTestHandlerSet()
 		e := newVotingEvent()
 		s.eventRepo.addEvent(e)
@@ -194,30 +198,51 @@ func TestGetVotingStatistics_WhoSentTheirRankingOnlyForTheAuthorAndAdmins(t *tes
 		s.voteRepo.assignments[sent.ID.String()] = sent
 		s.voteRepo.assignments[pending.ID.String()] = pending
 
-		viewers := []struct {
-			name  string
-			id    uuid.UUID
-			role  participant.Role
-			shown bool
-		}{
-			{"visitor", uuid.Nil, "", false},
-			{"another account", uuid.New(), participant.RoleParticipant, false},
-			{"a participant of the event", users[0].ID, participant.RoleParticipant, false},
-			{"author", e.AuthorID, participant.RoleParticipant, true},
-			{"admin", uuid.New(), participant.RoleAdmin, true},
+		// The route as cmd/api mounts it: session required, then the event's owner or an admin.
+		serve := func(userID uuid.UUID, role participant.Role) *httptest.ResponseRecorder {
+			router := gin.New()
+			router.GET("/events/:event_id/voting-statistics",
+				func(c *gin.Context) {
+					if userID != uuid.Nil {
+						c.Set("user_id", userID.String())
+						c.Set("user_role", role)
+					}
+				},
+				auth.RequireEventOwner(s.eventRepo),
+				s.handler.GetVotingStatistics)
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/events/"+e.ID.String()+"/voting-statistics", nil))
+			return w
 		}
-		for _, v := range viewers {
-			t.Run(v.name, func(t *testing.T) {
-				w := performAs(t, http.MethodGet, s.handler.GetVotingStatistics, eventParamsByID(e.ID), "", nil, v.id, v.role)
+
+		for name, v := range map[string]struct {
+			id   uuid.UUID
+			role participant.Role
+			code int
+		}{
+			"visitor without a session":  {uuid.Nil, "", http.StatusUnauthorized},
+			"another account":            {uuid.New(), participant.RoleParticipant, http.StatusForbidden},
+			"a participant of the event": {users[0].ID, participant.RoleParticipant, http.StatusForbidden},
+		} {
+			t.Run(name, func(t *testing.T) {
+				w := serve(v.id, v.role)
+				require.Equal(t, v.code, w.Code, w.Body.String())
+				for _, key := range []string{"total_votes", "completed_assignments", "participant_voting_status", "completion_rate"} {
+					assert.NotContains(t, w.Body.String(), key)
+				}
+			})
+		}
+		for name, v := range map[string]struct {
+			id   uuid.UUID
+			role participant.Role
+		}{"author": {e.AuthorID, participant.RoleParticipant}, "admin": {uuid.New(), participant.RoleAdmin}} {
+			t.Run(name, func(t *testing.T) {
+				w := serve(v.id, v.role)
 				require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 				data := jsonBody(t, w)["data"].(map[string]interface{})
 				assert.EqualValues(t, 2, data["total_assignments"])
 				assert.EqualValues(t, 1, data["completed_assignments"])
 				assert.InDelta(t, 0.5, data["completion_rate"], 1e-9)
-				if !v.shown {
-					assert.NotContains(t, data, "participant_voting_status")
-					return
-				}
 				status := data["participant_voting_status"].(map[string]interface{})
 				assert.Equal(t, true, status[users[0].ID.String()])
 				assert.Equal(t, false, status[users[1].ID.String()])

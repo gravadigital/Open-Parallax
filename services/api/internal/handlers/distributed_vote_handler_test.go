@@ -1004,7 +1004,7 @@ func TestGetVotingStatistics_DoesNotReportEvaluatorQuality(t *testing.T) {
 		}
 		assert.ElementsMatch(t, []string{
 			"event_id", "total_votes", "total_assignments", "completed_assignments", "completion_rate",
-			"attachments_with_votes", "unique_voters",
+			"attachments_with_votes", "unique_voters", "participant_voting_status",
 		}, keys)
 		assert.EqualValues(t, 3, data["total_assignments"])
 		assert.EqualValues(t, 2, data["completed_assignments"])

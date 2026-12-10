@@ -81,7 +81,6 @@ type UserRepository interface {
 	GetByGoogleID(googleID string) (*participant.User, error)
 	GetAll() ([]*participant.User, error)
 	GetAllPaginated(params PaginationParams) (*PaginatedResult, error)
-	Update(user *participant.User) error
 	// LinkGoogleIdentity links googleID to the account and removes its password in one write, only
 	// while the account has no Google identity (ACC-04, GAR-18). It reports whether a password was
 	// removed, and returns ErrGoogleIdentityAlreadyLinked when the account already has one.

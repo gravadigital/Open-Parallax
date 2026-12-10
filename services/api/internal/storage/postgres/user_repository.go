@@ -224,45 +224,6 @@ func (r *PostgresUserRepository) LinkGoogleIdentity(userID uuid.UUID, googleID s
 	return hadPassword[0], nil
 }
 
-func (r *PostgresUserRepository) Update(user *participant.User) error {
-	r.log.Debug("Updating user", "id", user.ID)
-
-	// Validate user before updating
-	if err := user.Validate(); err != nil {
-		r.log.Error("User validation failed", "error", err)
-		return fmt.Errorf("user validation failed: %w", err)
-	}
-
-	// Check if user exists
-	var existingUser participant.User
-	if err := r.db.First(&existingUser, user.ID).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			r.log.Error("User not found for update", "id", user.ID)
-			return errors.New("user not found")
-		}
-		r.log.Error("Failed to check user existence for update", "id", user.ID, "error", err)
-		return fmt.Errorf("failed to check user existence: %w", err)
-	}
-
-	// Check if another user with the same email exists (excluding current user)
-	var emailUser participant.User
-	if err := r.db.Where("email = ? AND id != ?", user.Email, user.ID).First(&emailUser).Error; err == nil {
-		r.log.Error("Another user with email already exists", "current_id", user.ID)
-		return errors.New("another user with the same email already exists")
-	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
-		r.log.Error("Failed to check email uniqueness", "error", err)
-		return fmt.Errorf("failed to check email uniqueness: %w", err)
-	}
-
-	if err := r.db.Save(user).Error; err != nil {
-		r.log.Error("Failed to update user", "error", err, "id", user.ID)
-		return fmt.Errorf("failed to update user: %w", err)
-	}
-
-	r.log.Info("User updated successfully", "id", user.ID)
-	return nil
-}
-
 func (r *PostgresUserRepository) Delete(id string) error {
 	r.log.Debug("deleting user", "user_id", id)
 

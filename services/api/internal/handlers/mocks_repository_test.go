@@ -326,11 +326,6 @@ func (m *mockUserRepository) GetAllPaginated(params postgres.PaginationParams) (
 	return &postgres.PaginatedResult{}, nil
 }
 
-func (m *mockUserRepository) Update(u *participant.User) error {
-	m.addUser(u)
-	return nil
-}
-
 // LinkGoogleIdentity mirrors the real conditional write: it links and removes the password only
 // when the account has no Google identity yet (GAR-18).
 func (m *mockUserRepository) LinkGoogleIdentity(userID uuid.UUID, googleID string, now time.Time) (bool, error) {

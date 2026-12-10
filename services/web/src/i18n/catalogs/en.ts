@@ -1062,13 +1062,8 @@ export const en: Catalog = {
     more: 'More options',
   },
   participants: {
-    title: 'Participants · {count} / {max}',
-    close: 'Close',
     name: 'Name',
     registeredAt: 'Signed up',
-    empty: 'Nobody has signed up yet.',
-    error: "We couldn't load the participants.",
-    loading: 'Loading participants…',
   },
   results: {
     podium: 'Podium',

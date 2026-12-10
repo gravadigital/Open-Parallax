@@ -1062,13 +1062,8 @@ export const es = {
     more: 'Más opciones',
   },
   participants: {
-    title: 'Participantes · {count} / {max}',
-    close: 'Cerrar',
     name: 'Nombre',
     registeredAt: 'Inscripción',
-    empty: 'Todavía no hay inscritos.',
-    error: 'No pudimos cargar los participantes.',
-    loading: 'Cargando participantes…',
   },
   results: {
     podium: 'Podio',

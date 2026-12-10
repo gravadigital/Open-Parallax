@@ -1,6 +1,7 @@
 package participant
 
 import (
+	"reflect"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -36,5 +37,19 @@ func TestPasswordResetTokenIsStoredHashed(t *testing.T) {
 		u.ClearPasswordResetToken()
 		assert.Nil(t, u.PasswordResetTokenHash)
 		assert.False(t, u.IsPasswordResetTokenValid())
+	})
+}
+
+func TestUserHasNoRolePermissionChecks(t *testing.T) {
+	t.Run("[721-AC-01] the account has no role-based permission checks: whoever creates an event manages it, not only an admin", func(t *testing.T) {
+		typ := reflect.TypeOf(&User{})
+		for _, name := range []string{
+			"CanCreateEvent", "CanManageParticipants", "CanModifyVotingConfiguration",
+			"CanVote", "CanViewResults", "HasPermission",
+		} {
+			_, found := typ.MethodByName(name)
+			assert.False(t, found,
+				"%s.%s: permissions over an event come from authorship (U-03) and the event middlewares, not from the global role", typ, name)
+		}
 	})
 }

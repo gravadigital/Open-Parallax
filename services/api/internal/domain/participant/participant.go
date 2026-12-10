@@ -236,57 +236,6 @@ func (u *User) GetName() string {
 	return u.Name
 }
 
-// TODO: Permission management methods by role
-// These methods should be implemented to handle role-based permissions
-
-// CanCreateEvent checks if user can create events
-func (u *User) CanCreateEvent() bool {
-	return u.IsAdmin()
-}
-
-// CanManageParticipants checks if user can manage event participants
-func (u *User) CanManageParticipants() bool {
-	return u.IsAdmin()
-}
-
-// CanVote checks if user can participate in voting
-func (u *User) CanVote() bool {
-	return u.IsParticipant() || u.IsAdmin()
-}
-
-// CanViewResults checks if user can view voting results
-// TODO: Implement result viewing permission logic
-func (u *User) CanViewResults() bool {
-	// TODO: Define which roles can view results
-	return true // Placeholder: everyone can view results
-}
-
-// CanModifyVotingConfiguration checks if user can modify voting settings
-func (u *User) CanModifyVotingConfiguration() bool {
-	return u.IsAdmin()
-}
-
-// HasPermission checks if user has a specific permission
-// TODO: Implement a comprehensive permission system
-func (u *User) HasPermission(permission string) bool {
-	// TODO: Implement permission checking logic
-	// This could integrate with a more sophisticated RBAC system
-	switch permission {
-	case "create_event":
-		return u.CanCreateEvent()
-	case "manage_participants":
-		return u.CanManageParticipants()
-	case "vote":
-		return u.CanVote()
-	case "view_results":
-		return u.CanViewResults()
-	case "modify_voting_config":
-		return u.CanModifyVotingConfiguration()
-	default:
-		return false // TODO: Define default permission behavior
-	}
-}
-
 // UserWithEventRole represents a user with their role in a specific event
 type UserWithEventRole struct {
 	User

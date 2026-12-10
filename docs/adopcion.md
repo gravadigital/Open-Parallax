@@ -3,6 +3,9 @@
 > Informe de la adopción del 27 de noviembre de 2026 (requisito #622). Es un registro de ese día: no
 > se mantiene al día. Lo que decidas hacer con lo que lista entra como requisito de Jiku
 > (`/jflow-spec` + `/jflow-build`) o como cambio directo (`/jflow-fix`).
+>
+> Actualizado el 2026-12-10: las notas con esa fecha marcan lo que corrigió la tanda de incidencias
+> de ese día; un punto sin nota no se revisó y puede haberse corregido antes.
 
 ## Resumen
 
@@ -50,7 +53,7 @@ lo pide.
 | M5 | Mailpit en Compose, con un certificado local generado una vez (`mailpit-cert`): la api siempre negocia STARTTLS verificando el certificado, y confía en ese por `SSL_CERT_DIR`, sin cambiar código. En local los emails ahora se mandan por defecto, a Mailpit. El esquema ya se construye desde una base vacía con las migraciones | `make up`; un email de recuperación llega a Mailpit |
 | M6 | Los tests de integración corren contra la base de Compose (`openparallax_test`) con las migraciones aplicadas | `make test-integration` |
 | M7 | El CI corre `make lint typecheck test-unit test-integration` por servicio (antes no corría el lint ni el typecheck de la web ni los tests de integración de la api) y guarda los reportes. La publicación de imágenes solo cambió de rutas | `.github/workflows/ci.yml` |
-| M9 | Las URLs con que la api verifica los tokens de Google pasaron a ser configurables (`GOOGLE_TOKENINFO_URL`, `GOOGLE_USERINFO_URL`; por defecto, las de Google) para apuntarla a un Google falso en los tests. `docker-compose.test.yml` agrega ese Google falso y siembra un admin y un organizer de prueba. Tests end to end de la api (cliente HTTP con tokens reales) y de la web (Playwright) | `make test-e2e` |
+| M9 | Las URLs con que la api verifica los tokens de Google pasaron a ser configurables (`GOOGLE_TOKENINFO_URL`, `GOOGLE_USERINFO_URL`; por defecto, las de Google) para apuntarla a un Google falso en los tests. `docker-compose.test.yml` agrega ese Google falso y siembra un admin y un organizer de prueba. Tests end to end de la api (cliente HTTP con tokens reales) y de la web (Playwright). _Actualizado el 2026-12-10: desde #642 solo siembra el administrador de prueba; el rol global organizer ya no existe._ | `make test-e2e` |
 | — | `services/web/.dockerignore` excluye también `coverage` y `e2e` | `make build` |
 | — | Al completar el contrato, el test de la web que cuenta sus códigos de error (TS-23) esperaba 106 y pasaron a ser 108. Con tu respuesta: el test espera 108 y el código `INVALID_USER_ID` tiene ahora su texto en español y en inglés | `make test-unit S=web` |
 | M2 | `make down`, `stop` y `reset` también quitan lo que agrega `make test-e2e` | `make test-e2e && make down` |
@@ -139,6 +142,7 @@ No son de seguridad, así que no se cargaron en Jiku. La definición los documen
 - **Por qué parece un error:** nadie se entera de que un aviso no llegó.
 - **Dónde:** NOT-11; `services/api/internal/email/email_service.go:147-166,209-219`.
 - **Gravedad sugerida:** media.
+- **Actualizado el 2026-12-10:** el email de recuperación ya no se manda dentro del pedido: la respuesta no espera el envío, que sale en segundo plano y, si falla, queda registrado (#643). Esta nota no cubre el resto del punto.
 
 ### B-09 Textos con voseo
 
@@ -167,6 +171,7 @@ No son de seguridad, así que no se cargaron en Jiku. La definición los documen
 - **Por qué parece un error:** los números son siempre vacíos o ceros.
 - **Dónde:** VOT-10; `distributed_vote_handler.go:1034-1038,1064-1078`.
 - **Gravedad sugerida:** baja.
+- **Actualizado el 2026-12-10:** corregido. El avance de la votación ya no informa la calidad de los evaluadores (#659); un identificador mal formado responde `400` y un evento inexistente, `404` (#654).
 
 ### B-13 Registro con Google con un email existente da 500
 
@@ -274,6 +279,7 @@ No son de seguridad, así que no se cargaron en Jiku. La definición los documen
 - **Qué pasa:** `GET /api/v1/events/{id}/attachments` con un identificador que no es UUID responde `500 RETRIEVAL_ERROR` (las estadísticas de la votación, igual: B-12).
 - **Dónde:** INS-08; `services/api/internal/storage/postgres/attachment_repository.go:139-143`.
 - **Gravedad sugerida:** baja.
+- **Actualizado el 2026-12-10:** corregido: un identificador mal formado responde `400 INVALID_EVENT_ID` y un evento inexistente, `404`; las estadísticas de la votación, igual (B-12) (#654).
 
 ### B-30 La web cierra la sesión ante cualquier 401
 
@@ -348,11 +354,11 @@ existente es opcional: si se decide mantener uno a propósito, queda como decisi
 
 | Mejora | Por qué | Esfuerzo |
 |---|---|---|
-| Quitar código muerto de la api: handlers sin ruta (`DeleteEvent`, `RemoveParticipant`, `GetAttachment`, `UpdateVotingConfiguration`, `DeleteVotingConfiguration`), `RequireRole`, el presigner, `optimizer.go`, las vistas de la migración 005 y las columnas sin uso | Confunde al leer y al cambiar el esquema | Medio |
-| Quitar código muerto de la web: `Podium`, `RankingList`, `ParticipantsDialog`, `useFetch`, `ApiHealthService`, `getUserById`, `uploadFile`, constantes y claves de catálogo sin uso | Igual | Bajo |
+| Quitar código muerto de la api: handlers sin ruta (`DeleteEvent`, `RemoveParticipant`, `GetAttachment`, `UpdateVotingConfiguration`, `DeleteVotingConfiguration`), `RequireRole`, el presigner, `optimizer.go`, las vistas de la migración 005 y las columnas sin uso. _Actualizado el 2026-12-10: el handler `RemoveParticipant` ya se quitó (#715)._ | Confunde al leer y al cambiar el esquema | Medio |
+| Quitar código muerto de la web: `Podium`, `RankingList`, `ParticipantsDialog`, `useFetch`, `ApiHealthService`, `getUserById`, `uploadFile`, constantes y claves de catálogo sin uso. _Actualizado el 2026-12-10: `ParticipantsDialog` ya se quitó, con sus textos (#720)._ | Igual | Bajo |
 | Retirar las operaciones de configurar la votación y generar asignaciones por separado | La apertura atómica las reemplazó: generar asignaciones ya no puede terminar bien (VOT-12) y no es transaccional, y una configuración creada aparte se reemplaza sin aviso | Bajo |
 | `GET /api/v1/events` carga todos los eventos y consulta los inscritos de a uno | No escala con muchos eventos | Medio |
-| Controlar el tamaño de la subida antes de leer el cuerpo | Hoy se lee todo el archivo y recién después se rechaza | Bajo |
+| Controlar el tamaño de la subida antes de leer el cuerpo | Hoy se lee todo el archivo y recién después se rechaza. _Actualizado el 2026-12-10: corregido, la subida se corta al llegar al tamaño máximo (#648)._ | Bajo |
 | Tests de `AuthContext` en la web | La sesión no tiene tests propios | Bajo |
 | Una `ErrorBoundary` en la web | Un error al renderizar deja la pantalla en blanco | Bajo |
 | Migrar de Create React App a Vite | CRA está discontinuado | Alto |

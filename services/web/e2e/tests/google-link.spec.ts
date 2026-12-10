@@ -30,7 +30,7 @@ async function signInWithGoogleAs(page: Page, token: string, from = '/login?next
   await page.getByRole('button', { name: 'Continuar con Google' }).click();
 }
 
-test('[ACC-04][ACC-12][ACC-E16] the owner of the email signs in with Google: the password goes and the web says so; another Google identity is refused, in the login and in the register', async ({
+test('[ACC-04][ACC-12][ACC-E4][ACC-E16] the owner of the email signs in with Google: the password goes and the web says so; another Google identity is refused, in the login and in the register', async ({
   browser,
   request,
 }) => {
@@ -62,14 +62,21 @@ test('[ACC-04][ACC-12][ACC-E16] the owner of the email signs in with Google: the
   expect(ownerErrors).toEqual([]);
   await ownerContext.close();
 
-  // The password that was set no longer signs in (ACC-E5), as whoever set it would try in the web.
+  // The password that was set no longer signs in (ACC-E4), as whoever set it would try in the web:
+  // the same notice as a wrong password, without saying the account is Google's.
   const squatterContext = await browser.newContext();
   const squatter = await squatterContext.newPage();
   await squatter.goto('/login');
   await squatter.getByLabel(/^Email/).fill(email);
   await squatter.getByLabel(/^Contraseña/).fill('e2e-password-123');
   await squatter.getByRole('button', { name: 'Iniciar sesión' }).click();
-  await expect(squatter.getByRole('alert')).toHaveText('Esta cuenta usa Google para iniciar sesión. Ingresa con Google.');
+  await expect(squatter.getByRole('alert')).toHaveText(
+    'El correo o la contraseña no son correctos. Si entras con Google o aún no tienes contraseña, usa Google o «¿La olvidaste?».'
+  );
+  await squatter.setViewportSize({ width: 1280, height: 800 });
+  await squatter.screenshot({ path: `${screenshotsDir}/643/login-invalid-credentials-desktop.png`, fullPage: true });
+  await squatter.setViewportSize({ width: 390, height: 844 });
+  await squatter.screenshot({ path: `${screenshotsDir}/643/login-invalid-credentials-phone.png`, fullPage: true });
   await squatterContext.close();
 
   // ACC-E16: another Google identity with the same email does not enter and is told why.

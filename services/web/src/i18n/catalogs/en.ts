@@ -1126,7 +1126,6 @@ export const en: Catalog = {
     },
   },
   errors: {
-    ACCOUNT_NO_PASSWORD: "This account doesn't have a password yet. Use \"Forgot it?\" to create one.",
     ALREADY_CANCELLED: 'This event has already been cancelled.',
     ALREADY_REGISTERED: 'You are already registered for this event.',
     ASSIGNMENTS_EXIST: 'The assignments for this event have already been generated.',
@@ -1180,7 +1179,8 @@ export const en: Catalog = {
     INSUFFICIENT_PARTICIPANTS: "There aren't enough participants to continue.",
     INTERNAL_ERROR: "We couldn't complete the action on the server. Please try again in a few minutes.",
     INVALID_ATTACHMENT_ID: 'The proposal identifier is not valid.',
-    INVALID_CREDENTIALS: 'The email or password is incorrect.',
+    INVALID_CREDENTIALS:
+      'The email or password is incorrect. If you sign in with Google or do not have a password yet, use Google or "Forgot it?".',
     INVALID_COVER_COLOR: 'The cover color is not valid.',
     INVALID_DATE_FORMAT: 'The date format is not valid.',
     INVALID_DATE_RANGE: 'The end date must be after the start date.',
@@ -1225,7 +1225,6 @@ export const en: Catalog = {
     NO_COMPLETED_RANKINGS: "You can't publish yet: no reviewer has sent their ranking.",
     NO_FILE: 'Select a file to upload.',
     NO_PENDING_RECIPIENTS: 'There are no pending participants to send the reminder to.',
-    OAUTH_ACCOUNT_NO_PASSWORD: 'This account signs in with Google. Use Google to log in.',
     PARTICIPANTS_ERROR: "We couldn't complete the action on the server. Please try again in a few minutes.",
     PARTICIPANT_CHECK_ERROR: "We couldn't complete the action on the server. Please try again in a few minutes.",
     PARTICIPANT_NOT_FOUND: "We couldn't find this participant.",

@@ -1126,8 +1126,6 @@ export const es = {
     },
   },
   errors: {
-    ACCOUNT_NO_PASSWORD:
-      'Esta cuenta todavía no tiene contraseña. Usa «¿La olvidaste?» para crear una.',
     ALREADY_CANCELLED: 'Este evento ya fue cancelado.',
     ALREADY_REGISTERED: 'Ya estás inscrito en este evento.',
     ASSIGNMENTS_EXIST: 'Las asignaciones de este evento ya fueron generadas.',
@@ -1181,7 +1179,8 @@ export const es = {
     INSUFFICIENT_PARTICIPANTS: 'Faltan participantes para continuar.',
     INTERNAL_ERROR: 'No pudimos completar la acción en el servidor. Inténtalo de nuevo en unos minutos.',
     INVALID_ATTACHMENT_ID: 'El identificador de la propuesta no es válido.',
-    INVALID_CREDENTIALS: 'El correo o la contraseña no son correctos.',
+    INVALID_CREDENTIALS:
+      'El correo o la contraseña no son correctos. Si entras con Google o aún no tienes contraseña, usa Google o «¿La olvidaste?».',
     INVALID_COVER_COLOR: 'El color de portada no es válido.',
     INVALID_DATE_FORMAT: 'El formato de la fecha no es válido.',
     INVALID_DATE_RANGE: 'La fecha de fin debe ser posterior a la de inicio.',
@@ -1226,7 +1225,6 @@ export const es = {
     NO_COMPLETED_RANKINGS: 'Todavía no se puede publicar: ningún evaluador envió su ranking.',
     NO_FILE: 'Selecciona un archivo para subir.',
     NO_PENDING_RECIPIENTS: 'No hay participantes pendientes a quienes enviar el recordatorio.',
-    OAUTH_ACCOUNT_NO_PASSWORD: 'Esta cuenta usa Google para iniciar sesión. Ingresa con Google.',
     PARTICIPANTS_ERROR: 'No pudimos completar la acción en el servidor. Inténtalo de nuevo en unos minutos.',
     PARTICIPANT_CHECK_ERROR: 'No pudimos completar la acción en el servidor. Inténtalo de nuevo en unos minutos.',
     PARTICIPANT_NOT_FOUND: 'No encontramos a este participante.',

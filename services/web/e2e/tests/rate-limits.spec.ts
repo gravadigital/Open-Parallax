@@ -1,11 +1,11 @@
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Page } from './fixtures';
 import { apiURL } from './accounts';
 
 const screenshotsDir = process.env.SCREENSHOTS_DIR ?? '../../../reports/screenshots';
 
 // The test stack (docker-compose.test.yml) allows this many logins, registrations and recoveries
-// per client and minute. The browser and the `request` fixture connect from the same address
-// without X-Forwarded-For, so the requests made here count as the browser's attempts.
+// per client and minute. The page and the `request` fixture send the test's X-Forwarded-For
+// (fixtures.ts), so the requests made here count as the browser's attempts.
 const testAccessLimit = 100;
 
 // A console error is a failure, except the ones listed as expected.
@@ -26,8 +26,8 @@ async function shoot(page: Page, name: string): Promise<void> {
   await page.setViewportSize({ width: 1280, height: 900 });
 }
 
-// Uses the limit of one operation up, as the browser's client, with attempts that fail: the
-// earlier specs (and the api suite before them) already spent part of this minute's attempts.
+// Uses the limit of one operation up, as the browser's client, with attempts that fail. The client
+// is the test's own, so nothing else spent its attempts of this minute.
 async function useUp(request: APIRequestContext, path: string, data: Record<string, string>, status: number): Promise<void> {
   for (let i = 0; i <= testAccessLimit; i++) {
     const r = await request.post(`${apiURL}${path}`, { data });
@@ -42,7 +42,8 @@ async function useUp(request: APIRequestContext, path: string, data: Record<stri
 }
 
 // This spec runs after the rest of the suite (project `access-limits` of playwright.config.ts):
-// for a minute, the browser's client can neither sign in, nor sign up, nor ask to recover.
+// for a minute, this test's client can neither sign in, nor sign up, nor ask to recover; the
+// other tests, and the next run of the suite, are clients of their own.
 test('[ACC-E25][ACC-E26][ACC-E27] over the attempts per minute, the login, the registration and the recovery say to wait a minute', async ({ page, request }) => {
   const errors = failOnConsoleErrors(page, [
     /status of 429/,

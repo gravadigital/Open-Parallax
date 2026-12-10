@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
 
 // A console error while rendering is a failure, not a warning.
 function failOnConsoleErrors(page: Page): string[] {

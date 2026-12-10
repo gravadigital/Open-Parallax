@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
 import { apiAccount, apiURL } from './accounts';
 
 const screenshotsDir = process.env.SCREENSHOTS_DIR ?? '../../../reports/screenshots';

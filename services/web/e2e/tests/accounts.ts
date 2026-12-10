@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import { expect, type APIRequestContext } from '@playwright/test';
 
 // Shared by the specs: accounts made through the api as the web makes them, and the verification
@@ -6,16 +7,14 @@ import { expect, type APIRequestContext } from '@playwright/test';
 export const apiURL = process.env.API_URL ?? 'http://localhost:8080';
 const mailpitURL = process.env.MAILPIT_URL ?? 'http://localhost:8025';
 
-let clients = 0;
-
 /**
- * An address of its own for the requests the test makes to the api directly: the test stack
- * trusts X-Forwarded-For (TRUSTED_PROXIES), so they do not count against the verification attempts
- * of the browser (ACC-E24).
+ * An address of its own for the api's attempt limits (ACC-E24 to ACC-E27): the test stack trusts
+ * X-Forwarded-For (TRUSTED_PROXIES). Random, so the workers running in parallel and the runs that
+ * follow each other do not share one. Every test gets one (`test` in fixtures.ts); a request that
+ * passes another counts apart from the rest of its test.
  */
 export const ownClient = (): Record<string, string> => {
-  clients += 1;
-  const n = (Date.now() + clients) % 16_777_216;
+  const n = randomInt(16_777_216);
   return { 'X-Forwarded-For': `10.${(n >> 16) & 255}.${(n >> 8) & 255}.${n & 255}` };
 };
 

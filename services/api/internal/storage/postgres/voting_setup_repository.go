@@ -17,6 +17,16 @@ import (
 // request published it first.
 var ErrNotInVoting = errors.New("the event is not in the voting stage")
 
+// NotInVotingError is ErrNotInVoting with the stage the event was found in once its row was locked,
+// for a caller that answers it (VOT-E10).
+type NotInVotingError struct{ Stage event.Stage }
+
+func (e *NotInVotingError) Error() string {
+	return fmt.Sprintf("%s (current: %s)", ErrNotInVoting, e.Stage)
+}
+
+func (e *NotInVotingError) Unwrap() error { return ErrNotInVoting }
+
 // PostgresVotingSetupRepository implements VotingSetupRepository using GORM
 type PostgresVotingSetupRepository struct {
 	db *gorm.DB

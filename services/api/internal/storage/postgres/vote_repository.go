@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	"github.com/gravadigital/openparallax/api/internal/domain/event"
 	"github.com/gravadigital/openparallax/api/internal/domain/vote"
 	"github.com/gravadigital/openparallax/api/internal/logger"
 )
@@ -753,8 +754,13 @@ var ErrAssignmentNotFound = errors.New("assignment not found")
 
 // ReplaceAssignmentVotes deletes the assignment's votes and inserts the new ones in a single
 // transaction. Completion flags and vote counts are maintained by DB triggers (DEC-T01).
-// The assignment row is locked first, so two submissions of the same ranking run one after
-// the other: the second replaces the first instead of adding its votes next to them.
+//
+// The event row is locked first, shared (GAR-23): the publication locks it exclusively (GAR-17), so
+// a ranking being stored when the author publishes is stored before the calculation, and one that
+// arrives while the event is published waits for it and is refused with a *NotInVotingError
+// instead of being stored after the results. Rankings of different evaluators do not wait for
+// each other. Then the assignment row is locked, so two submissions of the same ranking run one
+// after the other: the second replaces the first instead of adding its votes next to them (GAR-08).
 func (r *PostgresVoteRepository) ReplaceAssignmentVotes(assignmentID string, votes []*vote.Vote) (bool, error) {
 	id, err := uuid.Parse(assignmentID)
 	if err != nil {
@@ -763,6 +769,25 @@ func (r *PostgresVoteRepository) ReplaceAssignmentVotes(assignmentID string, vot
 
 	replaced := false
 	err = r.db.Transaction(func(tx *gorm.DB) error {
+		// The event of an assignment never changes, so it is read before taking any lock.
+		var eventIDs []uuid.UUID
+		if err := tx.Raw("SELECT event_id FROM assignments WHERE id = ?", id).Scan(&eventIDs).Error; err != nil {
+			return fmt.Errorf("replace votes: read assignment: %w", err)
+		}
+		if len(eventIDs) == 0 {
+			return ErrAssignmentNotFound
+		}
+		var stages []string
+		if err := tx.Raw("SELECT stage FROM events WHERE id = ? FOR SHARE", eventIDs[0]).Scan(&stages).Error; err != nil {
+			return fmt.Errorf("replace votes: lock event: %w", err)
+		}
+		if len(stages) == 0 {
+			return fmt.Errorf("replace votes: lock event: %w", gorm.ErrRecordNotFound)
+		}
+		if stage := event.Stage(stages[0]); stage != event.StageVoting {
+			return &NotInVotingError{Stage: stage}
+		}
+
 		var locked int64
 		lock := tx.Raw("SELECT 1 FROM assignments WHERE id = ? FOR UPDATE", id).Scan(&locked)
 		if lock.Error != nil {
@@ -789,7 +814,9 @@ func (r *PostgresVoteRepository) ReplaceAssignmentVotes(assignmentID string, vot
 		return nil
 	})
 	if err != nil {
-		r.log.Error("failed to replace assignment votes", "assignment_id", assignmentID, "error", err)
+		if !errors.Is(err, ErrNotInVoting) {
+			r.log.Error("failed to replace assignment votes", "assignment_id", assignmentID, "error", err)
+		}
 		return false, err
 	}
 	return replaced, nil

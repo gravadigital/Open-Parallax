@@ -762,6 +762,16 @@ func (h *DistributedVoteHandler) SubmitRankingVotes(c *gin.Context) {
 
 	// Replace the previous ranking (if any) atomically; triggers keep is_completed and vote_count.
 	replaced, err := h.voteRepo.ReplaceAssignmentVotes(assignment.ID.String(), votes)
+	// The stage is checked again with the event row locked: the author may have published the
+	// results since it was read above, and then the ranking is refused, not stored late (GAR-23).
+	var closed *postgres.NotInVotingError
+	if errors.As(err, &closed) {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"error":         "Voting is only allowed during voting stage",
+			"current_stage": closed.Stage.String(),
+		})
+		return
+	}
 	if err != nil {
 		h.log.Error("failed to save ranking votes",
 			"error", err,

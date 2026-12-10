@@ -1564,6 +1564,26 @@ func TestSubmitRankingVotes_ReturnsErrorWhenSaveFails(t *testing.T) {
 	assert.Empty(t, s.voteRepo.votes)
 }
 
+// The event was in voting when the handler read it, but the author published the results before
+// the ranking was stored: the repository finds it in results once it holds the event row.
+func TestSubmitRankingVotes_RefusedWhenPublishedWhileStoring(t *testing.T) {
+	t.Run("[GAR-23][VOT-E10] a ranking the repository refuses because the event moved to results answers 400 with the current stage and notifies nobody", func(t *testing.T) {
+		s := newTestHandlerSet()
+		sc := setupAnonymityScenario(s, newVotingEvent())
+		s.voteRepo.replaceVotesErr = &postgres.NotInVotingError{Stage: event.StageResult}
+		body := submitBody(sc.assignment, [2]interface{}{sc.a[1].ID, 1}, [2]interface{}{sc.a[2].ID, 2})
+
+		w := performRequest(t, http.MethodPost, s.handler.SubmitRankingVotes, assignmentParams(sc.e, sc.p[0]), "", body)
+
+		require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+		resp := jsonBody(t, w)
+		assert.Equal(t, "Voting is only allowed during voting stage", resp["error"])
+		assert.Equal(t, "results", resp["current_stage"])
+		assert.Empty(t, s.voteRepo.votes)
+		assert.Empty(t, s.notifRepo.created, "no «ranking sent» notice for a refused ranking")
+	})
+}
+
 func TestSubmitRankingVotes_RejectsUnassignedAttachment(t *testing.T) {
 	s := newTestHandlerSet()
 	sc := setupAnonymityScenario(s, newVotingEvent())

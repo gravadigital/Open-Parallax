@@ -16,6 +16,7 @@ import (
 func TestResultsPublication(t *testing.T) {
 	t.Run("[RES-E6][RES-01][DEC-12][GAR-17][NOT-01] without a completed ranking the organizer cannot publish and nobody is told, in the web or by email", testPublishWithoutRankings)
 	t.Run("[GAR-17][EVE-E11][NOT-01] two simultaneous publications publish once and notify once, in the web and by email", testSimultaneousPublications)
+	t.Run("[GAR-23][VOT-E10][RES-01] rankings sent while the organizer publishes are either counted in the results or refused as out of voting, never stored late", testRankingsWhilePublishing)
 }
 
 type votingE2E struct {
@@ -50,6 +51,13 @@ func openVoting(t *testing.T) votingE2E {
 // sendRanking sends the whole ranking of the participant, in the order of the assignment.
 func (v votingE2E) sendRanking(t *testing.T, p user) {
 	t.Helper()
+	r := v.postRanking(t, p, v.wholeRanking(t, p))
+	expect(t, r, http.StatusCreated, "ranking of "+p.Email)
+}
+
+// wholeRanking reads the participant's assignment and builds their whole ranking, in its order.
+func (v votingE2E) wholeRanking(t *testing.T, p user) map[string]any {
+	t.Helper()
 	r := do(t, http.MethodGet, "/api/v1/events/"+v.eventID+"/participants/"+p.ID+"/assignment", p.Token, nil)
 	expect(t, r, http.StatusOK, "assignment of "+p.Email)
 	attachments, _ := field(r.Body, "assignment", "attachments").([]any)
@@ -57,9 +65,12 @@ func (v votingE2E) sendRanking(t *testing.T, p user) {
 	for i, a := range attachments {
 		rankings = append(rankings, map[string]any{"attachment_id": str(a, "id"), "rank": i + 1})
 	}
-	r = do(t, http.MethodPost, "/api/v1/events/"+v.eventID+"/participants/"+p.ID+"/ranking-votes", p.Token,
-		map[string]any{"assignment_id": str(r.Body, "assignment", "id"), "rankings": rankings})
-	expect(t, r, http.StatusCreated, "ranking of "+p.Email)
+	return map[string]any{"assignment_id": str(r.Body, "assignment", "id"), "rankings": rankings}
+}
+
+func (v votingE2E) postRanking(t *testing.T, p user, body map[string]any) response {
+	t.Helper()
+	return do(t, http.MethodPost, "/api/v1/events/"+v.eventID+"/participants/"+p.ID+"/ranking-votes", p.Token, body)
 }
 
 func (v votingE2E) stage(t *testing.T) string {
@@ -174,5 +185,74 @@ func testSimultaneousPublications(t *testing.T) {
 		if n := mailCount(t, p.Email, resultsSubject); n != 1 {
 			t.Fatalf("%s got %d «%s» emails, want exactly 1", p.Email, n, resultsSubject)
 		}
+	}
+}
+
+// Two participants send their rankings at the same time the organizer publishes. Whatever the
+// interleaving, each ranking is either stored before the calculation and counted, or refused as out
+// of voting; one stored after the results were calculated would be accepted and missing from them.
+func testRankingsWhilePublishing(t *testing.T) {
+	v := openVoting(t)
+	v.sendRanking(t, v.participants[0])
+	late := v.participants[1:]
+	bodies := make([]map[string]any, len(late))
+	for i, p := range late {
+		bodies[i] = v.wholeRanking(t, p)
+	}
+
+	statuses := make([]int, len(late))
+	stages := make([]string, len(late))
+	var published response
+	var start, wg sync.WaitGroup
+	start.Add(1)
+	for i, p := range late {
+		wg.Add(1)
+		go func(i int, p user) {
+			defer wg.Done()
+			start.Wait()
+			r := v.postRanking(t, p, bodies[i])
+			statuses[i], stages[i] = r.Status, str(r.Body, "current_stage")
+		}(i, p)
+	}
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		start.Wait()
+		published = do(t, http.MethodPatch, "/api/v1/events/"+v.eventID+"/stage", v.organizer.Token, map[string]any{"stage": "results"})
+	}()
+	start.Done()
+	wg.Wait()
+
+	expect(t, published, http.StatusOK, "publish while rankings arrive")
+	counted := 1
+	for i, p := range late {
+		switch {
+		case statuses[i] == http.StatusCreated:
+			counted++
+		case statuses[i] == http.StatusBadRequest && stages[i] == "results":
+		default:
+			t.Fatalf("ranking of %s answered %d (stage %q), want 201 or 400 in results", p.Email, statuses[i], stages[i])
+		}
+	}
+	r := do(t, http.MethodGet, "/api/v1/events/"+v.eventID+"/distributed-results", v.organizer.Token, nil)
+	expect(t, r, http.StatusOK, "results for the organizer")
+	total, _ := field(r.Body, "data", "total_votes").(float64)
+	if got, want := int(total), 2*counted; got != want {
+		t.Fatalf("the results count %d votes, want %d: the %d accepted rankings of 2 proposals each", got, want, counted)
+	}
+	for i, p := range late {
+		r := do(t, http.MethodGet, "/api/v1/events/"+v.eventID+"/participants/"+p.ID+"/assignment", p.Token, nil)
+		expect(t, r, http.StatusOK, "assignment of "+p.Email+" in results")
+		completed, _ := field(r.Body, "assignment", "is_completed").(bool)
+		if completed != (statuses[i] == http.StatusCreated) {
+			t.Fatalf("%s: ranking answered %d but the assignment is completed=%v", p.Email, statuses[i], completed)
+		}
+	}
+
+	// Once published, a ranking is refused as out of voting and nothing changes.
+	r = v.postRanking(t, v.participants[0], v.wholeRanking(t, v.participants[0]))
+	expect(t, r, http.StatusBadRequest, "ranking after publishing")
+	if got := str(r.Body, "current_stage"); got != "results" {
+		t.Fatalf("ranking after publishing: current_stage %q, want results", got)
 	}
 }

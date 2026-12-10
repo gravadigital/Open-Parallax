@@ -2,7 +2,7 @@ openapi: 3.0.3
 
 info:
   title: OpenParallax API
-  version: 1.13.0
+  version: 1.13.1
   description: |
     API de OpenParallax, plataforma de asignación de recursos escasos por revisión distribuida entre pares.
 
@@ -47,12 +47,17 @@ info:
 
     Para quien no es su autor ni `admin`, un evento en `creation` responde en **toda** operación
     exactamente lo mismo que un evento inexistente (mismo status y mismo cuerpo,
-    `404 EVENT_NOT_FOUND`), antes de controlar el permiso y la etapa. El orden es: el evento
-    existe y se puede ver (`RequireEventOwner` en la gestión, `RequireVisibleEvent` antes de
-    `RequireSelfParticipant` al subir la propuesta, ver la asignación y enviar el ranking, o el
-    handler) → permiso → etapa. El borrador de voto no busca el evento: después de
-    `RequireSelfParticipant` (INS-E18, que no depende del evento), uno oculto y uno inexistente
-    responden igual porque ninguno tiene asignación (`404 ASSIGNMENT_NOT_FOUND`, VOT-E9). La
+    `404 EVENT_NOT_FOUND`), antes de controlar el permiso y la etapa. El orden es: formato de los
+    identificadores (`400`, EVE-E21) → el evento existe y se puede ver (`RequireEventOwner` en la
+    gestión, `RequireVisibleEvent` antes de `RequireSelfParticipant` al subir la propuesta, ver la
+    asignación y enviar el ranking, o el handler) → permiso → etapa. En las operaciones del propio
+    inscrito (subir la propuesta, ver la asignación, enviar el ranking, guardar y ver el borrador)
+    el formato lo controla primero `RequireWellFormedIDs`: un identificador del evento vacío o mal
+    formado responde `400 INVALID_EVENT_ID` (forma `ApiError`) a cualquiera, y uno del participante
+    `400 BAD_REQUEST` (forma `MiddlewareError`), sin buscar el evento. El borrador de voto no busca
+    el evento: después de `RequireSelfParticipant` (INS-E18, que no depende del evento), uno oculto y
+    uno inexistente responden igual porque ninguno tiene asignación (`404 ASSIGNMENT_NOT_FOUND`,
+    VOT-E9). La
     única señal que queda es el
     nombre: crear o renombrar un evento con el nombre de uno oculto responde
     `409 DUPLICATE_EVENT_NAME` (EVE-04, EVE-E7).
@@ -1428,7 +1433,7 @@ paths:
     post:
       operationId: uploadProposal
       x-requirements: [INS-05, INS-11]
-      x-origin: '#654'
+      x-origin: '#715'
       tags: [attachment]
       summary: Subir la propuesta de un participante
       description: |
@@ -1495,16 +1500,16 @@ paths:
         '400':
           x-failure: [INS-E18, EVE-E21, INS-E7, INS-E8, INS-E9, INS-E10, INS-E11]
           description: |
-            `BAD_REQUEST` (forma `{error, message}`, del middleware de permisos: identificador del
-            participante con formato inválido), `INVALID_EVENT_ID`,
+            `INVALID_EVENT_ID` (identificador del evento vacío o mal formado, antes de buscar el
+            evento y del permiso, para cualquiera: EVE-E21), `BAD_REQUEST` (forma `{error, message}`:
+            identificador del participante vacío o mal formado, también antes de buscar el evento),
             `INVALID_EVENT_STAGE` (+ `current_stage`), `NO_FILE`,
             `DESCRIPTION_TOO_LONG`, `FILE_TOO_LARGE` (+ `max_size` string; `received_size` int: el
             tamaño del archivo o, si la subida se corta antes de recibirla, el `Content-Length` del
             pedido; ausente si el pedido no lo anuncia),
             `INVALID_FILE_TYPE` (+ `received_type`: el tipo declarado; `detected_type`: el reconocido
             en el contenido, `null` si no es ninguno de los permitidos; `allowed_types` con
-            descripciones legibles y orden no determinístico), `INVALID_FILENAME`
-            `BAD_REQUEST` (id con formato inválido, del middleware de permisos).
+            descripciones legibles y orden no determinístico), `INVALID_FILENAME`.
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '401':
           $ref: '#/components/responses/MiddlewareUnauthorized'
@@ -1691,7 +1696,7 @@ paths:
     get:
       operationId: previewVotingConfiguration
       x-requirements: [VOT-01]
-      x-origin: '#654'
+      x-origin: '#715'
       tags: [vote]
       summary: Vista previa del reparto para abrir la votación
       description: |
@@ -1726,8 +1731,8 @@ paths:
                           non_evaluator_sanction: { type: string, example: exclusion }
                           non_evaluator_penalty: { type: integer, example: 10 }
         '400':
-          x-failure: [EVE-E21, INS-E18]
-          description: '`INVALID_EVENT_ID` (para un admin, del handler), `BAD_REQUEST` (id con formato inválido, del middleware de permisos)'
+          x-failure: [EVE-E21]
+          description: '`BAD_REQUEST` (forma `{error, message}`: identificador del evento con formato inválido, del middleware de permisos); para un admin, `INVALID_EVENT_ID` o `MISSING_EVENT_ID`, del handler'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '401':
           $ref: '#/components/responses/MiddlewareUnauthorized'
@@ -1999,7 +2004,7 @@ paths:
     get:
       operationId: getAssignment
       x-requirements: [VOT-06]
-      x-origin: '#654'
+      x-origin: '#715'
       tags: [vote]
       summary: Obtener la asignación de un participante
       description: |
@@ -2024,8 +2029,8 @@ paths:
                   event_name: { type: string }
                   participant_id: { type: string, format: uuid, description: El propio evaluador }
         '400':
-          x-failure: [INS-E18, VOT-E7]
-          description: Parámetros faltantes, o el evento no está en `voting` ni `results` (+ `current_stage`), `BAD_REQUEST` (id con formato inválido, del middleware de permisos)
+          x-failure: [EVE-E21, INS-E18, VOT-E7]
+          description: '`INVALID_EVENT_ID` (forma ApiError: identificador del evento vacío o mal formado, antes de buscar el evento y del permiso, para cualquiera); `BAD_REQUEST` (forma `{error, message}`: identificador del participante vacío o mal formado, también antes de buscar el evento); el evento no está en `voting` ni `results` (+ `current_stage`)'
           content: { application/json: { schema: { $ref: '#/components/schemas/LegacyError' } } }
         '401':
           $ref: '#/components/responses/MiddlewareUnauthorized'
@@ -2047,7 +2052,7 @@ paths:
     post:
       operationId: submitRanking
       x-requirements: [VOT-08]
-      x-origin: '#654'
+      x-origin: '#715'
       tags: [vote]
       summary: Enviar el ranking de evaluación
       description: |
@@ -2103,11 +2108,14 @@ paths:
                   votes_count: { type: integer }
                   replaced: { type: boolean, description: 'true si reemplazó un ranking anterior' }
         '400':
-          x-failure: [VOT-E14, VOT-E10, VOT-E11, INS-E18]
+          x-failure: [EVE-E21, VOT-E14, VOT-E10, VOT-E11, INS-E18]
           description: |
-            Payload inválido, etapa incorrecta, `assignment_id` que no corresponde,
-            rangos duplicados o no consecutivos, propuesta no asignada o de otro evento.
-            `BAD_REQUEST` (id con formato inválido, del middleware de permisos).
+            `INVALID_EVENT_ID` (forma ApiError: identificador del evento vacío o mal formado, antes
+            de buscar el evento y del permiso, para cualquiera); `BAD_REQUEST` (forma
+            `{error, message}`: identificador del participante vacío o mal formado, también antes de
+            buscar el evento). Sin código: payload inválido, etapa incorrecta, `assignment_id` que
+            no corresponde, rangos duplicados o no consecutivos, propuesta no asignada o de otro
+            evento.
           content: { application/json: { schema: { $ref: '#/components/schemas/LegacyError' } } }
         '401':
           $ref: '#/components/responses/MiddlewareUnauthorized'
@@ -2129,7 +2137,7 @@ paths:
     put:
       operationId: saveVoteDraft
       x-requirements: [VOT-07]
-      x-origin: '#641'
+      x-origin: '#715'
       tags: [vote]
       summary: Guardar borrador del ranking
       description: |
@@ -2179,8 +2187,8 @@ paths:
                       updated_at: { type: string, format: date-time }
                   code: { type: string, example: DRAFT_SAVED }
         '400':
-          x-failure: [VOT-E14, INS-E18]
-          description: '`INVALID_EVENT_ID`, `INVALID_PAYLOAD`, `INVALID_ATTACHMENT_ID`; `BAD_REQUEST` (identificador del participante con formato inválido, del middleware de permisos)'
+          x-failure: [EVE-E21, VOT-E14, INS-E18]
+          description: '`INVALID_EVENT_ID` (identificador del evento vacío o mal formado, antes del permiso, para cualquiera), `INVALID_PAYLOAD`, `INVALID_ATTACHMENT_ID`; `BAD_REQUEST` (forma `{error, message}`: identificador del participante vacío o mal formado)'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '401':
           $ref: '#/components/responses/MiddlewareUnauthorized'
@@ -2200,7 +2208,7 @@ paths:
     get:
       operationId: getVoteDraft
       x-requirements: [VOT-07]
-      x-origin: '#641'
+      x-origin: '#715'
       tags: [vote]
       summary: Recuperar el borrador guardado
       description: 'Solo el propio participante: el autor del evento y un admin reciben `403 FORBIDDEN` (INS-E18, DEC-11). Un `404 DRAFT_NOT_FOUND` es la respuesta esperada cuando aún no hay borrador.'
@@ -2232,8 +2240,8 @@ paths:
                       created_at: { type: string, format: date-time }
                       updated_at: { type: string, format: date-time }
         '400':
-          x-failure: [INS-E18]
-          description: '`BAD_REQUEST` (identificador del participante con formato inválido, del middleware de permisos)'
+          x-failure: [EVE-E21, VOT-E14, INS-E18]
+          description: '`INVALID_EVENT_ID` (identificador del evento vacío o mal formado, antes del permiso, para cualquiera); `BAD_REQUEST` (forma `{error, message}`: identificador del participante vacío o mal formado)'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '401':
           $ref: '#/components/responses/MiddlewareUnauthorized'

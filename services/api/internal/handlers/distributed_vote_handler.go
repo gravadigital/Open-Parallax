@@ -464,8 +464,9 @@ func (h *DistributedVoteHandler) GetParticipantAssignment(c *gin.Context) {
 	eventID := c.Param("event_id")
 	participantID := c.Param("participant_id")
 
-	if eventID == "" || participantID == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "event_id and participant_id are required"})
+	// The identifiers' format comes before anything else (EVE-E21); RequireWellFormedIDs already
+	// refused them on the route.
+	if !wellFormedParticipantPath(c, eventID, participantID) {
 		return
 	}
 
@@ -579,8 +580,9 @@ func (h *DistributedVoteHandler) SubmitRankingVotes(c *gin.Context) {
 	eventID := c.Param("event_id")
 	participantID := c.Param("participant_id")
 
-	if eventID == "" || participantID == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "event_id and participant_id are required"})
+	// The identifiers' format comes before anything else (EVE-E21); RequireWellFormedIDs already
+	// refused them on the route.
+	if !wellFormedParticipantPath(c, eventID, participantID) {
 		return
 	}
 
@@ -632,16 +634,8 @@ func (h *DistributedVoteHandler) SubmitRankingVotes(c *gin.Context) {
 		return
 	}
 
-	eventUUID, err := uuid.Parse(eventID)
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid event_id or participant_id format"})
-		return
-	}
-	participantUUID, err := uuid.Parse(participantID)
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid event_id or participant_id format"})
-		return
-	}
+	eventUUID := uuid.MustParse(eventID)
+	participantUUID := uuid.MustParse(participantID)
 	assignmentUUID, err := uuid.Parse(req.AssignmentID)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid assignment_id format"})

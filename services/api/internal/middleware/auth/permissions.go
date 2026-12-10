@@ -67,15 +67,67 @@ func EventVisibleTo(c *gin.Context, evt *event.Event) bool {
 	return err == nil && userID == evt.AuthorID
 }
 
+// RespondInvalidEventID writes the 400 of an event id that is missing or is not a UUID (EVE-E21),
+// in the handlers' shape.
+func RespondInvalidEventID(c *gin.Context) {
+	c.JSON(400, gin.H{
+		"error": "Invalid event ID format",
+		"code":  "INVALID_EVENT_ID",
+	})
+}
+
+// RequireWellFormedIDs checks the format of the identifiers of the URL before anything else on
+// the operations a participant makes on their own behalf: a missing or malformed event id answers
+// 400 INVALID_EVENT_ID, and a missing or malformed participant id 400 BAD_REQUEST, before the event
+// is looked up (EVE-E22), before the permission (INS-E18) and before the stage (EVE-E21).
+func RequireWellFormedIDs() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if _, err := uuid.Parse(c.Param("event_id")); err != nil {
+			RespondInvalidEventID(c)
+			c.Abort()
+			return
+		}
+		if !participantIDWellFormed(c) {
+			c.Abort()
+			return
+		}
+		c.Next()
+	}
+}
+
+// participantIDWellFormed answers 400 BAD_REQUEST, in the permission middlewares' shape, when
+// the participant id of the URL is missing or is not a UUID (INS-E18), and reports whether it is
+// well formed.
+func participantIDWellFormed(c *gin.Context) bool {
+	participantIDStr := c.Param("participant_id")
+	if participantIDStr == "" {
+		c.JSON(400, gin.H{
+			"error":   "BAD_REQUEST",
+			"message": "Participant ID is required",
+		})
+		return false
+	}
+	if _, err := uuid.Parse(participantIDStr); err != nil {
+		c.JSON(400, gin.H{
+			"error":   "BAD_REQUEST",
+			"message": "Invalid participant ID format",
+		})
+		return false
+	}
+	return true
+}
+
 // RequireVisibleEvent answers 404 EVENT_NOT_FOUND when the event of the URL does not exist or the
 // caller may not see it. It goes before the permission middlewares, so a missing or hidden event
-// is refused as such before any permission is looked at (EVE-E22, DEC-26). A malformed id is left
-// to the operation, which answers it (EVE-E21).
+// is refused as such before any permission is looked at (EVE-E22, DEC-26). It runs after
+// RequireWellFormedIDs; a malformed id that still reaches it is refused without looking the event
+// up (EVE-E21).
 func RequireVisibleEvent(eventRepo postgres.EventRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		eventID, err := uuid.Parse(c.Param("event_id"))
 		if err != nil {
-			c.Next()
+			RespondInvalidEventID(c)
+			c.Abort()
 			return
 		}
 		evt, err := eventRepo.GetByID(eventID.String())
@@ -167,8 +219,9 @@ func RequireEventOwner(eventRepo postgres.EventRepository) gin.HandlerFunc {
 
 // RequireSelfParticipant lets the request through only when the session's user is the
 // participant named in the URL. Nobody acts on a participant's behalf: not the event author,
-// not an admin (INS-E18, DEC-11). It runs after RequireVisibleEvent where the operation looks the
-// event up (EVE-E22), and before any stage or registration check; it never looks at the event.
+// not an admin (INS-E18, DEC-11). It runs after RequireWellFormedIDs and, where the operation looks
+// the event up, after RequireVisibleEvent (EVE-E22), and before any stage or registration check; it
+// never looks at the event.
 func RequireSelfParticipant() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		userID, err := GetUserIDFromContext(c)
@@ -181,25 +234,11 @@ func RequireSelfParticipant() gin.HandlerFunc {
 			return
 		}
 
-		participantIDStr := c.Param("participant_id")
-		if participantIDStr == "" {
-			c.JSON(400, gin.H{
-				"error":   "BAD_REQUEST",
-				"message": "Participant ID is required",
-			})
+		if !participantIDWellFormed(c) {
 			c.Abort()
 			return
 		}
-
-		participantID, err := uuid.Parse(participantIDStr)
-		if err != nil {
-			c.JSON(400, gin.H{
-				"error":   "BAD_REQUEST",
-				"message": "Invalid participant ID format",
-			})
-			c.Abort()
-			return
-		}
+		participantID := uuid.MustParse(c.Param("participant_id"))
 
 		if userID != participantID {
 			c.JSON(403, gin.H{

@@ -1586,3 +1586,25 @@ func TestSubmitRankingVotes_RejectsMalformedPathIDs(t *testing.T) {
 
 	assert.Contains(t, []int{http.StatusBadRequest, http.StatusForbidden}, w.Code, "must not panic")
 }
+
+// The event id of the participant's own operations is checked before the event is looked up: a
+// missing or malformed one answers 400 INVALID_EVENT_ID, never 404 or a 400 without a code (EVE-E21).
+func TestParticipantOperations_RejectMissingOrMalformedEventID(t *testing.T) {
+	t.Run("[EVE-E21][VOT-E14] viewing the assignment and sending the ranking with a missing or malformed event id answer 400 INVALID_EVENT_ID", func(t *testing.T) {
+		s := newTestHandlerSet()
+		sc := setupAnonymityScenario(s, newVotingEvent())
+		body := submitBody(sc.assignment, [2]interface{}{sc.a[1].ID, 1})
+		for _, id := range []string{"", "not-a-uuid"} {
+			params := gin.Params{{Key: "event_id", Value: id}, {Key: "participant_id", Value: sc.p[0].ID.String()}}
+
+			w := performRequest(t, http.MethodGet, s.handler.GetParticipantAssignment, params, "", nil)
+			assert.Equal(t, http.StatusBadRequest, w.Code, "assignment, event id %q", id)
+			assert.Equal(t, "INVALID_EVENT_ID", jsonBody(t, w)["code"], "assignment, event id %q", id)
+
+			w = performRequest(t, http.MethodPost, s.handler.SubmitRankingVotes, params, "", body)
+			assert.Equal(t, http.StatusBadRequest, w.Code, "ranking, event id %q", id)
+			assert.Equal(t, "INVALID_EVENT_ID", jsonBody(t, w)["code"], "ranking, event id %q", id)
+		}
+		assert.Empty(t, s.voteRepo.replaceCalls)
+	})
+}

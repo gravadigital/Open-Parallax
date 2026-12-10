@@ -42,12 +42,26 @@ type eventLookup interface {
 	GetByID(id string) (*event.Event, error)
 }
 
-// respondInvalidEventID answers an event id that is not a UUID (EVE-E21).
+// respondInvalidEventID answers an event id that is missing or is not a UUID (EVE-E21), with the
+// same body as RequireWellFormedIDs.
 func respondInvalidEventID(c *gin.Context) {
-	c.JSON(http.StatusBadRequest, gin.H{
-		"error": "Invalid event ID format",
-		"code":  "INVALID_EVENT_ID",
-	})
+	auth.RespondInvalidEventID(c)
+}
+
+// wellFormedParticipantPath checks the identifiers of a participant's own operation before
+// anything else: a missing or malformed event id answers 400 INVALID_EVENT_ID (EVE-E21) and a
+// malformed participant id 400 «Invalid participant_id format» (VOT-E14). It reports whether the
+// request may go on.
+func wellFormedParticipantPath(c *gin.Context, eventID, participantID string) bool {
+	if _, err := uuid.Parse(eventID); err != nil {
+		respondInvalidEventID(c)
+		return false
+	}
+	if _, err := uuid.Parse(participantID); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid participant_id format"})
+		return false
+	}
+	return true
 }
 
 // respondInvalidSession answers like the authentication middleware does to a session that is not

@@ -226,10 +226,12 @@ func main() {
 				auth.RequireEventOwner(eventRepo),
 				eventHandler.GetEventParticipants)
 
-			// Upload a proposal - Only the participant themselves (INS-E18). On these three the event
-			// must exist and be visible before the permission (EVE-E22); the draft never looks the
-			// event up: a missing or hidden one has no assignment (VOT-E9).
+			// Upload a proposal - Only the participant themselves (INS-E18). On the participant's own
+			// operations the identifiers' format comes first (EVE-E21); on these three the event
+			// must then exist and be visible before the permission (EVE-E22); the draft never looks
+			// the event up: a missing or hidden one has no assignment (VOT-E9).
 			events.POST("/:event_id/participant/:participant_id/attachment",
+				auth.RequireWellFormedIDs(),
 				auth.RequireVisibleEvent(eventRepo),
 				auth.RequireSelfParticipant(),
 				attachmentHandler.UploadAttachment)
@@ -259,21 +261,25 @@ func main() {
 
 			// Get participant assignment - Only the participant themselves (INS-E18)
 			events.GET("/:event_id/participants/:participant_id/assignment",
+				auth.RequireWellFormedIDs(),
 				auth.RequireVisibleEvent(eventRepo),
 				auth.RequireSelfParticipant(),
 				distributedVoteHandler.GetParticipantAssignment)
 
 			// Submit ranking votes - Only the participant themselves (INS-E18)
 			events.POST("/:event_id/participants/:participant_id/ranking-votes",
+				auth.RequireWellFormedIDs(),
 				auth.RequireVisibleEvent(eventRepo),
 				auth.RequireSelfParticipant(),
 				distributedVoteHandler.SubmitRankingVotes)
 
 			// Vote draft - save/restore partial ranking selections before submit; only the participant themselves (INS-E18)
 			events.PUT("/:event_id/participants/:participant_id/vote-draft",
+				auth.RequireWellFormedIDs(),
 				auth.RequireSelfParticipant(),
 				voteDraftHandler.SaveDraft)
 			events.GET("/:event_id/participants/:participant_id/vote-draft",
+				auth.RequireWellFormedIDs(),
 				auth.RequireSelfParticipant(),
 				voteDraftHandler.GetDraft)
 

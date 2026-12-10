@@ -154,13 +154,16 @@ func TestRequireEventOwner_HiddenEventLooksMissing(t *testing.T) {
 }
 
 // participantRouter mounts the operations a participant makes on their own behalf as main does:
-// the event is looked up first, then RequireSelfParticipant (INS-E18), then the handler.
+// the identifiers' format first (EVE-E21), then the event is looked up (EVE-E22), then
+// RequireSelfParticipant (INS-E18), then the handler. The vote draft does the same without
+// looking the event up.
 func participantRouter(evt *event.Event) *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
 	ok := func(c *gin.Context) { c.Status(http.StatusOK) }
 	g := r.Group("/events", JWTAuthMiddleware())
-	g.POST("/:event_id/participants/:participant_id/attachment", RequireVisibleEvent(oneEvent{evt: evt}), RequireSelfParticipant(), ok)
+	g.POST("/:event_id/participants/:participant_id/attachment", RequireWellFormedIDs(), RequireVisibleEvent(oneEvent{evt: evt}), RequireSelfParticipant(), ok)
+	g.POST("/:event_id/participants/:participant_id/vote-draft", RequireWellFormedIDs(), RequireSelfParticipant(), ok)
 	return r
 }
 
@@ -197,9 +200,44 @@ func TestRequireVisibleEvent_BeforeThePermission(t *testing.T) {
 		assert.Equal(t, http.StatusOK, status)
 	})
 
-	t.Run("[EVE-E21] a malformed event id is left to the operation", func(t *testing.T) {
+}
+
+func TestRequireWellFormedIDs_BeforeTheEventAndThePermission(t *testing.T) {
+	author := uuid.New()
+	hidden := &event.Event{ID: uuid.New(), AuthorID: author, Stage: event.StageCreation}
+
+	t.Run("[EVE-E21] a missing or malformed event id answers 400 INVALID_EVENT_ID before the event is looked up and before the permission, to anyone", func(t *testing.T) {
 		caller := uuid.New()
-		status, _ := postAs(t, participantRouter(hidden), "not-a-uuid", "participants/"+caller.String()+"/attachment", caller, participant.RoleParticipant)
-		assert.Equal(t, http.StatusOK, status)
+		for _, op := range []string{"attachment", "vote-draft"} {
+			for _, id := range []string{"not-a-uuid", ""} {
+				for _, target := range []string{caller.String(), uuid.NewString()} {
+					for _, role := range []participant.Role{participant.RoleParticipant, participant.RoleAdmin} {
+						status, body := postRaw(t, participantRouter(hidden), id, "participants/"+target+"/"+op, caller, role)
+						assert.Equal(t, http.StatusBadRequest, status, "%s, event id %q, role %s", op, id, role)
+						assert.JSONEq(t, `{"error":"Invalid event ID format","code":"INVALID_EVENT_ID"}`, body, "%s, event id %q, role %s", op, id, role)
+					}
+				}
+			}
+		}
+	})
+
+	t.Run("[EVE-E21][INS-E18] a malformed participant id answers 400 BAD_REQUEST before a missing or hidden event is looked up", func(t *testing.T) {
+		for _, eventID := range []string{hidden.ID.String(), uuid.NewString()} {
+			for _, id := range []string{"not-a-uuid", ""} {
+				status, body := postAs(t, participantRouter(hidden), eventID, "participants/"+id+"/attachment", uuid.New(), participant.RoleParticipant)
+				assert.Equal(t, http.StatusBadRequest, status, "participant id %q", id)
+				assert.Equal(t, "BAD_REQUEST", body["error"], "participant id %q", id)
+				assert.NotEmpty(t, body["message"], "participant id %q", id)
+			}
+		}
+	})
+
+	t.Run("[EVE-E22] a well-formed id of a missing or hidden event still answers 404 EVENT_NOT_FOUND", func(t *testing.T) {
+		caller := uuid.New()
+		for _, eventID := range []string{hidden.ID.String(), uuid.NewString()} {
+			status, body := postRaw(t, participantRouter(hidden), eventID, "participants/"+caller.String()+"/attachment", caller, participant.RoleParticipant)
+			assert.Equal(t, http.StatusNotFound, status)
+			assert.JSONEq(t, `{"error":"Event not found","code":"EVENT_NOT_FOUND"}`, body)
+		}
 	})
 }

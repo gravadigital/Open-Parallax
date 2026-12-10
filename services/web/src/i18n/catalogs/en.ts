@@ -1239,7 +1239,7 @@ export const en: Catalog = {
     UNAUTHORIZED_ACCESS: "You don't have access to this resource.",
     UPDATE_ERROR: "We couldn't save the changes. Please try again.",
     USERNAME_ALREADY_EXISTS: 'That username is already taken. Choose another one.',
-    TOO_MANY_REQUESTS: 'Too many attempts. Wait a minute and try again.',
+    TOO_MANY_REQUESTS: 'Too many attempts. Wait a minute.',
     VERIFICATION_EMAIL_TOO_SOON: 'Wait a moment before asking for another link.',
     USER_NOT_FOUND: "We couldn't find this account.",
     VALIDATION_FAILED: 'Some of the data is not valid. Review it and try again.',

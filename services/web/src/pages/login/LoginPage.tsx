@@ -20,6 +20,7 @@ const LOGIN_ERROR_CODES = [
   'OAUTH_ACCOUNT_NO_PASSWORD',
   'ACCOUNT_NO_PASSWORD',
   'INVALID_PAYLOAD',
+  'TOO_MANY_REQUESTS', // ACC-E25
 ];
 
 const LoginPage: React.FC = () => {

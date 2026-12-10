@@ -103,6 +103,15 @@ describe('RegisterPage', () => {
     expect(sessionStorage.getItem('verificationSentTo')).toBeNull();
   });
 
+  it('[ACC-E26] demasiados intentos: lo dice y la cuenta no se creó', async () => {
+    createUser.mockRejectedValue(apiErr(429, 'TOO_MANY_REQUESTS'));
+    const view = renderRegister();
+    fillAndSubmit();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Demasiados intentos. Espera un minuto.');
+    expect(view.auth.login).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem('verificationSentTo')).toBeNull();
+  });
+
   it('TS-32: validación', () => {
     renderRegister();
     userEvent.type(emailField(), 'ana@example.com');

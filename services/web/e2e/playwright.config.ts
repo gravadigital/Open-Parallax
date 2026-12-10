@@ -18,5 +18,15 @@ export default defineConfig({
     trace: 'retain-on-failure',
   },
   outputDir: '/tmp/playwright-results',
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  projects: [
+    { name: 'chromium', use: { ...devices['Desktop Chrome'] }, testIgnore: /rate-limits\.spec\.ts/ },
+    // The browser's client uses the attempt limits up on purpose (ACC-E25 to ACC-E27): it runs
+    // after everything else, so no other spec signs in, signs up or recovers during that minute.
+    {
+      name: 'access-limits',
+      use: { ...devices['Desktop Chrome'] },
+      testMatch: /rate-limits\.spec\.ts/,
+      dependencies: ['chromium'],
+    },
+  ],
 });

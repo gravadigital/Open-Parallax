@@ -1240,7 +1240,7 @@ export const es = {
     UNAUTHORIZED_ACCESS: 'No tienes acceso a este recurso.',
     UPDATE_ERROR: 'No pudimos guardar los cambios. Inténtalo de nuevo.',
     USERNAME_ALREADY_EXISTS: 'Ese nombre de usuario ya está en uso. Elige otro.',
-    TOO_MANY_REQUESTS: 'Hiciste demasiados intentos. Espera un minuto y vuelve a intentarlo.',
+    TOO_MANY_REQUESTS: 'Demasiados intentos. Espera un minuto.',
     VERIFICATION_EMAIL_TOO_SOON: 'Espera un momento antes de pedir otro enlace.',
     USER_NOT_FOUND: 'No encontramos esta cuenta.',
     VALIDATION_FAILED: 'Algunos datos no son válidos. Revísalos e inténtalo de nuevo.',

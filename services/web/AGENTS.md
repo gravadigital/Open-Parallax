@@ -46,7 +46,7 @@ check the official documentation for the stable version and its recommended prac
 - `src/services/api.ts`, `src/config/api.ts`: the HTTP client and the mapping of the api's JSON.
 - `src/context/`: session (`AuthContext`) and unread notifications.
 - `src/i18n/`: catalogs and the provider.
-- `e2e/`: Playwright tests (`tests/`), with its own `package.json`. `tests/accounts.ts` makes accounts through the api and reads the email verification links from Mailpit (`MAILPIT_URL`): an account registers in an event only with its email verified (DEC-16).
+- `e2e/`: Playwright tests (`tests/`), with its own `package.json`; `tests/rate-limits.spec.ts` runs in its own project after the rest (it uses the browser's attempt limits up). `tests/accounts.ts` makes accounts through the api and reads the email verification links from Mailpit (`MAILPIT_URL`): an account registers in an event only with its email verified (DEC-16).
 - `Dockerfile`; `docker/`: the nginx config and the runtime-config script.
 
 ## Canonical examples
@@ -64,4 +64,4 @@ check the official documentation for the stable version and its recommended prac
 One line per mistake that showed up twice (in verification, in CI or in review).
 
 - Every visible text goes through the catalogs (`t(...)`): a literal in JSX fails the lint, and every api error code must have its translation (`src/i18n/catalog.test.ts`).
-- Running the end-to-end suite several times in a row against the same api trips the per-client limit on verifying the email and asking for another link (ACC-E24): sign-up and verification tests then fail. `make down` before running it again.
+- Running the end-to-end suite several times in a row against the same api trips the per-client limits on verifying the email, signing in, signing up and recovering (ACC-E24 to ACC-E27): sign-up, login and verification tests then fail. `make down` before running it again.

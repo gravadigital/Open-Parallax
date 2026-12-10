@@ -156,6 +156,15 @@ describe('LoginPage', () => {
     expect(submit()).toBeEnabled();
   });
 
+  it('[ACC-E25] demasiados intentos: lo dice y no inicia sesión', async () => {
+    authenticate.mockRejectedValue(apiErr(429, 'TOO_MANY_REQUESTS'));
+    const view = renderLogin();
+    fillAndSubmit();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Demasiados intentos. Espera un minuto.');
+    expect(view.auth.login).not.toHaveBeenCalled();
+    expect(submit()).toBeEnabled();
+  });
+
   it('TS-21: cuenta de Google sin contraseña', async () => {
     authenticate.mockRejectedValue(apiErr(401, 'OAUTH_ACCOUNT_NO_PASSWORD'));
     renderLogin();

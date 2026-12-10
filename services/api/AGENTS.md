@@ -70,3 +70,4 @@ One line per mistake that showed up twice (in verification, in CI or in review).
 
 - A rule enforced both in Go and in a trigger (conflict of interest, assignment size) must change in both places in the same change; a trigger violation reaches the client as a generic 500.
 - Adding a method to a repository interface means adding it to the mock in `mocks_repository_test.go`, or the package stops compiling.
+- An error response never carries `err.Error()` of an internal error (database, storage, email, token parsing, a library): log it with `"error", err` and answer the code and a fixed message (NFR-04). Only the validation detail of the request (Gin binding, domain `Validate`) goes in `details`.

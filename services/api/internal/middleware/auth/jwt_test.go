@@ -107,3 +107,20 @@ func TestJWTAuthMiddleware_StillRejects(t *testing.T) {
 	assert.Equal(t, http.StatusUnauthorized, w.Code)
 	assert.Contains(t, w.Body.String(), "Invalid Authorization header format")
 }
+
+func TestJWTAuthMiddleware_RejectsUnreadableTokensWithAFixedMessage(t *testing.T) {
+	r := probeRouter(JWTAuthMiddleware())
+	cases := map[string]string{
+		"not a jwt":       "Bearer not-a-jwt",
+		"wrong signature": "Bearer " + signed(t, jwt.SigningMethodHS256, []byte("otro-secreto"), time.Now().Add(time.Hour)),
+		"expired":         "Bearer " + signed(t, jwt.SigningMethodHS256, jwtSecret, time.Now().Add(-time.Hour)),
+		"alg none":        "Bearer " + signed(t, jwt.SigningMethodNone, jwt.UnsafeAllowNoneSignatureType, time.Now().Add(time.Hour)),
+	}
+	for name, header := range cases {
+		t.Run("[NFR-04][652-AC-01][ACC-E13] "+name+": 401 whose message does not describe the parsing error", func(t *testing.T) {
+			w := doProbe(r, header)
+			assert.Equal(t, http.StatusUnauthorized, w.Code)
+			assert.JSONEq(t, `{"error":"UNAUTHORIZED","message":"Invalid token"}`, w.Body.String())
+		})
+	}
+}

@@ -29,6 +29,10 @@ type userMailer interface {
 	SendPasswordResetEmail(toEmail, resetURL string) error
 }
 
+// invalidPasswordMessage is the only text INVALID_PASSWORD answers (ACC-E2): the reason the
+// hashing library gives stays in the log (NFR-04).
+const invalidPasswordMessage = "The password must have at least 8 characters and at most 72 bytes"
+
 type UserHandler struct {
 	userRepo  postgres.UserRepository
 	eventRepo postgres.EventRepository
@@ -135,9 +139,9 @@ func (h *UserHandler) CreateUser(c *gin.Context) {
 
 	// Hash password
 	if err := user.SetPassword(req.Password); err != nil {
-		h.log.Error("failed to hash password", "error", err)
+		h.log.Warn("password rejected", "error", err)
 		c.JSON(http.StatusBadRequest, gin.H{
-			"error": err.Error(),
+			"error": invalidPasswordMessage,
 			"code":  "INVALID_PASSWORD",
 		})
 		return
@@ -638,8 +642,9 @@ func (h *UserHandler) ResetPassword(c *gin.Context) {
 	}
 
 	if err := user.SetPassword(req.Password); err != nil {
+		h.log.Warn("password rejected", "error", err)
 		c.JSON(http.StatusBadRequest, gin.H{
-			"error": err.Error(),
+			"error": invalidPasswordMessage,
 			"code":  "INVALID_PASSWORD",
 		})
 		return

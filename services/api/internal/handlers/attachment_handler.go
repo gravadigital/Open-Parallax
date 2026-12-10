@@ -213,9 +213,8 @@ func (h *AttachmentHandler) UploadAttachment(c *gin.Context) {
 	if err != nil {
 		h.log.Warn("no file provided in request", "error", err)
 		c.JSON(http.StatusBadRequest, gin.H{
-			"error":   "No file provided",
-			"code":    "NO_FILE",
-			"details": err.Error(),
+			"error": "No file provided",
+			"code":  "NO_FILE",
 		})
 		return
 	}

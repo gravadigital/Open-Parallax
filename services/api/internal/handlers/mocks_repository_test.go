@@ -484,6 +484,7 @@ type mockAttachmentRepository struct {
 	attachments   map[string]*attachment.Attachment
 	byEvent       map[string][]*attachment.Attachment
 	getByEventErr error
+	getByIDErr    error
 	createErr     error
 	// lookupSeesNothing hides saved proposals from GetByParticipantAndEventIDs, as when two uploads
 	// race past the Go check; Create still enforces one per participant and event, like the database.
@@ -517,6 +518,9 @@ func (m *mockAttachmentRepository) Create(a *attachment.Attachment) error {
 }
 
 func (m *mockAttachmentRepository) GetByID(id string) (*attachment.Attachment, error) {
+	if m.getByIDErr != nil {
+		return nil, m.getByIDErr
+	}
 	a, ok := m.attachments[id]
 	if !ok {
 		return nil, fmt.Errorf("attachment not found: %s", id)

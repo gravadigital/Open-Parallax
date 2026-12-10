@@ -9,6 +9,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 	"github.com/gravadigital/openparallax/api/internal/domain/participant"
+	"github.com/gravadigital/openparallax/api/internal/logger"
 )
 
 // jwtSecret signs and verifies tokens. It has no default: main sets it from JWT_SECRET via
@@ -158,7 +159,7 @@ func JWTAuthMiddleware() gin.HandlerFunc {
 		authHeader := c.GetHeader("Authorization")
 		if authHeader == "" {
 			c.JSON(401, gin.H{
-				"error": "UNAUTHORIZED",
+				"error":   "UNAUTHORIZED",
 				"message": "Missing Authorization header",
 			})
 			c.Abort()
@@ -169,7 +170,7 @@ func JWTAuthMiddleware() gin.HandlerFunc {
 		tokenString, ok := bearerToken(authHeader)
 		if !ok {
 			c.JSON(401, gin.H{
-				"error": "UNAUTHORIZED",
+				"error":   "UNAUTHORIZED",
 				"message": "Invalid Authorization header format. Expected: Bearer <token>",
 			})
 			c.Abort()
@@ -179,9 +180,11 @@ func JWTAuthMiddleware() gin.HandlerFunc {
 		// Validate token
 		claims, err := ValidateToken(tokenString)
 		if err != nil {
+			// The parser's reason stays in the log: the response never describes it (NFR-04).
+			logger.WithContext("component", "auth").Warn("session token rejected", "error", err)
 			c.JSON(401, gin.H{
-				"error": "UNAUTHORIZED",
-				"message": fmt.Sprintf("Invalid token: %v", err),
+				"error":   "UNAUTHORIZED",
+				"message": "Invalid token",
 			})
 			c.Abort()
 			return

@@ -249,9 +249,8 @@ func (h *DistributedVoteHandler) CreateVotingConfiguration(c *gin.Context) {
 	if err := h.configRepo.Create(config); err != nil {
 		h.log.Error("failed to save voting configuration", "event_id", eventID, "config_id", config.ID, "error", err)
 		c.JSON(http.StatusInternalServerError, gin.H{
-			"error":   "Failed to save voting configuration",
-			"code":    "DB_SAVE_ERROR",
-			"details": err.Error(),
+			"error": "Failed to save voting configuration",
+			"code":  "DB_SAVE_ERROR",
 		})
 		return
 	}
@@ -406,9 +405,8 @@ func (h *DistributedVoteHandler) GenerateAssignments(c *gin.Context) {
 	if err != nil {
 		h.log.Error("failed to generate assignments", "event_id", eventID, "error", err)
 		c.JSON(http.StatusInternalServerError, gin.H{
-			"error":   "Failed to generate assignments",
-			"code":    "GENERATION_FAILED",
-			"details": err.Error(),
+			"error": "Failed to generate assignments",
+			"code":  "GENERATION_FAILED",
 		})
 		return
 	}
@@ -423,9 +421,8 @@ func (h *DistributedVoteHandler) GenerateAssignments(c *gin.Context) {
 				"participant_id", assignment.ParticipantID,
 				"error", err)
 			c.JSON(http.StatusInternalServerError, gin.H{
-				"error":   "Failed to save assignment",
-				"code":    "DB_SAVE_ERROR",
-				"details": err.Error(),
+				"error": "Failed to save assignment",
+				"code":  "DB_SAVE_ERROR",
 			})
 			return
 		}
@@ -1006,8 +1003,7 @@ func (h *DistributedVoteHandler) GetDistributedResults(c *gin.Context) {
 	if err != nil {
 		h.log.Error("failed to calculate or save voting results", "event_id", eventID, "error", err)
 		c.JSON(http.StatusInternalServerError, gin.H{
-			"error":   "Failed to calculate results",
-			"details": err.Error(),
+			"error": "Failed to calculate results",
 		})
 		return
 	}

@@ -1080,6 +1080,7 @@ export const es = {
     ranking: 'Ranking completo',
     rankingFinal: 'Ranking final',
     stats: '{participants} participantes · {evaluations}',
+    statsParticipants: '{participants} participantes',
     you: 'Tú',
     evaluations: plural({ one: '{count} evaluación', other: '{count} evaluaciones' }),
     loading: 'Cargando resultados…',

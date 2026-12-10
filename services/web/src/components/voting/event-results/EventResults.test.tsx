@@ -113,6 +113,7 @@ describe('EventResults', () => {
     getResults.mockResolvedValue({
       ...results,
       global_ranking: undefined,
+      total_votes: undefined,
       adjusted_ranking: [
         ...results.adjusted_ranking.filter((x) => x.attachment_id !== 'a-1' && x.attachment_id !== 'a-5'),
         publicUnranked('a-1', 'u-1', 'Ana Pérez', 'afiche.pdf'),
@@ -122,6 +123,8 @@ describe('EventResults', () => {
     renderWithProviders(<EventResults eventId="e-1" currentUserId="u-7" />);
     expect(await screen.findByText('Sin posición')).toBeInTheDocument();
     expect(screen.getByText('Estas propuestas no tienen posición en el ranking.')).toBeInTheDocument();
+    expect(screen.getByText('5 participantes')).toBeInTheDocument();
+    expect(screen.queryByText(/participantes · \d+ evaluaci/)).not.toBeInTheDocument();
     expect(screen.getByText('Ana Pérez · afiche.pdf')).toBeInTheDocument();
     expect(screen.getByText('Eva Torres · cielo.gif')).toBeInTheDocument();
     expect(within(screen.getByRole('list', { name: 'Ranking final' })).getAllByRole('listitem')).toHaveLength(3);
@@ -178,6 +181,7 @@ describe('EventResults', () => {
     renderWithProviders(<EventResults eventId="e-1" currentUserId={null} />);
     expect(await screen.findByText('Fuera del ranking')).toBeInTheDocument();
     expect(screen.getByText('Sin evaluaciones')).toBeInTheDocument();
+    expect(screen.getByText('5 participantes · 12 evaluaciones')).toBeInTheDocument();
     expect(screen.getByText('Ana Pérez · afiche.pdf')).toBeInTheDocument();
     expect(screen.getByText('Iván Gil · nube.pdf')).toBeInTheDocument();
     expect(screen.queryByText('Sin posición')).not.toBeInTheDocument();

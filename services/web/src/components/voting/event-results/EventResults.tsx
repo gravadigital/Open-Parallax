@@ -136,10 +136,12 @@ const EventResults: React.FC<EventResultsProps> = ({
       <div className="vt-event-results__header">
         <h2 className="vt-event-results__title">{t('results.rankingFinal')}</h2>
         <p className="vt-event-results__stats">
-          {t('results.stats', {
-            participants: state.results.total_participants,
-            evaluations: t('results.evaluations', { count: state.results.total_votes }),
-          })}
+          {state.results.total_votes === undefined
+            ? t('results.statsParticipants', { participants: state.results.total_participants })
+            : t('results.stats', {
+                participants: state.results.total_participants,
+                evaluations: t('results.evaluations', { count: state.results.total_votes }),
+              })}
         </p>
       </div>
       <p className="vt-event-results__note">{t('results.adjustmentNote')}</p>

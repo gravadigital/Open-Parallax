@@ -1080,6 +1080,7 @@ export const en: Catalog = {
     ranking: 'Full ranking',
     rankingFinal: 'Final ranking',
     stats: '{participants} participants · {evaluations}',
+    statsParticipants: '{participants} participants',
     you: 'You',
     evaluations: plural({ one: '{count} review', other: '{count} reviews' }),
     loading: 'Loading results…',

@@ -281,7 +281,7 @@ export interface VotingResults {
   participant_qualities: { [participantId: string]: number };
   adjusted_ranking: AttachmentResult[];
   total_participants: number;
-  total_votes: number;
+  total_votes?: number;                     // Only for the event's author and the admins (RES-05)
   attachments_per_evaluator: number;
   calculated_at: string;
   updated_at?: string;

@@ -2,7 +2,7 @@ openapi: 3.0.3
 
 info:
   title: OpenParallax API
-  version: 1.13.1
+  version: 1.14.0
   description: |
     API de OpenParallax, plataforma de asignación de recursos escasos por revisión distribuida entre pares.
 
@@ -2268,7 +2268,7 @@ paths:
       description: |
         Devuelve el ranking ajustado por el sistema de incentivos (`adjusted_ranking`), que es
         **el ranking oficial** (DEC-02), y, solo al autor del evento y a los admins, el ranking
-        global (`global_ranking`, por puntaje MBC) (DEC-27). Lo que se ve depende de quién pide
+        global (`global_ranking`, por puntaje MBC) (DEC-29). Lo que se ve depende de quién pide
         (token opcional):
 
         - **Autor del evento o admin:** todo, como se guardó: `global_ranking` y
@@ -2283,8 +2283,9 @@ paths:
           La propuesta propia del usuario autenticado llega completa, en su lugar de esa lista.
 
         No incluye la calidad Q de los evaluadores (`participant_qualities`): el Q de cada
-        persona no es público. Los totales (`total_participants`, `total_votes`) llegan a
-        todos. Un evento en `creation` ajeno responde como uno inexistente,
+        persona no es público. `total_participants` llega a todos; `total_votes`, solo al autor
+        del evento y a los admins: restándole los votos de las propuestas con posición se
+        deducía cuántos recibieron las que no la tienen (DEC-29). Un evento en `creation` ajeno responde como uno inexistente,
         `404 EVENT_NOT_FOUND`, antes de mirar la etapa (EVE-E22).
 
         **Solo lectura:** devuelve la fila guardada en `voting_results` (calculada al entrar a
@@ -2317,14 +2318,14 @@ paths:
                       event_id: { type: string, format: uuid }
                       global_ranking:
                         type: array
-                        description: Solo para el autor del evento y los admins (DEC-27)
+                        description: Solo para el autor del evento y los admins (DEC-29)
                         items: { $ref: '#/components/schemas/AttachmentResult' }
                       adjusted_ranking:
                         type: array
                         description: 'Para quien no es el autor ni admin, con los campos reducidos que dice la descripción (RES-05)'
                         items: { $ref: '#/components/schemas/AttachmentResult' }
                       total_participants: { type: integer }
-                      total_votes: { type: integer }
+                      total_votes: { type: integer, description: Solo para el autor del evento y los admins (DEC-29) }
                       attachments_per_evaluator: { type: integer }
                       calculated_at: { type: string, format: date-time }
                       updated_at: { type: string, format: date-time }
@@ -2399,18 +2400,17 @@ paths:
       tags: [vote]
       summary: Estadísticas de avance de la votación
       description: |
-        Progreso de la votación sin recalcular resultados. Un evento inexistente o en `creation`
-        ajeno responde `404 EVENT_NOT_FOUND` (EVE-E22); un `event_id` que no es UUID,
-        `400 INVALID_EVENT_ID` (EVE-E21).
+        Progreso de la votación sin recalcular resultados: sus conteos y quién envió su ranking.
+        **Solo el autor del evento o un `admin`** (`RequireEventOwner`, como el resto de la
+        gestión; VOT-10, DEC-29): sin sesión responde `401` (ACC-E13) y cualquier otra cuenta
+        `403 FORBIDDEN` (EVE-E20). Un evento inexistente o en `creation` ajeno responde
+        `404 EVENT_NOT_FOUND` antes del permiso (EVE-E22); para un admin lo responde el handler,
+        porque el middleware no lo busca. Un `event_id` que no es UUID responde `400`: `BAD_REQUEST`
+        del middleware de permisos, o `INVALID_EVENT_ID` para un admin (EVE-E21).
 
         No informa la calidad de los evaluadores (ni la media ni cuántos son buenos o malos):
         la calidad Q no se publica (DEC-04); el autor o un `admin` la ve al recalcular los
         resultados (RES-06).
-
-        **Público (sin sesión)**: los visitantes anónimos ven el avance de la votación, pero
-        quién envió su ranking (`participant_voting_status`) solo llega si quien consulta es el
-        autor del evento o un `admin` (token opcional; VOT-10, DEC-27).
-      security: []
       parameters:
         - $ref: '#/components/parameters/EventId'
       responses:
@@ -2437,11 +2437,17 @@ paths:
                       participant_voting_status:
                         type: object
                         additionalProperties: { type: boolean }
-                        description: 'UUID del participante → si ya envió su ranking. Solo para el autor del evento y los admins; para los demás se omite'
+                        description: 'UUID del participante → si ya envió su ranking'
         '400':
           x-failure: [EVE-E21]
-          description: '`event_id` ausente (`{error}`), o `INVALID_EVENT_ID` (forma ApiError) si no es UUID'
+          description: '`BAD_REQUEST` (id con formato inválido, del middleware de permisos); para un admin, `event_id` ausente (`{error}`) o `INVALID_EVENT_ID` (forma ApiError) si no es UUID'
           content: { application/json: { schema: { $ref: '#/components/schemas/LegacyError' } } }
+        '401':
+          $ref: '#/components/responses/MiddlewareUnauthorized'
+          x-failure: [ACC-E13]
+        '403':
+          $ref: '#/components/responses/MiddlewareForbidden'
+          x-failure: [EVE-E20]
         '404':
           x-failure: [EVE-E22]
           description: '`EVENT_NOT_FOUND` (forma A) — el evento no existe, o está en `creation` y quien consulta no es su autor ni `admin`'

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -16,12 +17,19 @@ import (
 )
 
 // fakeMailer stands in for the SMTP server: it records the verification emails or fails them.
+// The password reset emails are sent outside the request (ACC-05), so it is safe for goroutines.
 type fakeMailer struct {
+	mu      sync.Mutex
 	enabled bool
 	sendErr error
 	sent    []sentVerification
 	// resetURLs are the links of the password reset emails sent, in order.
 	resetURLs []string
+	// resetErr fails every password reset email; resetGate, when set, holds each one until it is closed.
+	resetErr  error
+	resetGate chan struct{}
+	// resetTried is signaled after every password reset email, sent or failed.
+	resetTried chan struct{}
 }
 
 type sentVerification struct {
@@ -40,8 +48,42 @@ func (m *fakeMailer) SendEmailVerification(to, verifyURL string, ttlHours int) e
 }
 
 func (m *fakeMailer) SendPasswordResetEmail(_, resetURL string) error {
+	if m.resetGate != nil {
+		<-m.resetGate
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	defer func() { m.tried() <- struct{}{} }()
+	if m.resetErr != nil {
+		return m.resetErr
+	}
 	m.resetURLs = append(m.resetURLs, resetURL)
 	return nil
+}
+
+// tried returns the channel of attempted password reset emails; call it with mu held.
+func (m *fakeMailer) tried() chan struct{} {
+	if m.resetTried == nil {
+		m.resetTried = make(chan struct{}, 64)
+	}
+	return m.resetTried
+}
+
+// waitResetEmail waits until a password reset email was attempted (sent or failed) and returns
+// the links sent so far.
+func (m *fakeMailer) waitResetEmail(t *testing.T) []string {
+	t.Helper()
+	m.mu.Lock()
+	ch := m.tried()
+	m.mu.Unlock()
+	select {
+	case <-ch:
+	case <-time.After(5 * time.Second):
+		t.Fatal("no password reset email was attempted")
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return append([]string(nil), m.resetURLs...)
 }
 
 // tokenOf extracts the token of a verification URL.

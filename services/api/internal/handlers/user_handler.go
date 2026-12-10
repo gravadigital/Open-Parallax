@@ -219,39 +219,15 @@ func (h *UserHandler) AuthenticateUser(c *gin.Context) {
 		return
 	}
 
-	// Try to find existing user
+	// ACC-E4: a missing account, an account without a password (Google, or created by an event
+	// sign-up) and a wrong password get one and the same answer, so nobody learns which emails have
+	// an account or of which kind (DEC-24). The password is checked in every case, at the same cost.
 	existingUser, err := h.userRepo.GetByEmail(req.Email)
 	if err != nil || existingUser == nil {
-		h.log.Warn("authentication failed: user not found", "email", req.Email)
-		c.JSON(http.StatusUnauthorized, gin.H{
-			"error": "Invalid email or password",
-			"code":  "INVALID_CREDENTIALS",
-		})
-		return
+		existingUser = &participant.User{}
 	}
-
-	// A user without a password is either a Google account or someone created by signing up to
-	// an event without an account (RegisterParticipant): only the first one can use Google.
-	if existingUser.PasswordHash == nil {
-		if existingUser.GoogleID != nil {
-			h.log.Warn("authentication failed: user has no password (OAuth account)", "email", req.Email)
-			c.JSON(http.StatusUnauthorized, gin.H{
-				"error": "This account was created with Google. Please use the 'Continue with Google' button to sign in.",
-				"code":  "OAUTH_ACCOUNT_NO_PASSWORD",
-			})
-			return
-		}
-		h.log.Warn("authentication failed: user has no password yet (created by an event sign-up)", "email", req.Email)
-		c.JSON(http.StatusUnauthorized, gin.H{
-			"error": "This account has no password yet. Use 'Forgot your password?' to create one.",
-			"code":  "ACCOUNT_NO_PASSWORD",
-		})
-		return
-	}
-
-	// Verify password
 	if !existingUser.CheckPassword(req.Password) {
-		h.log.Warn("authentication failed: invalid password", "email", req.Email)
+		h.log.Warn("authentication failed: no account, no password or a wrong password", "email", req.Email)
 		c.JSON(http.StatusUnauthorized, gin.H{
 			"error": "Invalid email or password",
 			"code":  "INVALID_CREDENTIALS",
@@ -607,11 +583,20 @@ func (h *UserHandler) ForgotPassword(c *gin.Context) {
 		return
 	}
 
+	// ACC-05: the email goes out after the answer, so the request takes the same whether the
+	// account exists or not (DEC-24). If it cannot be sent, nobody can be told: it is logged (ACC-E28).
 	resetURL := h.config.Server.FrontendURL + "/reset-password?token=" + token
-	if err := h.emailService.SendPasswordResetEmail(user.Email, resetURL); err != nil {
-		h.log.Error("failed to send password reset email", "email", user.Email, "error", err)
+	if !h.emailService.Enabled() {
+		h.log.Warn("password reset email not sent: emails are disabled", "user_id", user.ID)
 	} else {
-		h.log.Info("password reset email sent", "email", user.Email)
+		userID, toEmail := user.ID, user.Email
+		go func() {
+			if err := h.emailService.SendPasswordResetEmail(toEmail, resetURL); err != nil {
+				h.log.Error("failed to send password reset email", "user_id", userID, "error", err)
+			} else {
+				h.log.Info("password reset email sent", "user_id", userID)
+			}
+		}()
 	}
 	c.JSON(http.StatusOK, gin.H{"message": "If that email is registered, a reset link has been sent."})
 }

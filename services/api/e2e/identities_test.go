@@ -105,8 +105,16 @@ func TestPasswordRecoveryByEmail(t *testing.T) {
 func testPasswordRecoveryByEmail(t *testing.T) {
 	u := signUp(t, "Olvidadiza")
 
+	// ACC-05: the answer is the same, and the email arrives afterwards (the request does not wait).
 	r := do(t, http.MethodPost, "/api/v1/users/forgot-password", "", map[string]any{"email": u.Email})
 	expect(t, r, http.StatusOK, "forgot password")
+	unknown := do(t, http.MethodPost, "/api/v1/users/forgot-password", "", map[string]any{
+		"email": strings.ToLower(unique("nadie")) + "@example.com",
+	})
+	expect(t, unknown, http.StatusOK, "forgot password of an unknown email")
+	if string(r.Raw) != string(unknown.Raw) {
+		t.Fatalf("forgot password: want the same answer for an unknown email, got %s and %s", r.Raw, unknown.Raw)
+	}
 
 	body := mailTo(t, u.Email, "Recuperación de contraseña")
 	m := resetToken.FindStringSubmatch(body)

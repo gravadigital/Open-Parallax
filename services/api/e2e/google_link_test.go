@@ -4,6 +4,7 @@ package e2e
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -11,7 +12,7 @@ import (
 // Google (the fake of docker-compose.test.yml). The account becomes the owner's and the password
 // stops working; a second Google identity with the same email is refused.
 func TestGoogleLinkRemovesThePassword(t *testing.T) {
-	t.Run("[ACC-04][ACC-E5][ACC-E16] the Google sign-in of the email's owner removes the password, and another Google identity is refused", testGoogleLinkRemovesThePassword)
+	t.Run("[ACC-04][ACC-E4][ACC-E16] the Google sign-in of the email's owner removes the password, and another Google identity is refused", testGoogleLinkRemovesThePassword)
 }
 
 func testGoogleLinkRemovesThePassword(t *testing.T) {
@@ -32,13 +33,18 @@ func testGoogleLinkRemovesThePassword(t *testing.T) {
 		t.Fatalf("google verify: want password_removed true, got %s", r.Raw)
 	}
 
-	// ACC-E5: whoever set the password no longer signs in with it.
+	// ACC-E4: whoever set the password no longer signs in with it, and the refusal is the same
+	// one an email without an account gets: it does not say the account is Google's.
 	r = do(t, http.MethodPost, "/api/v1/users/authenticate", "", map[string]any{
 		"email": squatter.Email, "password": "e2e-password-123",
 	})
 	expect(t, r, http.StatusUnauthorized, "log in with the removed password")
-	if str(r.Body, "code") != "OAUTH_ACCOUNT_NO_PASSWORD" {
-		t.Fatalf("log in: want OAUTH_ACCOUNT_NO_PASSWORD, got %s", r.Raw)
+	unknown := do(t, http.MethodPost, "/api/v1/users/authenticate", "", map[string]any{
+		"email": strings.ToLower(unique("nadie")) + "@example.com", "password": "e2e-password-123",
+	})
+	expect(t, unknown, http.StatusUnauthorized, "log in without an account")
+	if str(r.Body, "code") != "INVALID_CREDENTIALS" || string(r.Raw) != string(unknown.Raw) {
+		t.Fatalf("log in with the removed password: want the same INVALID_CREDENTIALS answer as an unknown email (%s), got %s", unknown.Raw, r.Raw)
 	}
 
 	// Signing in again with the same identity enters without reporting a removal.

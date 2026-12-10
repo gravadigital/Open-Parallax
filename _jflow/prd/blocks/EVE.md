@@ -17,7 +17,7 @@ last_failure: EVE-E24
 | EVE-01 | Un usuario con sesión crea un evento con nombre (3 a 200 caracteres), descripción (10 a 2000), organizador opcional, cupo (1 a 100, 20 por defecto) y color de portada (uno de 16, «lavender» por defecto); el evento nace en Creación y su autor queda registrado como creador | U-03 | initial |
 | EVE-02 | En la web, la creación es un asistente de tres pasos (identificación, cupo, revisión) que guarda un borrador en el navegador; al crear lleva a la gestión del evento con el aviso «Evento creado. Cuando esté listo, abre la inscripción.» | U-03 | initial |
 | EVE-03 | El evento tiene fecha de inicio y de fin: el inicio es hoy (el día local del servidor) o después y la duración va de 1 a 365 días. La web no las pide: envía como inicio el día siguiente y como fin el posterior | — | initial |
-| EVE-04 | El nombre de un evento es único entre todos los eventos (comparación exacta: distingue mayúsculas y espacios) | — | initial |
+| EVE-04 | El nombre de un evento es único entre todos los eventos, también los que están en Creación y quien crea no puede ver (comparación exacta: distingue mayúsculas y espacios). Es la única señal aceptada de que un evento oculto existe | — | #654 |
 | EVE-05 | El autor edita nombre, descripción, organizador y cupo mientras el evento está en Creación o Participación, también con el evento pausado o cancelado, y el color de portada en cualquier etapa; el cupo no puede quedar por debajo de los inscritos | U-03 | initial |
 | EVE-06 | El autor avanza el evento una etapa por vez: Creación → Participación → Votación → Resultados, sin saltos ni retrocesos | U-03 | initial |
 | EVE-07 | Abrir la inscripción (pasar a Participación) y abrir la votación piden una fecha estimada de cierre de hoy (el día UTC) en adelante, que se muestra a los participantes. La web exige una fecha posterior a hoy («Elige una fecha posterior a hoy.»): al abrir la inscripción propone 3, 7 o 14 días; al abrir la votación, 7 días en un selector de fecha | — | initial |
@@ -40,7 +40,7 @@ last_failure: EVE-E24
 | EVE-E4 | El fin es anterior al inicio, o la duración es menor a 1 día o mayor a 365 | `400 INVALID_DATE_RANGE`, `DURATION_TOO_SHORT` o `DURATION_TOO_LONG` | initial |
 | EVE-E5 | Al crear, el cupo está fuera de 1 a 100 (al editar es EVE-E1) | `400 INVALID_MAX_PARTICIPANTS` o `MAX_PARTICIPANTS_LIMIT_EXCEEDED` | initial |
 | EVE-E6 | El color de portada no es uno de los 16 | `400 INVALID_COVER_COLOR` | initial |
-| EVE-E7 | Ya existe un evento con ese nombre | `409 DUPLICATE_EVENT_NAME`; la web vuelve al primer paso: «Ya existe un evento con este nombre. Elige otro.» | initial |
+| EVE-E7 | Ya existe un evento con ese nombre, también uno en Creación ajeno | `409 DUPLICATE_EVENT_NAME`; la web vuelve al primer paso: «Ya existe un evento con este nombre. Elige otro.» | #654 |
 | EVE-E8 | El usuario de la sesión ya no existe, o la sesión no trae una identidad legible | `401 USER_NOT_FOUND`, o `500 INVALID_TOKEN` si la identidad no se puede leer | initial |
 | EVE-E9 | Se edita nombre, descripción, organizador o cupo fuera de Creación y Participación | `409 INVALID_UPDATE_STAGE`, con la etapa actual | initial |
 | EVE-E10 | El cupo nuevo es menor que los inscritos | `400 MAX_PARTICIPANTS_BELOW_REGISTERED`, con la cantidad actual | initial |
@@ -53,8 +53,8 @@ last_failure: EVE-E24
 | EVE-E17 | Se envía un recordatorio con el evento pausado o cancelado | `409 EVENT_PAUSED_OR_CANCELLED` | initial |
 | EVE-E18 | El tipo de recordatorio no corresponde a la etapa (propuesta en Participación, ranking en Votación) | `409 INVALID_EVENT_STAGE`, con la etapa actual | initial |
 | EVE-E19 | No hay pendientes a quienes recordar | `409 NO_PENDING_RECIPIENTS` | initial |
-| EVE-E20 | Quien no es el autor ni un administrador intenta gestionar el evento | `403 FORBIDDEN` (`{error, message}`) | initial |
+| EVE-E20 | Quien no es el autor ni un administrador intenta gestionar un evento que puede ver | `403 FORBIDDEN` (`{error, message}`) | #654 |
 | EVE-E21 | El identificador del evento falta o no es válido | `400 MISSING_EVENT_ID` o `INVALID_EVENT_ID`; en las operaciones que controlan permisos, `400 BAD_REQUEST` (`{error, message}`), salvo para un administrador, que recibe el código del handler | initial |
-| EVE-E22 | El evento no existe, o está en Creación y quien consulta no es su autor ni un administrador (salvo en las operaciones que controlan permisos, que a quien no es el autor le responden `403` aunque el evento esté oculto, y en INS-E7, VOT-E7, VOT-E10 y RES-E1, que responden con la etapa) | `404 EVENT_NOT_FOUND`; en las operaciones que controlan permisos, `404 NOT_FOUND` (`{error, message}`) si el evento no existe, salvo para un administrador, que recibe el código del handler | initial |
+| EVE-E22 | El evento no existe, o está en Creación y quien llama no es su autor ni un administrador. Se controla antes que el permiso y que la etapa, en toda operación sobre el evento: uno oculto responde lo mismo que uno inexistente | `404 EVENT_NOT_FOUND` (en el borrador de voto, `404 ASSIGNMENT_NOT_FOUND`, VOT-E9); en las operaciones de gestión, un administrador recibe el código de la operación | #654 |
 | EVE-E23 | Falla interna al leer o guardar | `500 DB_CREATE_ERROR`, `DB_UPDATE_ERROR`, `UPDATE_ERROR`, `CANCEL_ERROR`, `RETRIEVAL_ERROR` o `PARTICIPANT_CHECK_ERROR` | initial |
 | EVE-E24 | Al crear el evento, el organizador supera los 200 caracteres (la creación no lo controla y la base lo rechaza) | `500 DB_CREATE_ERROR` | initial |

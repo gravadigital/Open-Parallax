@@ -27,7 +27,7 @@ last_failure: RES-E7
 
 | ID | Condition | Result | Origin |
 |---|---|---|---|
-| RES-E1 | El evento no está en Resultados (también uno en Creación ajeno, que acá no se oculta) | `403` «Results can only be viewed in the results stage», con la etapa actual | initial |
+| RES-E1 | El evento no está en Resultados | `403` «Results can only be viewed in the results stage», con la etapa actual | #654 |
 | RES-E2 | Los resultados todavía no se calcularon | `404`, con `error: RESULTS_NOT_CALCULATED` (el código va en `error`, sin `code`) y `message` | initial |
 | RES-E3 | El identificador del evento falta o no es válido, o el evento no existe | `400` o `404` «Event not found» | initial |
 | RES-E4 | Se recalcula un evento sin configuración de votación | `404` «Voting configuration not found» | initial |

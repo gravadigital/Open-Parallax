@@ -65,7 +65,10 @@ recién falla al usarse. Un número o booleano mal escrito toma su default sin a
 | `EMAIL_VERIFICATION_TTL_HOURS` | api | **Vencimiento del enlace de verificación** del email, en horas | `24` |
 | `EMAIL_VERIFICATION_RESEND_INTERVAL_SECONDS` | api | **Intervalo entre enlaces de verificación** de una misma cuenta, en segundos | `60` |
 | `EMAIL_VERIFICATION_RATE_LIMIT_PER_MINUTE` | api | **Límite de intentos de verificación** (verificar el email o pedir otro enlace) por cliente y por minuto | `20` |
-| `TRUSTED_PROXIES` | api | IPs o rangos CIDR, separados por comas, de los proxies inversos cuyo `X-Forwarded-For` identifica al cliente en el límite de intentos. Vacío: el cliente es la dirección que se conecta; detrás de un proxy sin configurarlo, todos los clientes comparten el límite | vacío |
+| `LOGIN_RATE_LIMIT_PER_MINUTE` | api | **Límite de intentos de inicio de sesión** por cliente y por minuto; todo intento cuenta, con la contraseña correcta o no | `10` |
+| `REGISTRATION_RATE_LIMIT_PER_MINUTE` | api | **Límite de intentos de registro** (crear una cuenta con email y contraseña) por cliente y por minuto | `5` |
+| `PASSWORD_RECOVERY_RATE_LIMIT_PER_MINUTE` | api | **Límite de intentos de recuperación** (pedir el enlace para recuperar la contraseña) por cliente y por minuto | `3` |
+| `TRUSTED_PROXIES` | api | IPs o rangos CIDR, separados por comas, de los proxies inversos cuyo `X-Forwarded-For` identifica al cliente en los límites de intentos. Vacío: el cliente es la dirección que se conecta; detrás de un proxy sin configurarlo, todos los clientes comparten el límite | vacío |
 | `API_URL` | web (contenedor) | La url de la api como la ve el navegador | vacío (usa `http://localhost:8080`) |
 | `UPLOADS_DIR` | api | Solo se registra en el log | `./uploads` |
 

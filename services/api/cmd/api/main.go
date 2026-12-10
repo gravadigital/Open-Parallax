@@ -108,6 +108,10 @@ func main() {
 
 	// One count for verifying the email and asking for another link (ACC-E24).
 	verificationLimiter := ratelimit.New(cfg.EmailVerification.RateLimitPerMinute, time.Minute, time.Now)
+	// One count per client for each access operation (ACC-E25, ACC-E26, ACC-E27).
+	loginLimiter := ratelimit.New(cfg.AccessLimits.LoginPerMinute, time.Minute, time.Now)
+	registrationLimiter := ratelimit.New(cfg.AccessLimits.RegistrationPerMinute, time.Minute, time.Now)
+	recoveryLimiter := ratelimit.New(cfg.AccessLimits.PasswordRecoveryPerMinute, time.Minute, time.Now)
 
 	voteDraftRepo := postgres.NewPostgresVoteDraftRepository(db)
 	voteDraftHandler := handlers.NewVoteDraftHandler(voteDraftRepo, voteRepo)
@@ -128,11 +132,11 @@ func main() {
 		// User management - Public endpoints (no auth required)
 		users := api.Group("/users")
 		{
-			users.POST("", userHandler.CreateUser)                                                 // Register new user (returns JWT)
-			users.POST("/authenticate", userHandler.AuthenticateUser)                              // Login (returns JWT)
-			users.POST("/forgot-password", userHandler.ForgotPassword)                             // Request password reset email
-			users.POST("/reset-password", userHandler.ResetPassword)                               // Set new password with token
-			users.POST("/verify-email", verificationLimiter.Middleware(), userHandler.VerifyEmail) // Verify the email with the link (ACC-13)
+			users.POST("", registrationLimiter.Middleware(), userHandler.CreateUser)                 // Register new user (returns JWT; ACC-E26)
+			users.POST("/authenticate", loginLimiter.Middleware(), userHandler.AuthenticateUser)     // Login (returns JWT; ACC-E25)
+			users.POST("/forgot-password", recoveryLimiter.Middleware(), userHandler.ForgotPassword) // Request password reset email (ACC-E27)
+			users.POST("/reset-password", userHandler.ResetPassword)                                 // Set new password with token
+			users.POST("/verify-email", verificationLimiter.Middleware(), userHandler.VerifyEmail)   // Verify the email with the link (ACC-13)
 		}
 
 		// Google OAuth - Public endpoints (no auth required)

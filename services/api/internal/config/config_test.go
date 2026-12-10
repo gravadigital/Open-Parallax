@@ -21,6 +21,9 @@ func validConfig() *Config {
 	cfg.EmailVerification.TTLHours = 24
 	cfg.EmailVerification.ResendIntervalSeconds = 60
 	cfg.EmailVerification.RateLimitPerMinute = 20
+	cfg.AccessLimits.LoginPerMinute = 10
+	cfg.AccessLimits.RegistrationPerMinute = 5
+	cfg.AccessLimits.PasswordRecoveryPerMinute = 3
 	return cfg
 }
 
@@ -62,6 +65,43 @@ func TestEmailVerificationParameters(t *testing.T) {
 			"EMAIL_VERIFICATION_TTL_HOURS":               func(c *Config) { c.EmailVerification.TTLHours = 0 },
 			"EMAIL_VERIFICATION_RESEND_INTERVAL_SECONDS": func(c *Config) { c.EmailVerification.ResendIntervalSeconds = -1 },
 			"EMAIL_VERIFICATION_RATE_LIMIT_PER_MINUTE":   func(c *Config) { c.EmailVerification.RateLimitPerMinute = 0 },
+		} {
+			cfg := validConfig()
+			breakIt(cfg)
+			err := cfg.Validate()
+			if assert.Error(t, err, name) {
+				assert.Contains(t, err.Error(), name)
+			}
+		}
+	})
+}
+
+func TestAccessLimits(t *testing.T) {
+	t.Run("[ACC-E25][ACC-E26][ACC-E27] the attempt limits default to 10 logins, 5 registrations and 3 recoveries per minute", func(t *testing.T) {
+		t.Setenv("LOGIN_RATE_LIMIT_PER_MINUTE", "")
+		t.Setenv("REGISTRATION_RATE_LIMIT_PER_MINUTE", "")
+		t.Setenv("PASSWORD_RECOVERY_RATE_LIMIT_PER_MINUTE", "")
+		cfg := Load()
+		assert.Equal(t, 10, cfg.AccessLimits.LoginPerMinute)
+		assert.Equal(t, 5, cfg.AccessLimits.RegistrationPerMinute)
+		assert.Equal(t, 3, cfg.AccessLimits.PasswordRecoveryPerMinute)
+	})
+
+	t.Run("[ACC-E25][ACC-E26][ACC-E27] they are read from the environment", func(t *testing.T) {
+		t.Setenv("LOGIN_RATE_LIMIT_PER_MINUTE", "100")
+		t.Setenv("REGISTRATION_RATE_LIMIT_PER_MINUTE", "50")
+		t.Setenv("PASSWORD_RECOVERY_RATE_LIMIT_PER_MINUTE", "30")
+		cfg := Load()
+		assert.Equal(t, 100, cfg.AccessLimits.LoginPerMinute)
+		assert.Equal(t, 50, cfg.AccessLimits.RegistrationPerMinute)
+		assert.Equal(t, 30, cfg.AccessLimits.PasswordRecoveryPerMinute)
+	})
+
+	t.Run("the api does not start with a limit that is not greater than 0", func(t *testing.T) {
+		for name, breakIt := range map[string]func(*Config){
+			"LOGIN_RATE_LIMIT_PER_MINUTE":             func(c *Config) { c.AccessLimits.LoginPerMinute = 0 },
+			"REGISTRATION_RATE_LIMIT_PER_MINUTE":      func(c *Config) { c.AccessLimits.RegistrationPerMinute = -1 },
+			"PASSWORD_RECOVERY_RATE_LIMIT_PER_MINUTE": func(c *Config) { c.AccessLimits.PasswordRecoveryPerMinute = 0 },
 		} {
 			cfg := validConfig()
 			breakIt(cfg)

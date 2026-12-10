@@ -2,7 +2,7 @@ openapi: 3.0.3
 
 info:
   title: OpenParallax API
-  version: 1.6.1
+  version: 1.7.0
   description: |
     API de OpenParallax, plataforma de asignación de recursos escasos por revisión distribuida entre pares.
 
@@ -114,6 +114,7 @@ paths:
         envío de emails habilitado, el email de verificación (NOT-12) se manda dentro del pedido
         y la cuenta solo queda creada si se envió (GAR-21); si falla, `500 EMAIL_SEND_ERROR` y la
         cuenta no se crea. Con el envío deshabilitado la cuenta se crea sin verificar y sin enlace.
+        Sujeta al **límite de intentos de registro** por cliente (ACC-E26): todo intento cuenta.
       security: []
       requestBody:
         required: true
@@ -146,6 +147,12 @@ paths:
           x-failure: [ACC-E3]
           description: '`EMAIL_ALREADY_EXISTS`'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
+        '429':
+          x-failure: [ACC-E26]
+          description: '`TOO_MANY_REQUESTS` — el cliente superó el **límite de intentos de registro**; con `Retry-After`'
+          headers:
+            Retry-After: { schema: { type: integer }, description: Segundos hasta el próximo minuto del cliente }
+          content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '500':
           x-failure: [ACC-E14, ACC-E21]
           description: '`CREATION_ERROR`, `TOKEN_GENERATION_ERROR`, `EMAIL_SEND_ERROR` (el email de verificación no se pudo enviar: la cuenta no se crea)'
@@ -158,6 +165,9 @@ paths:
       x-origin: initial
       tags: [participant]
       summary: Login
+      description: |
+        Sujeta al **límite de intentos de inicio de sesión** por cliente (ACC-E25): todo intento
+        cuenta, con la contraseña correcta o no.
       security: []
       requestBody:
         required: true
@@ -191,6 +201,12 @@ paths:
             `OAUTH_ACCOUNT_NO_PASSWORD` — cuenta de Google sin password local.
             `ACCOUNT_NO_PASSWORD` — cuenta creada al inscribirse en un evento, todavía sin password.
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
+        '429':
+          x-failure: [ACC-E25]
+          description: '`TOO_MANY_REQUESTS` — el cliente superó el **límite de intentos de inicio de sesión**; con `Retry-After`'
+          headers:
+            Retry-After: { schema: { type: integer }, description: Segundos hasta el próximo minuto del cliente }
+          content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '500':
           x-failure: [ACC-E14]
           description: '`TOKEN_GENERATION_ERROR`'
@@ -206,7 +222,8 @@ paths:
       description: |
         Responde `200` aunque el email no exista, para no permitir enumeración de usuarios.
         También responde `200` si falla el envío del mail. El token del enlace se guarda como
-        hash (GAR-22): solo el email lo lleva en claro.
+        hash (GAR-22): solo el email lo lleva en claro. Sujeta al **límite de intentos de
+        recuperación** por cliente (ACC-E27): todo intento cuenta.
       security: []
       requestBody:
         required: true
@@ -231,6 +248,12 @@ paths:
         '400':
           x-failure: [ACC-E1]
           description: '`INVALID_PAYLOAD` (sin `details`)'
+          content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
+        '429':
+          x-failure: [ACC-E27]
+          description: '`TOO_MANY_REQUESTS` — el cliente superó el **límite de intentos de recuperación**; con `Retry-After`'
+          headers:
+            Retry-After: { schema: { type: integer }, description: Segundos hasta el próximo minuto del cliente }
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '500':
           x-failure: [ACC-E14]

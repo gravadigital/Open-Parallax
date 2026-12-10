@@ -5,7 +5,7 @@ surfaces: [Web]
 covers: Crear una cuenta con email o con Google, verificar el email, iniciar sesión, recuperar la contraseña y mantener la sesión
 entities: [Usuario]
 last_requirement: ACC-15
-last_failure: ACC-E24
+last_failure: ACC-E27
 ---
 
 # ACC — Cuentas y acceso
@@ -58,3 +58,6 @@ last_failure: ACC-E24
 | ACC-E22 | Se pide otro enlace con el envío de emails deshabilitado | `503 EMAIL_DISABLED`; no se envía nada; la web: «No pudimos enviarte el email. Intenta de nuevo en unos minutos.» | #639 |
 | ACC-E23 | Un usuario que no es administrador consulta los datos de otro usuario | `403 FORBIDDEN` | #639 |
 | ACC-E24 | Un mismo cliente supera el **límite de intentos de verificación** al verificar el email o pedir otro enlace | `429 TOO_MANY_REQUESTS`; no se verifica ni se envía nada | #639 |
+| ACC-E25 | Un mismo cliente supera el **límite de intentos de inicio de sesión** | `429 TOO_MANY_REQUESTS`, con `Retry-After`; no se inicia sesión; la web: «Demasiados intentos. Espera un minuto.» | #650 |
+| ACC-E26 | Un mismo cliente supera el **límite de intentos de registro** | `429 TOO_MANY_REQUESTS`, con `Retry-After`; no se crea la cuenta ni se envía nada; la web: «Demasiados intentos. Espera un minuto.» | #650 |
+| ACC-E27 | Un mismo cliente supera el **límite de intentos de recuperación** | `429 TOO_MANY_REQUESTS`, con `Retry-After`; no se envía nada; la web: «Demasiados intentos. Espera un minuto.» | #650 |

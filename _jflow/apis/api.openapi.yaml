@@ -2,7 +2,7 @@ openapi: 3.0.3
 
 info:
   title: OpenParallax API
-  version: 1.6.0
+  version: 1.6.1
   description: |
     API de OpenParallax, plataforma de asignación de recursos escasos por revisión distribuida entre pares.
 
@@ -199,13 +199,14 @@ paths:
   /api/v1/users/forgot-password:
     post:
       operationId: requestPasswordReset
-      x-requirements: [ACC-05]
+      x-requirements: [ACC-05, GAR-22]
       x-origin: initial
       tags: [participant]
       summary: Solicitar recuperación de password
       description: |
         Responde `200` aunque el email no exista, para no permitir enumeración de usuarios.
-        También responde `200` si falla el envío del mail.
+        También responde `200` si falla el envío del mail. El token del enlace se guarda como
+        hash (GAR-22): solo el email lo lleva en claro.
       security: []
       requestBody:
         required: true
@@ -239,13 +240,14 @@ paths:
   /api/v1/users/reset-password:
     post:
       operationId: resetPassword
-      x-requirements: [ACC-06, ACC-09, ACC-15, INV-15, GAR-20]
+      x-requirements: [ACC-06, ACC-09, ACC-15, INV-15, GAR-20, GAR-22]
       x-origin: '#639'
       tags: [participant]
       summary: Definir nueva password con token
       description: |
         En la misma escritura que guarda la contraseña, el email de la cuenta queda verificado
-        (ACC-15) y las sesiones emitidas antes dejan de valer (INV-15, GAR-20).
+        (ACC-15) y las sesiones emitidas antes dejan de valer (INV-15, GAR-20). El token se busca
+        por su hash (GAR-22).
       security: []
       requestBody:
         required: true

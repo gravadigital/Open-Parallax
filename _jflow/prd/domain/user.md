@@ -16,7 +16,7 @@ describes: Persona con cuenta, con contraseña, con Google o creada al inscribir
 | contraseña | texto | no | al menos 8 caracteres y hasta 72 bytes; se guarda su hash bcrypt. Vacía en cuentas de Google y en las creadas al inscribirse, hasta que se define con el enlace de recuperación; se borra al vincular Google a la cuenta por su email (ACC-04) | no | #645 |
 | identidad de Google | texto | no | única; una vez vinculada no se reemplaza | sí | #645 |
 | rol global | enum | no | participant o admin; participant al crear la cuenta | no | #642 |
-| token de recuperación | texto | no | 64 caracteres hexadecimales, único, guardado tal cual | no | initial |
+| token de recuperación | texto | no | aleatorio de 32 bytes (64 caracteres hexadecimales en el enlace), único, guardado como hash; uno solo por cuenta: pedir otro lo reemplaza; se borra al usarse | no | #651 |
 | vencimiento del token de recuperación | fecha y hora | no | 1 hora después de pedirlo | no | initial |
 | email verificado | fecha y hora | no | momento en que se verificó; vacío mientras no se verifica. Se completa con el enlace de verificación (ACC-13), al crear o vincular la cuenta con Google o al definir la contraseña con el enlace de recuperación (ACC-15) | no | #639 |
 | token de verificación | texto | no | aleatorio de al menos 128 bits, único, guardado como hash; uno solo por cuenta: pedir otro lo reemplaza; se borra al usarse | no | #639 |

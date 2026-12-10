@@ -4,6 +4,7 @@ package e2e
 
 import (
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -28,6 +29,10 @@ func expectOverTheLimit(t *testing.T, r response, what string) {
 	expect(t, r, http.StatusTooManyRequests, what)
 	if str(r.Body, "code") != "TOO_MANY_REQUESTS" {
 		t.Fatalf("%s: want TOO_MANY_REQUESTS, got %s", what, r.Raw)
+	}
+	// Retry-After: the seconds until the client's next minute.
+	if secs, err := strconv.Atoi(r.Header.Get("Retry-After")); err != nil || secs < 1 || secs > 60 {
+		t.Fatalf("%s: Retry-After %q, want 1 to 60 seconds", what, r.Header.Get("Retry-After"))
 	}
 }
 

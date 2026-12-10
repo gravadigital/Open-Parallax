@@ -31,7 +31,11 @@ async function shoot(page: Page, name: string): Promise<void> {
 async function useUp(request: APIRequestContext, path: string, data: Record<string, string>, status: number): Promise<void> {
   for (let i = 0; i <= testAccessLimit; i++) {
     const r = await request.post(`${apiURL}${path}`, { data });
-    if (r.status() === 429) return;
+    if (r.status() === 429) {
+      expect((await r.json()).code).toBe('TOO_MANY_REQUESTS');
+      expect(Number(r.headers()['retry-after'])).toBeGreaterThanOrEqual(1);
+      return;
+    }
     expect(r.status()).toBe(status);
   }
   throw new Error(`${path}: ${testAccessLimit + 1} attempts and none was refused`);

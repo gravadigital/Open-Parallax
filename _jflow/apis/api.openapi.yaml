@@ -2,7 +2,7 @@ openapi: 3.0.3
 
 info:
   title: OpenParallax API
-  version: 1.12.0
+  version: 1.13.0
   description: |
     API de OpenParallax, plataforma de asignación de recursos escasos por revisión distribuida entre pares.
 
@@ -2254,18 +2254,29 @@ paths:
     get:
       operationId: getResults
       x-requirements: [RES-05]
-      x-origin: '#654'
+      x-origin: '#653'
       tags: [vote]
       summary: Resultados de la votación distribuida (solo lectura)
       description: |
-        Devuelve el ranking global (`global_ranking`, por puntaje MBC) y el ranking ajustado
-        por el sistema de incentivos (`adjusted_ranking`), que es **el ranking oficial** (DEC-02).
-        El ajuste de cada propuesta (`adjustment`, `adjustment_reason`, `non_evaluator`) deja ver
-        cómo evaluó su autor, así que solo se incluye para la propuesta del usuario autenticado,
-        o para todas si quien pide es el autor del evento o un admin (token opcional). No incluye la calidad Q de los
-        evaluadores (`participant_qualities`): es un endpoint anónimo y el Q de cada persona no
-        es público. `excluded` llega para todas las propuestas, así que quién quedó fuera por
-        no evaluar es público. Un evento en `creation` ajeno responde como uno inexistente,
+        Devuelve el ranking ajustado por el sistema de incentivos (`adjusted_ranking`), que es
+        **el ranking oficial** (DEC-02), y, solo al autor del evento y a los admins, el ranking
+        global (`global_ranking`, por puntaje MBC) (DEC-27). Lo que se ve depende de quién pide
+        (token opcional):
+
+        - **Autor del evento o admin:** todo, como se guardó: `global_ranking` y
+          `adjusted_ranking` con `global_rank`, `adjustment`, `adjustment_reason`,
+          `non_evaluator`, `unevaluated` y `excluded`.
+        - **Cualquier otro (sin sesión u otra cuenta):** sin `global_ranking`. En
+          `adjusted_ranking`, primero las propuestas con posición, en su orden, con
+          `mbc_score`, `vote_count` y `average_rank` pero sin `global_rank`; después las que no
+          tienen posición (`adjusted_rank` 0), ordenadas por `attachment_id` y con solo
+          `attachment_id`, `filename`, `participant_id`, `participant_name` y `adjusted_rank`:
+          una propuesta excluida por no evaluar se ve igual que una sin votos (RES-05, DEC-28).
+          La propuesta propia del usuario autenticado llega completa, en su lugar de esa lista.
+
+        No incluye la calidad Q de los evaluadores (`participant_qualities`): el Q de cada
+        persona no es público. Los totales (`total_participants`, `total_votes`) llegan a
+        todos. Un evento en `creation` ajeno responde como uno inexistente,
         `404 EVENT_NOT_FOUND`, antes de mirar la etapa (EVE-E22).
 
         **Solo lectura:** devuelve la fila guardada en `voting_results` (calculada al entrar a
@@ -2298,9 +2309,11 @@ paths:
                       event_id: { type: string, format: uuid }
                       global_ranking:
                         type: array
+                        description: Solo para el autor del evento y los admins (DEC-27)
                         items: { $ref: '#/components/schemas/AttachmentResult' }
                       adjusted_ranking:
                         type: array
+                        description: 'Para quien no es el autor ni admin, con los campos reducidos que dice la descripción (RES-05)'
                         items: { $ref: '#/components/schemas/AttachmentResult' }
                       total_participants: { type: integer }
                       total_votes: { type: integer }
@@ -2374,7 +2387,7 @@ paths:
     get:
       operationId: getVotingStatistics
       x-requirements: [VOT-10]
-      x-origin: '#659'
+      x-origin: '#653'
       tags: [vote]
       summary: Estadísticas de avance de la votación
       description: |
@@ -2386,7 +2399,9 @@ paths:
         la calidad Q no se publica (DEC-04); el autor o un `admin` la ve al recalcular los
         resultados (RES-06).
 
-        **Público (sin sesión)**: los visitantes anónimos ven el avance de la votación.
+        **Público (sin sesión)**: los visitantes anónimos ven el avance de la votación, pero
+        quién envió su ranking (`participant_voting_status`) solo llega si quien consulta es el
+        autor del evento o un `admin` (token opcional; VOT-10, DEC-27).
       security: []
       parameters:
         - $ref: '#/components/parameters/EventId'
@@ -2414,7 +2429,7 @@ paths:
                       participant_voting_status:
                         type: object
                         additionalProperties: { type: boolean }
-                        description: 'UUID del participante → si ya votó'
+                        description: 'UUID del participante → si ya envió su ranking. Solo para el autor del evento y los admins; para los demás se omite'
         '400':
           x-failure: [EVE-E21]
           description: '`event_id` ausente (`{error}`), o `INVALID_EVENT_ID` (forma ApiError) si no es UUID'
@@ -2922,7 +2937,10 @@ components:
 
     AttachmentResult:
       type: object
-      description: Resultado de una propuesta en el ranking
+      description: |
+        Resultado de una propuesta en el ranking. En el GET público, a quien no es el autor del
+        evento, un admin ni el dueño de la propuesta le llegan solo algunos campos (ver
+        `getResults`).
       properties:
         attachment_id: { type: string, format: uuid }
         filename: { type: string }
@@ -2931,24 +2949,24 @@ components:
         mbc_score:
           type: number
           format: double
-          description: 'Puntaje Modified Borda Count normalizado en [0,1]'
-        global_rank: { type: integer, description: Posición por puntaje MBC }
-        adjusted_rank: { type: integer, description: 'Posición tras aplicar incentivos por calidad; 0 si `unevaluated` o `excluded`' }
-        vote_count: { type: integer }
-        average_rank: { type: number, format: double }
+          description: 'Puntaje Modified Borda Count normalizado en [0,1]. Sin posición en G′ y sin el detalle: se omite'
+        global_rank: { type: integer, description: 'Posición por puntaje MBC. Solo con el detalle (autor, admin, dueño)' }
+        adjusted_rank: { type: integer, description: 'Posición tras aplicar incentivos por calidad; 0 = sin posición (`unevaluated` o `excluded`)' }
+        vote_count: { type: integer, description: Sin posición en G′ y sin el detalle se omite }
+        average_rank: { type: number, format: double, description: Sin posición en G′ y sin el detalle se omite }
         unevaluated:
           type: boolean
-          description: 'Nadie la votó: sin posición en G ni en G′ (`global_rank` y `adjusted_rank` 0), al final de la lista (se omite si es false)'
+          description: 'Nadie la votó: sin posición en G ni en G′ (`global_rank` y `adjusted_rank` 0), al final de la lista (se omite si es false). Solo con el detalle'
         non_evaluator:
           type: boolean
-          description: Su autor no completó su ranking (se omite si es false)
+          description: Su autor no completó su ranking (se omite si es false). Solo con el detalle
         adjustment:
           type: integer
           description: |
             Puestos que el incentivo movió la propuesta en G' (positivo sube, negativo baja),
             relativo a las propuestas de evaluadores neutros. En el GET público solo llega para la
             propuesta del usuario autenticado, o para todas si es el autor del evento o un admin;
-            el POST de recálculo (organizador) siempre lo trae. Se omite si es 0.
+            el POST de recálculo (autor o admin) siempre lo trae. Se omite si es 0.
         adjustment_reason:
           type: string
           enum: [good_evaluator, bad_evaluator, non_evaluator]
@@ -2958,4 +2976,5 @@ components:
           description: |
             Fuera del ranking ajustado porque su autor no evaluó (sanción `exclusion`). Va al
             final de `adjusted_ranking` con `adjusted_rank` 0; en `global_ranking` conserva su
-            posición, porque los votos que recibió son válidos. Se omite si es false.
+            posición, porque los votos que recibió son válidos. Se omite si es false. Solo con el
+            detalle: a los demás la propuesta les llega solo «sin posición» (DEC-28).

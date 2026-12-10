@@ -47,9 +47,13 @@ info:
 
     Para quien no es su autor ni `admin`, un evento en `creation` responde en **toda** operación
     exactamente lo mismo que un evento inexistente (mismo status y mismo cuerpo,
-    `404 EVENT_NOT_FOUND`), antes de controlar el permiso y la etapa; en el borrador de voto, que
-    no busca el evento, ninguno de los dos tiene asignación (`404 ASSIGNMENT_NOT_FOUND`). El
-    orden es: el evento existe y se puede ver → permiso → etapa. La única señal que queda es el
+    `404 EVENT_NOT_FOUND`), antes de controlar el permiso y la etapa. El orden es: el evento
+    existe y se puede ver (`RequireEventOwner` en la gestión, `RequireVisibleEvent` antes de
+    `RequireSelfParticipant` al subir la propuesta, ver la asignación y enviar el ranking, o el
+    handler) → permiso → etapa. El borrador de voto no busca el evento: después de
+    `RequireSelfParticipant` (INS-E18, que no depende del evento), uno oculto y uno inexistente
+    responden igual porque ninguno tiene asignación (`404 ASSIGNMENT_NOT_FOUND`, VOT-E9). La
+    única señal que queda es el
     nombre: crear o renombrar un evento con el nombre de uno oculto responde
     `409 DUPLICATE_EVENT_NAME` (EVE-04, EVE-E7).
 
@@ -1507,7 +1511,7 @@ paths:
           x-failure: [ACC-E13]
         '403':
           x-failure: [INS-E3, INS-E12, INS-E13, INS-E18]
-          description: '`EVENT_PAUSED`, `CREATOR_CANNOT_UPLOAD`, `NOT_REGISTERED`; `FORBIDDEN` (forma `{error, message}`, del middleware de permisos) cuando quien sube no es el participante, también para el autor y un admin'
+          description: '`EVENT_PAUSED`, `CREATOR_CANNOT_UPLOAD`, `NOT_REGISTERED`; `FORBIDDEN` (forma `{error, message}`, del middleware de permisos) cuando quien sube no es el participante, también para el autor y un admin, sobre un evento que puede ver (uno inexistente o en `creation` ajeno responde antes 404, EVE-E22)'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '404':
           x-failure: [EVE-E22, INS-E14]
@@ -2028,7 +2032,7 @@ paths:
           x-failure: [ACC-E13]
         '403':
           x-failure: [VOT-E8, INS-E18]
-          description: 'El participante no está registrado en el evento (VOT-E8); `FORBIDDEN` (forma `{error, message}`, del middleware de permisos) cuando quien pide no es el participante, también para el autor y un admin (INS-E18)'
+          description: 'El participante no está registrado en el evento (VOT-E8); `FORBIDDEN` (forma `{error, message}`, del middleware de permisos) cuando quien pide no es el participante, también para el autor y un admin (INS-E18), sobre un evento que puede ver (uno inexistente o en `creation` ajeno responde antes 404, EVE-E22)'
           content: { application/json: { schema: { $ref: '#/components/schemas/LegacyError' } } }
         '404':
           x-failure: [EVE-E22, VOT-E9]
@@ -2110,7 +2114,7 @@ paths:
           x-failure: [ACC-E13]
         '403':
           x-failure: [VOT-E8, INS-E18]
-          description: 'El participante no está registrado en el evento (VOT-E8); `FORBIDDEN` (forma `{error, message}`, del middleware de permisos) cuando quien pide no es el participante, también para el autor y un admin (INS-E18)'
+          description: 'El participante no está registrado en el evento (VOT-E8); `FORBIDDEN` (forma `{error, message}`, del middleware de permisos) cuando quien pide no es el participante, también para el autor y un admin (INS-E18), sobre un evento que puede ver (uno inexistente o en `creation` ajeno responde antes 404, EVE-E22)'
           content: { application/json: { schema: { $ref: '#/components/schemas/LegacyError' } } }
         '404':
           x-failure: [EVE-E22, VOT-E12]
@@ -2185,8 +2189,8 @@ paths:
           $ref: '#/components/responses/MiddlewareForbidden'
           x-failure: [INS-E18]
         '404':
-          x-failure: [VOT-E9]
-          description: '`ASSIGNMENT_NOT_FOUND`'
+          x-failure: [VOT-E9, EVE-E22]
+          description: '`ASSIGNMENT_NOT_FOUND`: el participante no tiene asignación; también para un evento inexistente o en `creation` ajeno, que el borrador no busca (EVE-E22)'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '500':
           x-failure: [VOT-E20]
@@ -2238,8 +2242,8 @@ paths:
           $ref: '#/components/responses/MiddlewareForbidden'
           x-failure: [INS-E18]
         '404':
-          x-failure: [VOT-E9, VOT-E13]
-          description: '`ASSIGNMENT_NOT_FOUND`, `DRAFT_NOT_FOUND`'
+          x-failure: [VOT-E9, VOT-E13, EVE-E22]
+          description: '`ASSIGNMENT_NOT_FOUND` (también para un evento inexistente o en `creation` ajeno, que el borrador no busca, EVE-E22), `DRAFT_NOT_FOUND`'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '500':
           x-failure: [VOT-E20]

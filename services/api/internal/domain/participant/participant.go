@@ -206,11 +206,6 @@ func (u *User) IsAdmin() bool {
 	return u.Role == RoleAdmin
 }
 
-// IsParticipant checks if the user has participant role
-func (u *User) IsParticipant() bool {
-	return u.Role == RoleParticipant
-}
-
 // Validate checks if the user data is valid
 func (u *User) Validate() error {
 	if u.Name == "" {

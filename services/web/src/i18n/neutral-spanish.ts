@@ -1,9 +1,13 @@
-/** Formas de voseo rioplatense que no deben aparecer en el catálogo `es` (español neutro). */
+/**
+ * Formas de voseo rioplatense que no deben aparecer en el catálogo `es` ni en los documentos para
+ * personas (español neutro).
+ */
 export const VOSEO_FORMS: readonly string[] = [
   'vos', 'sos', 'podés', 'querés', 'tenés', 'sabés', 'hacés', 'organizás', 'participás',
   'elegí', 'subí', 'ordená', 'inscribite', 'iniciá', 'creá', 'compartí', 'probá', 'intentá',
   'volvé', 'mirá', 'hacé', 'tocá', 'revisá', 'ingresá', 'escribí', 'completá', 'usá', 'cerrá',
   'abrí', 'enviá', 'pedí', 'seguí', 'andá', 'fijate', 'acordate', 'ignorá', 'comunicate',
+  'pasá', 'commiteá', 'mergeá', 'tagueá', 'corré', 'ejecutá',
   // Imperatives with a pronoun lose the accent in voseo: «pegalo», not «pégalo».
   'pegalo', 'copialo', 'mandalo', 'compartilo', 'subilo', 'descargalo', 'registrate', 'anotate',
   'sumate',

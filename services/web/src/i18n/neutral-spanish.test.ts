@@ -22,6 +22,16 @@ describe('neutral-spanish', () => {
     expect(findVoseo('comunícate con el organizador')).toEqual([]);
   });
 
+  it('[729-AC-01] the voseo detector finds the release guide imperatives, not their neutral form', () => {
+    expect(findVoseo('Después pasá las entradas, commiteá en dev, mergeá a main y tagueá')).toEqual([
+      'pasá',
+      'commiteá',
+      'mergeá',
+      'tagueá',
+    ]);
+    expect(findVoseo('Después pasa las entradas, haz commit en dev, fusiona en main y crea el tag')).toEqual([]);
+  });
+
   it('[DEC-08] the detector finds «inscripto» and its forms, not the neutral «inscrito»', () => {
     expect(findRegionalForms('Ver inscriptos')).toEqual(['inscriptos']);
     expect(findRegionalForms('1 inscripto no subió su propuesta')).toEqual(['inscripto']);

@@ -23,15 +23,15 @@ api y se esperan aditivas.
 
 ### Sacar un release
 
-La versión vive en `VERSION` y en `web/package.json`. Un script escribe los dos:
+La versión vive en `VERSION` y en `services/web/package.json`. Un script escribe los dos:
 
 ```sh
 scripts/set-version.sh 1.2.3      # sube todo
 scripts/set-version.sh --check    # verifica que coincidan (lo corre el CI)
 ```
 
-Después pasá las entradas de `[Unreleased]` bajo el encabezado nuevo, commiteá en
-`dev`, mergeá a `main` y tagueá:
+Después pasa las entradas de `[Unreleased]` bajo el encabezado nuevo, haz commit en
+`dev`, fusiona `dev` en `main` y crea el tag:
 
 ```sh
 git tag v1.2.3 && git push origin v1.2.3

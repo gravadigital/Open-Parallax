@@ -90,7 +90,7 @@ async function sendRanking(request: APIRequestContext, eventId: string, p: Accou
 // Two of three send their ranking; the third one's proposal is excluded (the default sanction).
 // The author sees who sent their ranking while voting and, once published, that the proposal is
 // out of the ranking because its owner did not evaluate; a visitor only sees it without position.
-test('[RES-09][RES-05][VOT-10][DEC-28] a visitor sees an excluded proposal only without position, while the author sees who sent their ranking and why it is out of the ranking', async ({ page, browser, request }) => {
+test('[RES-09][RES-05][VOT-10][DEC-28] a visitor sees an excluded proposal only without position, while the author sees who sent their ranking and the author, the admins and its owner see why it is out of the ranking', async ({ page, browser, request }) => {
   const errors = failOnConsoleErrors(page);
 
   const author = await apiAccount(request, 'Autora Resultados', false);
@@ -139,4 +139,32 @@ test('[RES-09][RES-05][VOT-10][DEC-28] a visitor sees an excluded proposal only 
   await capture(visitor, 'results-visitor');
   expect(visitorErrors, 'console errors of the visitor').toEqual([]);
   await visitorContext.close();
+
+  // The owner of the excluded proposal sees it out of the ranking because they did not evaluate,
+  // and an admin sees why, like the author.
+  const seen = [
+    { who: 'owner', email: excluded.email, password: 'e2e-password-123', shot: 'results-owner' },
+    { who: 'admin', email: 'admin.e2e@openparallax.test', password: 'e2e-password-123', shot: 'results-admin' },
+  ];
+  for (const viewer of seen) {
+    const context = await browser.newContext();
+    const viewerPage = await context.newPage();
+    const viewerErrors = failOnConsoleErrors(viewerPage);
+    await viewerPage.goto('/login');
+    await viewerPage.getByLabel('Email').fill(viewer.email);
+    await viewerPage.getByLabel('Contraseña').fill(viewer.password);
+    await viewerPage.getByRole('button', { name: 'Iniciar sesión' }).click();
+    await expect(viewerPage).not.toHaveURL(/\/login$/);
+    await viewerPage.goto(`/events/${eventId}`);
+    await expect(viewerPage.getByText('Fuera del ranking', { exact: true })).toBeVisible();
+    await expect(
+      viewerPage.getByText('Quien presentó esta propuesta no completó su evaluación, así que quedó fuera del ranking.')
+    ).toBeVisible();
+    const row = viewer.who === 'owner' ? `${excluded.name} · propuesta-3.txt (Tú)` : `${excluded.name} · propuesta-3.txt`;
+    await expect(viewerPage.getByText(row, { exact: true })).toBeVisible();
+    await expect(viewerPage.getByText('Sin posición', { exact: true })).toHaveCount(0);
+    await capture(viewerPage, viewer.shot);
+    expect(viewerErrors, `console errors of the ${viewer.who}`).toEqual([]);
+    await context.close();
+  }
 });

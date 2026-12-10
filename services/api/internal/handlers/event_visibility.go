@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"net/http"
+	"sort"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -59,8 +60,9 @@ func respondInvalidSession(c *gin.Context) {
 }
 
 // resultsDetailFor reports what a viewer of evt's results may see about how each author
-// evaluated (adjustments and their reasons): everything for the event's author and admins,
-// only their own proposal for anyone else signed in, and nothing for an anonymous visitor.
+// evaluated: everything for the event's author and admins (seeAll), only their own proposal for
+// anyone else signed in, and nothing for an anonymous visitor. The same split decides who sees who
+// sent their ranking in the voting progress (VOT-10).
 func resultsDetailFor(c *gin.Context, evt *event.Event) (seeAll bool, viewer uuid.UUID) {
 	if role, err := auth.GetUserRoleFromContext(c); err == nil && role == participant.RoleAdmin {
 		return true, uuid.Nil
@@ -72,18 +74,61 @@ func resultsDetailFor(c *gin.Context, evt *event.Event) (seeAll bool, viewer uui
 	return userID == evt.AuthorID, userID
 }
 
-// filterResultsDetail removes from ranking the adjustment details the viewer may not see.
-func filterResultsDetail(ranking vote.AttachmentResultSlice, seeAll bool, viewer uuid.UUID) vote.AttachmentResultSlice {
-	if seeAll || ranking == nil {
-		return ranking
+// publicResult is a proposal of G′ as whoever does not see the detail of the adjustments gets it
+// (RES-05, DEC-28): with a position, its score, votes and average position but not its position
+// in G; without one, only "sin posición" (adjusted_rank 0), so an excluded proposal looks exactly
+// like one nobody voted on.
+type publicResult struct {
+	AttachmentID    uuid.UUID `json:"attachment_id"`
+	Filename        string    `json:"filename"`
+	ParticipantID   uuid.UUID `json:"participant_id"`
+	ParticipantName string    `json:"participant_name,omitempty"`
+	AdjustedRank    int       `json:"adjusted_rank"`
+	MBCScore        *float64  `json:"mbc_score,omitempty"`
+	VoteCount       *int      `json:"vote_count,omitempty"`
+	AverageRank     *float64  `json:"average_rank,omitempty"`
+}
+
+func publicResultOf(r vote.AttachmentResult) publicResult {
+	out := publicResult{
+		AttachmentID:    r.AttachmentID,
+		Filename:        r.Filename,
+		ParticipantID:   r.ParticipantID,
+		ParticipantName: r.ParticipantName,
 	}
-	out := make(vote.AttachmentResultSlice, len(ranking))
-	for i, r := range ranking {
+	if r.HasAdjustedPosition() {
+		score, votes, average := r.MBCScore, r.VoteCount, r.AverageRank
+		out.AdjustedRank = r.AdjustedRank
+		out.MBCScore, out.VoteCount, out.AverageRank = &score, &votes, &average
+	}
+	return out
+}
+
+// publicRanking returns G′ as a viewer who does not see the detail gets it: the proposals with a
+// position in their order, then those without one ordered by proposal, so the order does not tell
+// an excluded proposal from an unevaluated one. The viewer's own proposal comes complete (DEC-04).
+func publicRanking(ranking vote.AttachmentResultSlice, viewer uuid.UUID) []any {
+	if ranking == nil {
+		return nil
+	}
+	var ranked, unranked vote.AttachmentResultSlice
+	for _, r := range ranking {
+		if r.HasAdjustedPosition() {
+			ranked = append(ranked, r)
+		} else {
+			unranked = append(unranked, r)
+		}
+	}
+	sort.SliceStable(unranked, func(i, j int) bool {
+		return unranked[i].AttachmentID.String() < unranked[j].AttachmentID.String()
+	})
+	out := make([]any, 0, len(ranking))
+	for _, r := range append(ranked, unranked...) {
 		if viewer != uuid.Nil && r.ParticipantID == viewer {
-			out[i] = r
+			out = append(out, r)
 			continue
 		}
-		out[i] = r.WithoutEvaluatorDetail()
+		out = append(out, publicResultOf(r))
 	}
 	return out
 }

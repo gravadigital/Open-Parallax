@@ -744,7 +744,7 @@ func TestGetStoredResults_ReturnsStoredRankingWithoutRecalculating(t *testing.T)
 		ID:                uuid.New(),
 		EventID:           e.ID,
 		GlobalRanking:     vote.AttachmentResultSlice{{AttachmentID: uuid.New(), Filename: "winner.pdf", MBCScore: 1}},
-		AdjustedRanking:   vote.AttachmentResultSlice{{AttachmentID: uuid.New(), Filename: "winner.pdf", MBCScore: 1}},
+		AdjustedRanking:   vote.AttachmentResultSlice{{AttachmentID: uuid.New(), Filename: "winner.pdf", MBCScore: 1, AdjustedRank: 1, VoteCount: 1}},
 		TotalParticipants: 3,
 		TotalVotes:        3,
 	}
@@ -757,7 +757,7 @@ func TestGetStoredResults_ReturnsStoredRankingWithoutRecalculating(t *testing.T)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	resp := jsonBody(t, w)
 	data := resp["data"].(map[string]interface{})
-	ranking := data["global_ranking"].([]interface{})
+	ranking := data["adjusted_ranking"].([]interface{})
 	require.Len(t, ranking, 1)
 	assert.Equal(t, "winner.pdf", ranking[0].(map[string]interface{})["filename"])
 }
@@ -960,8 +960,9 @@ func TestGetVotingStatistics_ReportsCompletionRateAndNonVoters(t *testing.T) {
 	s.voteRepo.assignments[completed.ID.String()] = completed
 	s.voteRepo.assignments[notCompleted.ID.String()] = notCompleted
 
-	w := performRequest(t, http.MethodGet, s.handler.GetVotingStatistics,
-		gin.Params{{Key: "event_id", Value: e.ID.String()}}, "", nil)
+	// Who sent their ranking is only for the event's author and the admins (VOT-10).
+	w := performAs(t, http.MethodGet, s.handler.GetVotingStatistics,
+		gin.Params{{Key: "event_id", Value: e.ID.String()}}, "", nil, e.AuthorID, participant.RoleParticipant)
 
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	data := jsonBody(t, w)["data"].(map[string]interface{})
@@ -1003,7 +1004,7 @@ func TestGetVotingStatistics_DoesNotReportEvaluatorQuality(t *testing.T) {
 		}
 		assert.ElementsMatch(t, []string{
 			"event_id", "total_votes", "total_assignments", "completed_assignments", "completion_rate",
-			"attachments_with_votes", "unique_voters", "participant_voting_status",
+			"attachments_with_votes", "unique_voters",
 		}, keys)
 		assert.EqualValues(t, 3, data["total_assignments"])
 		assert.EqualValues(t, 2, data["completed_assignments"])

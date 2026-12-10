@@ -122,7 +122,7 @@ type AttachmentResult struct {
 	// to the proposals of neutral evaluators: positive moves it up, negative down, 0 none.
 	// AdjustmentReason says why (AdjustmentGoodEvaluator, AdjustmentBadEvaluator,
 	// AdjustmentNonEvaluator). Both reveal how its author evaluated, so the public results
-	// only show them to the author and to the event's organizer.
+	// only show them to the proposal's owner and to the event's author and admins (RES-05).
 	Adjustment       int    `json:"adjustment,omitempty"`
 	AdjustmentReason string `json:"adjustment_reason,omitempty"`
 }
@@ -133,14 +133,6 @@ const (
 	AdjustmentBadEvaluator  = "bad_evaluator"  // its author's Q fell to the bad threshold
 	AdjustmentNonEvaluator  = "non_evaluator"  // its author did not complete their ranking
 )
-
-// WithoutEvaluatorDetail returns the result without what reveals how its author evaluated.
-func (r AttachmentResult) WithoutEvaluatorDetail() AttachmentResult {
-	r.Adjustment = 0
-	r.AdjustmentReason = ""
-	r.NonEvaluator = false
-	return r
-}
 
 // HasAdjustedPosition reports whether the attachment has a place in the adjusted ranking G'.
 func (r AttachmentResult) HasAdjustedPosition() bool {

@@ -173,9 +173,10 @@ func main() {
 			eventsPublic.GET("/:event_id", eventHandler.GetEvent)                    // Get event details
 			eventsPublic.GET("/:event_id/share", eventHandler.GetShareableEventInfo) // Get shareable metadata
 
-			// Results are public: visitors can see the final rankings of a
-			// finished event without signing up (RES-05, DEC-09). Read-only —
-			// never recalculates, and only answers in the results stage.
+			// Results are public: visitors can see the official ranking G′ of a
+			// finished event without signing up (RES-05, DEC-27). Read-only —
+			// never recalculates, and only answers in the results stage. The
+			// optional session decides how much detail each viewer gets.
 			eventsPublic.GET("/:event_id/distributed-results", distributedVoteHandler.GetStoredResults)
 			eventsPublic.GET("/:event_id/voting-statistics", distributedVoteHandler.GetVotingStatistics)
 		}

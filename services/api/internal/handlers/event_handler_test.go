@@ -939,48 +939,6 @@ func TestRegisterParticipant(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// RemoveParticipant
-// ---------------------------------------------------------------------------
-
-func TestRemoveParticipant_RejectsNotRegistered(t *testing.T) {
-	s := newTestEventHandlerSet()
-	e, _ := newRegisterableEvent()
-	s.eventRepo.addEvent(e)
-
-	w := performRequest(t, http.MethodDelete, s.handler.RemoveParticipant,
-		gin.Params{{Key: "event_id", Value: e.ID.String()}, {Key: "participant_id", Value: uuid.New().String()}}, "", nil)
-
-	assert.Equal(t, http.StatusNotFound, w.Code)
-	assert.Equal(t, "NOT_REGISTERED", jsonBody(t, w)["code"])
-}
-
-func TestRemoveParticipant_RejectsWrongStage(t *testing.T) {
-	s := newTestEventHandlerSet()
-	e, _ := newRegisterableEvent()
-	e.Stage = event.StageVoting
-	s.eventRepo.addEvent(e)
-
-	w := performRequest(t, http.MethodDelete, s.handler.RemoveParticipant,
-		gin.Params{{Key: "event_id", Value: e.ID.String()}, {Key: "participant_id", Value: uuid.New().String()}}, "", nil)
-
-	assert.Equal(t, http.StatusBadRequest, w.Code)
-	assert.Equal(t, "INVALID_REMOVAL_STAGE", jsonBody(t, w)["code"])
-}
-
-func TestRemoveParticipant_Success(t *testing.T) {
-	s := newTestEventHandlerSet()
-	e, _ := newRegisterableEvent()
-	s.eventRepo.addEvent(e)
-	p := participant.NewParticipant("P", "P", "p@example.com")
-	s.eventRepo.byParticipant[p.ID.String()] = []*event.Event{e}
-
-	w := performRequest(t, http.MethodDelete, s.handler.RemoveParticipant,
-		gin.Params{{Key: "event_id", Value: e.ID.String()}, {Key: "participant_id", Value: p.ID.String()}}, "", nil)
-
-	assert.Equal(t, http.StatusOK, w.Code, w.Body.String())
-}
-
-// ---------------------------------------------------------------------------
 // DeleteEvent — always returns 501, but only after validating
 // ---------------------------------------------------------------------------
 

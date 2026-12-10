@@ -2,7 +2,7 @@ openapi: 3.0.3
 
 info:
   title: OpenParallax API
-  version: 1.14.1
+  version: 1.14.2
   description: |
     API de OpenParallax, plataforma de asignación de recursos escasos por revisión distribuida entre pares.
 
@@ -900,7 +900,7 @@ paths:
                 name: { type: string, minLength: 3, maxLength: 200 }
                 description: { type: string, minLength: 10, maxLength: 2000 }
                 organizer: { type: string, maxLength: 200 }
-                max_participants: { type: integer, minimum: 1, maximum: 100, description: 'No puede ser menor a los inscriptos' }
+                max_participants: { type: integer, minimum: 1, maximum: 100, description: 'No puede ser menor a los inscritos' }
                 cover_color: { $ref: '#/components/schemas/CoverColor' }
       responses:
         '200':
@@ -1007,7 +1007,7 @@ paths:
         no sea la del autor, que no esté inscrita, que tenga el email verificado (leído de la
         base, GAR-19) y que haya cupo (20 por defecto si el evento no define uno).
 
-        Efectos: notificación `registration_confirmed` al inscripto y
+        Efectos: notificación `registration_confirmed` al inscrito y
         `participant_registered` (agregada por evento mientras no se lea) al autor. Un evento
         en `creation` ajeno responde 404.
       parameters:
@@ -1198,7 +1198,7 @@ paths:
       x-origin: '#654'
       tags: [event]
       summary: Actualizar fecha estimada de fin de una etapa
-      description: 'Solo posponer. Efecto: email existente + notificación `deadline_changed` a los inscriptos.'
+      description: 'Solo posponer. Efecto: email existente + notificación `deadline_changed` a los inscritos.'
       parameters:
         - $ref: '#/components/parameters/EventId'
       requestBody:
@@ -1267,7 +1267,7 @@ paths:
       x-origin: '#654'
       tags: [event]
       summary: Cancelar el evento
-      description: 'Sin body. Operación irreversible. Efecto: email existente + notificación `event_cancelled` a los inscriptos.'
+      description: 'Sin body. Operación irreversible. Efecto: email existente + notificación `event_cancelled` a los inscritos.'
       parameters:
         - $ref: '#/components/parameters/EventId'
       responses:
@@ -1324,7 +1324,7 @@ paths:
         Nota: `data.name` y `data.stage` se leen del objeto previo al update.
 
         Efecto: al pausar (no al reanudar), email existente + notificación
-        `event_paused` a los inscriptos.
+        `event_paused` a los inscritos.
       parameters:
         - $ref: '#/components/parameters/EventId'
       responses:
@@ -1716,7 +1716,7 @@ paths:
                   data:
                     type: object
                     properties:
-                      participants_count: { type: integer, description: Inscriptos }
+                      participants_count: { type: integer, description: Inscritos }
                       participants_with_proposal: { type: integer, description: 'k' }
                       can_open_voting: { type: boolean, description: 'k >= 3' }
                       min_m: { type: integer }
@@ -2013,7 +2013,7 @@ paths:
 
         Payload construido explícitamente: **anónimo**, sin autor ni nombre original de
         cada propuesta y sin campos internos (`quality_score`, `expertise_match_score`,
-        `conflict_of_interest`). Un inscripto sin asignación recibe `404 NO_ASSIGNMENT`.
+        `conflict_of_interest`). Un inscrito sin asignación recibe `404 NO_ASSIGNMENT`.
       parameters:
         - $ref: '#/components/parameters/EventId'
         - $ref: '#/components/parameters/ParticipantId'
@@ -2474,7 +2474,7 @@ paths:
       summary: Recordatorio manual a pendientes
       description: |
         Solo el autor o un `admin` (`RequireEventOwner`). `file` solo en `participation`
-        (destinatarios = inscriptos sin propuesta); `vote` solo en `voting` (destinatarios =
+        (destinatarios = inscritos sin propuesta); `vote` solo en `voting` (destinatarios =
         asignaciones sin completar). Envía email en segundo plano y una notificación
         `file_reminder` / `vote_reminder` por destinatario. Orden de validaciones: `event_id`,
         body, evento, pausado o cancelado, etapa, pendientes. `recipients_count` es la cantidad
@@ -2525,7 +2525,7 @@ paths:
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '500':
           x-failure: [EVE-E23]
-          description: '`RETRIEVAL_ERROR (falla al leer inscriptos, propuestas o asignaciones)`'
+          description: '`RETRIEVAL_ERROR (falla al leer inscritos, propuestas o asignaciones)`'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
 
   /api/v1/notifications:

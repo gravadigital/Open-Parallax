@@ -790,7 +790,6 @@ export const GoogleAuthService = {
         body: JSON.stringify({ token, username }),
       }
     );
-    console.log('✅ Google register successful:', response.user.username);
     const apiUser = response.user;
     return {
       user: {

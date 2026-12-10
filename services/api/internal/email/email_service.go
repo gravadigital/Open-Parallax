@@ -142,7 +142,7 @@ func (s *EmailService) SendVoteReminder(eventName, deadline string, recipients [
 // SendPasswordResetEmail envía el enlace de recuperación de contraseña al usuario.
 func (s *EmailService) SendPasswordResetEmail(toEmail, resetURL string) error {
 	if !s.cfg.Email.Enabled {
-		s.log.Debug("email disabled, skipping password reset email", "to", toEmail)
+		s.log.Debug("email disabled, skipping password reset email")
 		return nil
 	}
 	return s.send([]string{toEmail}, passwordResetSubject(), passwordResetBody(resetURL))
@@ -158,7 +158,7 @@ func (s *EmailService) Enabled() bool {
 // sends nothing and returns nil.
 func (s *EmailService) SendEmailVerification(toEmail, verifyURL string, ttlHours int) error {
 	if !s.cfg.Email.Enabled {
-		s.log.Debug("email disabled, skipping email verification", "to", toEmail)
+		s.log.Debug("email disabled, skipping email verification")
 		return nil
 	}
 	client, err := s.newClient()
@@ -168,13 +168,13 @@ func (s *EmailService) SendEmailVerification(toEmail, verifyURL string, ttlHours
 	defer client.Close()
 	subject := headerValue(emailVerificationSubject())
 	if err := s.sendOne(client, toEmail, subject, emailVerificationBody(verifyURL, ttlHours)); err != nil {
-		s.log.Warn("failed to send email verification", "recipient", toEmail, "error", err)
+		s.log.Warn("failed to send email verification", "error", err)
 		return err
 	}
 	if err := client.Quit(); err != nil {
 		s.log.Warn("SMTP QUIT failed after the email verification", "error", err)
 	}
-	s.log.Info("email verification sent", "recipient", toEmail)
+	s.log.Info("email verification sent")
 	return nil
 }
 
@@ -191,7 +191,7 @@ func (s *EmailService) send(recipients []string, subject, body string) error {
 	sent, failed := 0, 0
 	for _, recipient := range recipients {
 		if err := s.sendOne(client, recipient, subject, body); err != nil {
-			s.log.Warn("failed to send email to recipient", "recipient", recipient, "error", err)
+			s.log.Warn("failed to send email to recipient", "error", err)
 			failed++
 		} else {
 			sent++

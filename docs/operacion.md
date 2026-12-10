@@ -80,7 +80,9 @@ correlación en las respuestas.
 - **Logs de la api:** texto en la salida de error, con fecha, nivel y lugar del código (nivel debug
   con `GIN_MODE=debug`), más las líneas de acceso de Gin. El middleware de pedidos registra un
   `request_id`, pero no es único (cambia una vez por segundo) ni se devuelve en la respuesta. Los
-  logs incluyen emails de usuarios.
+  logs no incluyen emails ni nombres de usuarios (una cuenta se identifica por su `user_id`), ni
+  la cadena de conexión a la base, ni los valores de las consultas: con `GIN_MODE=debug` las
+  consultas se registran con sus marcadores (`$1`), sin hashes de contraseñas ni tokens.
 - **Logs de la web:** los de nginx, y una línea al arrancar con la configuración aplicada.
 
 ## Alertas recomendadas

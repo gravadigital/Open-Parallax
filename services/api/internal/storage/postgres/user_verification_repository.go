@@ -85,10 +85,10 @@ func (r *PostgresUserRepository) CreateWithEmailVerification(user *participant.U
 		if verification != nil {
 			user.EmailVerificationTokenHash, user.EmailVerificationExpiresAt, user.EmailVerificationSentAt = nil, nil, nil
 		}
-		r.log.Warn("user not created", "email", user.Email, "error", err)
+		r.log.Warn("user not created", "error", err)
 		return err
 	}
-	r.log.Info("User created successfully", "id", user.ID, "email", user.Email, "verification_sent", verification != nil)
+	r.log.Info("User created successfully", "id", user.ID, "verification_sent", verification != nil)
 	return nil
 }
 

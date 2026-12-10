@@ -33,7 +33,7 @@ func NewPostgresUserRepository(db *gorm.DB) *PostgresUserRepository {
 }
 
 func (r *PostgresUserRepository) Create(user *participant.User) error {
-	r.log.Debug("Creating user", "email", user.Email, "name", user.Name)
+	r.log.Debug("Creating user")
 
 	// Validate user before creating
 	if err := user.Validate(); err != nil {
@@ -44,19 +44,19 @@ func (r *PostgresUserRepository) Create(user *participant.User) error {
 	// Check if user with email already exists
 	var existingUser participant.User
 	if err := r.db.Where("email = ?", user.Email).First(&existingUser).Error; err == nil {
-		r.log.Error("User with email already exists", "email", user.Email)
+		r.log.Error("User with email already exists")
 		return fmt.Errorf("user with email %s already exists", user.Email)
 	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
-		r.log.Error("Failed to check existing user", "email", user.Email, "error", err)
+		r.log.Error("Failed to check existing user", "error", err)
 		return fmt.Errorf("failed to check existing user: %w", err)
 	}
 
 	if err := r.db.Create(user).Error; err != nil {
-		r.log.Error("Failed to create user", "error", err, "email", user.Email)
+		r.log.Error("Failed to create user", "error", err)
 		return fmt.Errorf("failed to create user: %w", err)
 	}
 
-	r.log.Info("User created successfully", "id", user.ID, "email", user.Email)
+	r.log.Info("User created successfully", "id", user.ID)
 	return nil
 }
 
@@ -79,12 +79,12 @@ func (r *PostgresUserRepository) GetByID(id string) (*participant.User, error) {
 		return nil, fmt.Errorf("failed to get user by ID: %w", err)
 	}
 
-	r.log.Debug("User retrieved successfully", "id", user.ID, "email", user.Email)
+	r.log.Debug("User retrieved successfully", "id", user.ID)
 	return &user, nil
 }
 
 func (r *PostgresUserRepository) GetByEmail(email string) (*participant.User, error) {
-	r.log.Debug("retrieving user by email", "email", email)
+	r.log.Debug("retrieving user by email")
 
 	if email == "" {
 		r.log.Error("empty email provided")
@@ -94,14 +94,14 @@ func (r *PostgresUserRepository) GetByEmail(email string) (*participant.User, er
 	var user participant.User
 	if err := r.db.Where("email = ?", email).First(&user).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			r.log.Debug("User not found", "email", email)
+			r.log.Debug("User not found")
 			return nil, errors.New("user not found")
 		}
-		r.log.Error("Failed to get user by email", "email", email, "error", err)
+		r.log.Error("Failed to get user by email", "error", err)
 		return nil, fmt.Errorf("failed to get user by email: %w", err)
 	}
 
-	r.log.Debug("User retrieved successfully", "id", user.ID, "email", user.Email)
+	r.log.Debug("User retrieved successfully", "id", user.ID)
 	return &user, nil
 }
 
@@ -225,7 +225,7 @@ func (r *PostgresUserRepository) LinkGoogleIdentity(userID uuid.UUID, googleID s
 }
 
 func (r *PostgresUserRepository) Update(user *participant.User) error {
-	r.log.Debug("Updating user", "id", user.ID, "email", user.Email)
+	r.log.Debug("Updating user", "id", user.ID)
 
 	// Validate user before updating
 	if err := user.Validate(); err != nil {
@@ -247,10 +247,10 @@ func (r *PostgresUserRepository) Update(user *participant.User) error {
 	// Check if another user with the same email exists (excluding current user)
 	var emailUser participant.User
 	if err := r.db.Where("email = ? AND id != ?", user.Email, user.ID).First(&emailUser).Error; err == nil {
-		r.log.Error("Another user with email already exists", "email", user.Email, "current_id", user.ID)
+		r.log.Error("Another user with email already exists", "current_id", user.ID)
 		return fmt.Errorf("another user with email %s already exists", user.Email)
 	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
-		r.log.Error("Failed to check email uniqueness", "email", user.Email, "error", err)
+		r.log.Error("Failed to check email uniqueness", "error", err)
 		return fmt.Errorf("failed to check email uniqueness: %w", err)
 	}
 
@@ -259,7 +259,7 @@ func (r *PostgresUserRepository) Update(user *participant.User) error {
 		return fmt.Errorf("failed to update user: %w", err)
 	}
 
-	r.log.Info("User updated successfully", "id", user.ID, "email", user.Email)
+	r.log.Info("User updated successfully", "id", user.ID)
 	return nil
 }
 
@@ -314,7 +314,7 @@ func (r *PostgresUserRepository) Delete(id string) error {
 		return fmt.Errorf("failed to commit transaction: %w", err)
 	}
 
-	r.log.Info("user deleted successfully", "user_id", id, "email", user.Email)
+	r.log.Info("user deleted successfully", "user_id", id)
 	return nil
 }
 
@@ -442,7 +442,7 @@ func (r *PostgresUserRepository) GetEventParticipantsPaginated(eventID string, p
 
 // UsernameExists checks if a user with the given username (Name field) already exists.
 func (r *PostgresUserRepository) UsernameExists(username string) (bool, error) {
-	r.log.Debug("checking if username exists", "username", username)
+	r.log.Debug("checking if username exists")
 
 	if username == "" {
 		return false, errors.New("username cannot be empty")
@@ -450,12 +450,12 @@ func (r *PostgresUserRepository) UsernameExists(username string) (bool, error) {
 
 	var count int64
 	if err := r.db.Model(&participant.User{}).Where("name = ?", username).Count(&count).Error; err != nil {
-		r.log.Error("failed to check username existence", "username", username, "error", err)
+		r.log.Error("failed to check username existence", "error", err)
 		return false, fmt.Errorf("failed to check username existence: %w", err)
 	}
 
 	exists := count > 0
-	r.log.Debug("username existence check completed", "username", username, "exists", exists)
+	r.log.Debug("username existence check completed", "exists", exists)
 	return exists, nil
 }
 
@@ -501,7 +501,7 @@ func (r *PostgresUserRepository) GetByResetTokenHash(tokenHash string) (*partici
 
 // EmailExists checks if a user with the given email already exists
 func (r *PostgresUserRepository) EmailExists(email string) (bool, error) {
-	r.log.Debug("checking if email exists", "email", email)
+	r.log.Debug("checking if email exists")
 
 	if email == "" {
 		return false, errors.New("email cannot be empty")
@@ -509,12 +509,12 @@ func (r *PostgresUserRepository) EmailExists(email string) (bool, error) {
 
 	var count int64
 	if err := r.db.Model(&participant.User{}).Where("email = ?", email).Count(&count).Error; err != nil {
-		r.log.Error("failed to check email existence", "email", email, "error", err)
+		r.log.Error("failed to check email existence", "error", err)
 		return false, fmt.Errorf("failed to check email existence: %w", err)
 	}
 
 	exists := count > 0
-	r.log.Debug("email existence check completed", "email", email, "exists", exists)
+	r.log.Debug("email existence check completed", "exists", exists)
 	return exists, nil
 }
 

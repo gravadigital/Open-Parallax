@@ -3,6 +3,9 @@ package postgres
 import (
 	"context"
 	"fmt"
+	"io"
+	stdlog "log"
+	"os"
 	"time"
 
 	"gorm.io/driver/postgres"
@@ -60,19 +63,8 @@ func ConnectWithConfig(cfg *config.Config, connCfg *ConnectionConfig) (*gorm.DB,
 	dsn := cfg.GetDatabaseURL()
 	log.Debug("Connecting to database", "host", cfg.DB.Host, "port", cfg.DB.Port, "database", cfg.DB.Name)
 
-	// Configure GORM logger based on environment
-	var gormLoggerInstance gormLogger.Interface
-	if cfg.Server.GinMode == "debug" {
-		gormLoggerInstance = gormLogger.Default.LogMode(gormLogger.Info)
-		log.Debug("GORM logging enabled (debug mode)")
-	} else {
-		gormLoggerInstance = gormLogger.Default.LogMode(gormLogger.Silent)
-		log.Debug("GORM logging disabled (production mode)")
-	}
-
-	// GORM configuration with timeouts
 	gormConfig := &gorm.Config{
-		Logger: gormLoggerInstance,
+		Logger: newGormLogger(cfg.Server.GinMode, os.Stderr),
 		NowFunc: func() time.Time {
 			return time.Now().UTC()
 		},
@@ -131,6 +123,20 @@ func ConnectWithConfig(cfg *config.Config, connCfg *ConnectionConfig) (*gorm.DB,
 		"open_connections", metrics.OpenConnections)
 
 	return db, nil
+}
+
+// newGormLogger is the logger GORM gets: in debug mode it traces every statement, always with
+// its placeholders and never its values (password hashes, recovery tokens, emails); in any other
+// mode it is silent (#646).
+func newGormLogger(ginMode string, w io.Writer) gormLogger.Interface {
+	if ginMode != "debug" {
+		return gormLogger.Discard
+	}
+	return gormLogger.New(stdlog.New(w, "\r\n", stdlog.LstdFlags), gormLogger.Config{
+		SlowThreshold:        200 * time.Millisecond,
+		LogLevel:             gormLogger.Info,
+		ParameterizedQueries: true,
+	})
 }
 
 // validateDatabaseConfig validates the database configuration

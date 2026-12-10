@@ -121,7 +121,7 @@ func (h *UserHandler) CreateUser(c *gin.Context) {
 	// Check if user already exists
 	existingUser, err := h.userRepo.GetByEmail(req.Email)
 	if err == nil && existingUser != nil {
-		h.log.Warn("attempt to register with existing email", "email", req.Email)
+		h.log.Warn("attempt to register with existing email")
 		c.JSON(http.StatusConflict, gin.H{
 			"error": "User with this email already exists",
 			"code":  "EMAIL_ALREADY_EXISTS",
@@ -173,14 +173,14 @@ func (h *UserHandler) CreateUser(c *gin.Context) {
 		})
 		return
 	case errors.Is(err, postgres.ErrEmailSend):
-		h.log.Error("account not created: the verification email could not be sent", "email", req.Email, "error", err)
+		h.log.Error("account not created: the verification email could not be sent", "error", err)
 		c.JSON(http.StatusInternalServerError, gin.H{
 			"error": "The verification email could not be sent; the account was not created",
 			"code":  "EMAIL_SEND_ERROR",
 		})
 		return
 	case err != nil:
-		h.log.Error("failed to create user", "error", err, "email", req.Email)
+		h.log.Error("failed to create user", "error", err)
 		c.JSON(http.StatusInternalServerError, gin.H{
 			"error": "Failed to create user",
 			"code":  "CREATION_ERROR",
@@ -188,7 +188,7 @@ func (h *UserHandler) CreateUser(c *gin.Context) {
 		return
 	}
 
-	h.log.Info("user created successfully", "id", user.ID, "email", user.Email)
+	h.log.Info("user created successfully", "user_id", user.ID)
 
 	// Generate JWT token for new user
 	token, err := auth.GenerateToken(user.ID, user.Email, user.Role)
@@ -231,7 +231,7 @@ func (h *UserHandler) AuthenticateUser(c *gin.Context) {
 		existingUser = &participant.User{}
 	}
 	if !existingUser.CheckPassword(req.Password) {
-		h.log.Warn("authentication failed: no account, no password or a wrong password", "email", req.Email)
+		h.log.Warn("authentication failed: no account, no password or a wrong password")
 		c.JSON(http.StatusUnauthorized, gin.H{
 			"error": "Invalid email or password",
 			"code":  "INVALID_CREDENTIALS",
@@ -239,7 +239,7 @@ func (h *UserHandler) AuthenticateUser(c *gin.Context) {
 		return
 	}
 
-	h.log.Info("user authenticated successfully", "email", req.Email, "user_id", existingUser.ID)
+	h.log.Info("user authenticated successfully", "user_id", existingUser.ID)
 
 	// Generate JWT token
 	token, err := auth.GenerateToken(existingUser.ID, existingUser.Email, existingUser.Role)
@@ -562,8 +562,7 @@ func (h *UserHandler) ForgotPassword(c *gin.Context) {
 
 	user, err := h.userRepo.GetByEmail(req.Email)
 	if err != nil || user == nil {
-		// Don't reveal whether the email exists
-		h.log.Debug("forgot-password: email not found, returning 200 anyway", "email", req.Email)
+		// Don't reveal whether the email exists; nothing of the attempted email reaches the log either
 		c.JSON(http.StatusOK, gin.H{"message": "If that email is registered, a reset link has been sent."})
 		return
 	}

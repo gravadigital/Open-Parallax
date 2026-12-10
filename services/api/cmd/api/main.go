@@ -290,8 +290,12 @@ func main() {
 
 	log.Info("Starting OpenParallax API server", "port", cfg.Server.Port)
 
+	// Never the connection string: it carries the password (#646).
 	log.Debug("Configuration",
-		"database_url", cfg.GetDatabaseURL(),
+		"database_host", cfg.DB.Host,
+		"database_port", cfg.DB.Port,
+		"database_name", cfg.DB.Name,
+		"database_user", cfg.DB.User,
 		"uploads_dir", cfg.Upload.Dir,
 		"gin_mode", cfg.Server.GinMode,
 	)

@@ -195,8 +195,10 @@ export const progressSteps = (
 };
 
 /**
- * Podio = las 3 primeras por `adjusted_rank`; el resto desde la 4.ª. Las propuestas sin
- * evaluaciones no tienen posición y van aparte, en `unevaluated`. No muta la entrada.
+ * Podio = las 3 primeras por `adjusted_rank`; el resto desde la 4.ª. Las propuestas sin posición
+ * (`adjusted_rank` 0) van aparte. Si la api mandó el porqué de todas (autor y administradores), se
+ * separan en `unevaluated` y `excluded`; si no, van juntas en `unranked`, sin decir por qué
+ * (RES-09). No muta la entrada.
  */
 export const splitResults = (
   ranking: AttachmentResult[]
@@ -205,15 +207,18 @@ export const splitResults = (
   rest: AttachmentResult[];
   unevaluated: AttachmentResult[];
   excluded: AttachmentResult[];
+  unranked: AttachmentResult[];
 } => {
-  const sorted = ranking
-    .filter((r) => !r.unevaluated && !r.excluded)
-    .sort((a, b) => a.adjusted_rank - b.adjusted_rank);
+  const hasPosition = (r: AttachmentResult) => r.adjusted_rank > 0 && !r.unevaluated && !r.excluded;
+  const sorted = ranking.filter(hasPosition).sort((a, b) => a.adjusted_rank - b.adjusted_rank);
+  const without = ranking.filter((r) => !hasPosition(r));
+  const detailed = without.every((r) => r.unevaluated || r.excluded);
   return {
     podium: sorted.slice(0, 3),
     rest: sorted.slice(3),
-    unevaluated: ranking.filter((r) => r.unevaluated && !r.excluded),
-    excluded: ranking.filter((r) => r.excluded),
+    unevaluated: detailed ? without.filter((r) => r.unevaluated && !r.excluded) : [],
+    excluded: detailed ? without.filter((r) => r.excluded) : [],
+    unranked: detailed ? [] : without,
   };
 };
 

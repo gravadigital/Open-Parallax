@@ -1084,6 +1084,14 @@ export const en: Catalog = {
     evaluations: plural({ one: '{count} review', other: '{count} reviews' }),
     loading: 'Loading results…',
     error: "We couldn't load the results.",
+    unranked: {
+      title: 'No position',
+      text: plural({
+        one: 'This proposal has no position in the ranking.',
+        other: 'These proposals have no position in the ranking.',
+      }),
+      ownExcluded: "out of the ranking because you didn't complete your review",
+    },
     unevaluated: {
       title: 'Not reviewed',
       text: plural({

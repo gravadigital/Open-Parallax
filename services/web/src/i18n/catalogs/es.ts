@@ -1084,6 +1084,14 @@ export const es = {
     evaluations: plural({ one: '{count} evaluación', other: '{count} evaluaciones' }),
     loading: 'Cargando resultados…',
     error: 'No pudimos cargar los resultados.',
+    unranked: {
+      title: 'Sin posición',
+      text: plural({
+        one: 'Esta propuesta no tiene posición en el ranking.',
+        other: 'Estas propuestas no tienen posición en el ranking.',
+      }),
+      ownExcluded: 'fuera del ranking porque no completaste tu evaluación',
+    },
     unevaluated: {
       title: 'Sin evaluaciones',
       text: plural({

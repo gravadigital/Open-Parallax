@@ -182,7 +182,7 @@ describe('splitResults', () => {
     const two = splitResults([r('a-3', 'u-3', 'C', 'l.pdf', 0.6, 2), r('a-2', 'u-2', 'B', 's.png', 0.7, 1)]);
     expect(two.podium).toHaveLength(2);
     expect(two.rest).toEqual([]);
-    expect(splitResults([])).toEqual({ podium: [], rest: [], unevaluated: [], excluded: [] });
+    expect(splitResults([])).toEqual({ podium: [], rest: [], unevaluated: [], excluded: [], unranked: [] });
   });
 
   it('las propuestas sin evaluaciones no entran al podio ni al resto', () => {
@@ -201,6 +201,17 @@ describe('splitResults', () => {
     expect(rest.map(x => x.attachment_id)).toEqual(['a-1', 'a-5']);
     expect(unevaluated).toEqual([]);
     expect(excluded.map(x => x.attachment_id)).toEqual(['a-8', 'a-7']);
+  });
+
+  it('[RES-09] sin el detalle, las propuestas sin posición van juntas, sin separar por qué', () => {
+    const plain = (id: string): AttachmentResult => ({ attachment_id: id, filename: `${id}.pdf`, participant_id: `u-${id}`, adjusted_rank: 0 });
+    const own = { ...r('a-8', 'u-8', 'Eva Paz', 'mar.pdf', 0.9, 0), adjusted_rank: 0, excluded: true, non_evaluator: true };
+    const { podium, rest, unevaluated, excluded, unranked } = splitResults([...ranking, own, plain('a-6'), plain('a-7')]);
+    expect(podium.map(x => x.attachment_id)).toEqual(['a-2', 'a-3', 'a-4']);
+    expect(rest.map(x => x.attachment_id)).toEqual(['a-1', 'a-5']);
+    expect(unevaluated).toEqual([]);
+    expect(excluded).toEqual([]);
+    expect(unranked.map(x => x.attachment_id)).toEqual(['a-8', 'a-6', 'a-7']);
   });
 });
 

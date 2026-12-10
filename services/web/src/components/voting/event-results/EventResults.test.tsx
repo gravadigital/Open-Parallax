@@ -99,6 +99,90 @@ describe('EventResults', () => {
     expect(screen.getByText(new RegExp(`· ${out.filename} \\(Tú\\)$`))).toBeInTheDocument();
   });
 
+  // Lo que la api manda a quien no ve el detalle de una propuesta sin posición: ni puntaje, ni votos,
+  // ni por qué no tiene posición.
+  const publicUnranked = (id: string, pid: string, name: string, file: string): AttachmentResult => ({
+    attachment_id: id,
+    filename: file,
+    participant_id: pid,
+    participant_name: name,
+    adjusted_rank: 0,
+  });
+
+  it('[RES-09] a quien no ve el detalle le muestra las propuestas sin posición en un solo grupo, sin decir por qué', async () => {
+    getResults.mockResolvedValue({
+      ...results,
+      global_ranking: undefined,
+      adjusted_ranking: [
+        ...results.adjusted_ranking.filter((x) => x.attachment_id !== 'a-1' && x.attachment_id !== 'a-5'),
+        publicUnranked('a-1', 'u-1', 'Ana Pérez', 'afiche.pdf'),
+        publicUnranked('a-5', 'u-5', 'Eva Torres', 'cielo.gif'),
+      ],
+    });
+    renderWithProviders(<EventResults eventId="e-1" currentUserId="u-7" />);
+    expect(await screen.findByText('Sin posición')).toBeInTheDocument();
+    expect(screen.getByText('Estas propuestas no tienen posición en el ranking.')).toBeInTheDocument();
+    expect(screen.getByText('Ana Pérez · afiche.pdf')).toBeInTheDocument();
+    expect(screen.getByText('Eva Torres · cielo.gif')).toBeInTheDocument();
+    expect(within(screen.getByRole('list', { name: 'Ranking final' })).getAllByRole('listitem')).toHaveLength(3);
+    expect(screen.queryByText('Fuera del ranking')).not.toBeInTheDocument();
+    expect(screen.queryByText('Sin evaluaciones')).not.toBeInTheDocument();
+    // Solo la explicación general habla de quien no evaluó (DEC-04); ninguna propuesta dice por qué.
+    expect(screen.queryByText(/no recibió|quedó fuera del ranking|no completaste/)).not.toBeInTheDocument();
+  });
+
+  it('[RES-09] al dueño de una propuesta excluida se la marca fuera del ranking porque no completó su evaluación', async () => {
+    const own: AttachmentResult = {
+      ...results.adjusted_ranking.find((x) => x.attachment_id === 'a-1')!,
+      adjusted_rank: 0,
+      excluded: true,
+      non_evaluator: true,
+      adjustment_reason: 'non_evaluator',
+    };
+    getResults.mockResolvedValue({
+      ...results,
+      global_ranking: undefined,
+      adjusted_ranking: [
+        ...results.adjusted_ranking.filter((x) => x.attachment_id !== 'a-1' && x.attachment_id !== 'a-5'),
+        own,
+        publicUnranked('a-5', 'u-5', 'Eva Torres', 'cielo.gif'),
+      ],
+    });
+    renderWithProviders(<EventResults eventId="e-1" currentUserId="u-1" />);
+    expect(await screen.findByText('Sin posición')).toBeInTheDocument();
+    expect(
+      screen.getByText('Ana Pérez · afiche.pdf (Tú) · fuera del ranking porque no completaste tu evaluación')
+    ).toBeInTheDocument();
+    expect(screen.getByText('Eva Torres · cielo.gif')).toBeInTheDocument();
+    expect(screen.queryByText('Fuera del ranking')).not.toBeInTheDocument();
+  });
+
+  it('[RES-09] al autor y a los administradores les muestra aparte las sin evaluaciones y las fuera del ranking', async () => {
+    const out: AttachmentResult = {
+      ...results.adjusted_ranking.find((x) => x.attachment_id === 'a-1')!,
+      adjusted_rank: 0,
+      excluded: true,
+      non_evaluator: true,
+      adjustment_reason: 'non_evaluator',
+    };
+    const none: AttachmentResult = {
+      ...r('a-9', 'u-9', 'Iván Gil', 'nube.pdf', 0, 0),
+      vote_count: 0,
+      average_rank: 0,
+      unevaluated: true,
+    };
+    getResults.mockResolvedValue({
+      ...results,
+      adjusted_ranking: [...results.adjusted_ranking.filter((x) => x.attachment_id !== 'a-1'), none, out],
+    });
+    renderWithProviders(<EventResults eventId="e-1" currentUserId={null} />);
+    expect(await screen.findByText('Fuera del ranking')).toBeInTheDocument();
+    expect(screen.getByText('Sin evaluaciones')).toBeInTheDocument();
+    expect(screen.getByText('Ana Pérez · afiche.pdf')).toBeInTheDocument();
+    expect(screen.getByText('Iván Gil · nube.pdf')).toBeInTheDocument();
+    expect(screen.queryByText('Sin posición')).not.toBeInTheDocument();
+  });
+
   it('explica que el orden final incluye el ajuste por cómo evaluó cada autor', async () => {
     getResults.mockResolvedValue(results);
     renderWithProviders(<EventResults eventId="e-1" currentUserId={null} />);

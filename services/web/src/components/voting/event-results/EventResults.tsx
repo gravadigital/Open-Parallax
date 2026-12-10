@@ -105,7 +105,7 @@ const EventResults: React.FC<EventResultsProps> = ({
     return <p className="vt-event-results__message">{t('errors.RESULTS_NOT_CALCULATED')}</p>;
   }
 
-  const { podium, rest, unevaluated, excluded } = splitResults(state.results.adjusted_ranking);
+  const { podium, rest, unevaluated, excluded, unranked } = splitResults(state.results.adjusted_ranking);
   const allEntries = [...podium, ...rest];
   const own =
     currentUserId !== null
@@ -174,11 +174,30 @@ const EventResults: React.FC<EventResultsProps> = ({
                   </span>
                 )}
               </span>
-              <span className="vt-event-results__score">{t('common.points', { score: fmt.score(entry.mbc_score) })}</span>
+              <span className="vt-event-results__score">{t('common.points', { score: fmt.score(entry.mbc_score ?? 0) })}</span>
             </li>
           );
         })}
       </ol>
+      {unranked.length > 0 && (
+        <Callout tone="info" title={t('results.unranked.title')}>
+          <p className="vt-event-results__unevaluated-text">
+            {t('results.unranked.text', { count: unranked.length })}
+          </p>
+          <ul className="vt-event-results__unevaluated">
+            {unranked.map((entry) => {
+              const isYou = currentUserId !== null && entry.participant_id === currentUserId;
+              return (
+                <li key={entry.attachment_id}>
+                  {entry.participant_name || '—'} · {entry.filename}
+                  {isYou && ` (${t('results.you')})`}
+                  {isYou && entry.excluded && ` · ${t('results.unranked.ownExcluded')}`}
+                </li>
+              );
+            })}
+          </ul>
+        </Callout>
+      )}
       {unevaluated.length > 0 && (
         <Callout tone="info" title={t('results.unevaluated.title')}>
           <p className="vt-event-results__unevaluated-text">

@@ -20,6 +20,8 @@ type fakeMailer struct {
 	enabled bool
 	sendErr error
 	sent    []sentVerification
+	// resetURLs are the links of the password reset emails sent, in order.
+	resetURLs []string
 }
 
 type sentVerification struct {
@@ -37,7 +39,10 @@ func (m *fakeMailer) SendEmailVerification(to, verifyURL string, ttlHours int) e
 	return nil
 }
 
-func (m *fakeMailer) SendPasswordResetEmail(string, string) error { return nil }
+func (m *fakeMailer) SendPasswordResetEmail(_, resetURL string) error {
+	m.resetURLs = append(m.resetURLs, resetURL)
+	return nil
+}
 
 // tokenOf extracts the token of a verification URL.
 func tokenOf(t *testing.T, verifyURL string) string {
@@ -279,7 +284,7 @@ func TestEmailVerifiedOtherwise(t *testing.T) {
 		token, err := u.GeneratePasswordResetToken()
 		require.NoError(t, err)
 		s.userRepo.addUser(u)
-		s.userRepo.resetTokenIndex[token] = u
+		s.userRepo.resetTokenIndex[participant.HashPasswordResetToken(token)] = u
 
 		w := performRequest(t, http.MethodPost, s.handler.ResetPassword, nil, "",
 			map[string]interface{}{"token": token, "password": "newpassword123"})

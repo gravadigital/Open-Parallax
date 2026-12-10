@@ -99,7 +99,7 @@ func testGoogleSignIn(t *testing.T) {
 // Password recovery through the email (Mailpit): the link in the email sets a new
 // password, and the user logs in with it.
 func TestPasswordRecoveryByEmail(t *testing.T) {
-	t.Run("[ACC-05][ACC-06][NOT-10] password recovery through the emailed link", testPasswordRecoveryByEmail)
+	t.Run("[ACC-05][ACC-06][NOT-10][651-AC-02][ACC-E7] password recovery through the emailed link, which serves once", testPasswordRecoveryByEmail)
 }
 
 func testPasswordRecoveryByEmail(t *testing.T) {
@@ -119,4 +119,12 @@ func testPasswordRecoveryByEmail(t *testing.T) {
 	})
 	expect(t, r, http.StatusOK, "reset password")
 	logIn(t, u.Email, "nueva-clave-456")
+
+	r = do(t, http.MethodPost, "/api/v1/users/reset-password", "", map[string]any{
+		"token": m[1], "password": "otra-clave-789",
+	})
+	expect(t, r, http.StatusBadRequest, "a used reset link")
+	if code := r.Body["code"]; code != "INVALID_RESET_TOKEN" {
+		t.Fatalf("a used link answers INVALID_RESET_TOKEN, got %v", code)
+	}
 }

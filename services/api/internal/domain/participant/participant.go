@@ -39,7 +39,8 @@ type User struct {
 	PasswordHash           *string    `json:"-" gorm:"column:password_hash"`
 	GoogleID               *string    `json:"google_id,omitempty" gorm:"column:google_id;uniqueIndex"`
 	Role                   Role       `json:"role" gorm:"type:varchar(20);not null;default:'participant'"`
-	PasswordResetToken     *string    `json:"-" gorm:"column:password_reset_token;uniqueIndex"`
+	// The recovery link: only the SHA-256 hash of its token is stored (GAR-22), one per account.
+	PasswordResetTokenHash *string    `json:"-" gorm:"column:password_reset_token_hash;uniqueIndex"`
 	PasswordResetExpiresAt *time.Time `json:"-" gorm:"column:password_reset_expires_at"`
 	// EmailVerifiedAt is when the email was verified: with the verification link, with Google or
 	// with the password reset link (ACC-13, ACC-15). Nil while unverified.
@@ -123,28 +124,37 @@ func (u *User) CheckPassword(password string) bool {
 	return err == nil
 }
 
-// GeneratePasswordResetToken genera un token seguro y establece su expiración (1 hora).
+// GeneratePasswordResetToken returns a new random token for the recovery link (32 bytes, hex),
+// valid for 1 hour (CRED-03), and keeps on the account only its hash: the token itself is never
+// stored (GAR-22).
 func (u *User) GeneratePasswordResetToken() (string, error) {
 	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {
 		return "", fmt.Errorf("failed to generate reset token: %w", err)
 	}
 	token := hex.EncodeToString(b)
+	hash := HashPasswordResetToken(token)
 	expires := time.Now().Add(1 * time.Hour)
-	u.PasswordResetToken = &token
+	u.PasswordResetTokenHash = &hash
 	u.PasswordResetExpiresAt = &expires
 	return token, nil
 }
 
-// ClearPasswordResetToken elimina el token de reset tras su uso.
+// HashPasswordResetToken is the SHA-256 hash, in hex, under which a reset token is stored and
+// looked up (GAR-22).
+func HashPasswordResetToken(token string) string {
+	return hashToken(token)
+}
+
+// ClearPasswordResetToken consumes the reset link after its use.
 func (u *User) ClearPasswordResetToken() {
-	u.PasswordResetToken = nil
+	u.PasswordResetTokenHash = nil
 	u.PasswordResetExpiresAt = nil
 }
 
-// IsPasswordResetTokenValid verifica que el token no haya expirado.
+// IsPasswordResetTokenValid tells whether the account has a reset link that has not expired.
 func (u *User) IsPasswordResetTokenValid() bool {
-	return u.PasswordResetToken != nil &&
+	return u.PasswordResetTokenHash != nil &&
 		u.PasswordResetExpiresAt != nil &&
 		time.Now().Before(*u.PasswordResetExpiresAt)
 }
@@ -167,6 +177,11 @@ func NewEmailVerificationToken() (token, hash string, err error) {
 
 // HashEmailVerificationToken is the SHA-256 hash, in hex, under which a verification token is stored.
 func HashEmailVerificationToken(token string) string {
+	return hashToken(token)
+}
+
+// hashToken is how every link token is stored: its SHA-256 hash in hex, never the token.
+func hashToken(token string) string {
 	sum := sha256.Sum256([]byte(token))
 	return hex.EncodeToString(sum[:])
 }

@@ -634,7 +634,8 @@ func (h *UserHandler) ResetPassword(c *gin.Context) {
 		return
 	}
 
-	user, err := h.userRepo.GetByResetToken(req.Token)
+	// Only the hash of the token is stored (GAR-22): the link is looked up by it.
+	user, err := h.userRepo.GetByResetTokenHash(participant.HashPasswordResetToken(req.Token))
 	if err != nil || user == nil {
 		c.JSON(http.StatusBadRequest, gin.H{
 			"error": "Invalid or expired reset token",

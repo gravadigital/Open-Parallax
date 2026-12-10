@@ -103,7 +103,8 @@ type UserRepository interface {
 	GetEventParticipants(eventID string) ([]*participant.UserWithEventRole, error)
 	GetEventParticipantsPaginated(eventID string, params PaginationParams) (*PaginatedResult, error)
 	UsernameExists(username string) (bool, error)
-	GetByResetToken(token string) (*participant.User, error)
+	// GetByResetTokenHash finds the account with the pending reset link whose token has the hash (GAR-22).
+	GetByResetTokenHash(tokenHash string) (*participant.User, error)
 	SavePasswordResetToken(user *participant.User) error
 	// ClearPasswordResetToken saves the new password, consumes the reset link, marks the email
 	// verified and invalidates the sessions issued before now, in one write (ACC-06, INV-15).

@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -319,7 +320,7 @@ func TestForgotPassword_GeneratesAndSavesTokenForKnownEmail(t *testing.T) {
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	updated, err := s.userRepo.GetByEmail("ana@example.com")
 	require.NoError(t, err)
-	assert.NotNil(t, updated.PasswordResetToken, "a reset token should have been generated and saved")
+	assert.NotNil(t, updated.PasswordResetTokenHash, "a reset token should have been generated and saved")
 	assert.True(t, updated.IsPasswordResetTokenValid())
 }
 
@@ -350,7 +351,7 @@ func TestResetPassword_Success(t *testing.T) {
 	token, err := u.GeneratePasswordResetToken()
 	require.NoError(t, err)
 	s.userRepo.addUser(u)
-	s.userRepo.resetTokenIndex[token] = u
+	s.userRepo.resetTokenIndex[participant.HashPasswordResetToken(token)] = u
 
 	body := map[string]interface{}{"token": token, "password": "newpassword123"}
 	w := performRequest(t, http.MethodPost, s.handler.ResetPassword, nil, "", body)
@@ -360,7 +361,7 @@ func TestResetPassword_Success(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, updated.CheckPassword("newpassword123"), "the new password must actually be persisted")
 	assert.False(t, updated.CheckPassword("oldpassword"), "the old password must no longer work")
-	assert.Nil(t, updated.PasswordResetToken, "the reset token must be cleared after use")
+	assert.Nil(t, updated.PasswordResetTokenHash, "the reset token must be cleared after use")
 }
 
 func TestResetPassword_RejectsInvalidToken(t *testing.T) {
@@ -380,7 +381,7 @@ func TestResetPassword_RejectsExpiredToken(t *testing.T) {
 	expired := time.Now().Add(-1 * time.Hour)
 	u.PasswordResetExpiresAt = &expired
 	s.userRepo.addUser(u)
-	s.userRepo.resetTokenIndex[token] = u
+	s.userRepo.resetTokenIndex[participant.HashPasswordResetToken(token)] = u
 
 	body := map[string]interface{}{"token": token, "password": "newpassword123"}
 	w := performRequest(t, http.MethodPost, s.handler.ResetPassword, nil, "", body)
@@ -395,10 +396,84 @@ func TestResetPassword_RejectsShortNewPassword(t *testing.T) {
 	token, err := u.GeneratePasswordResetToken()
 	require.NoError(t, err)
 	s.userRepo.addUser(u)
-	s.userRepo.resetTokenIndex[token] = u
+	s.userRepo.resetTokenIndex[participant.HashPasswordResetToken(token)] = u
 
 	body := map[string]interface{}{"token": token, "password": "short"}
 	w := performRequest(t, http.MethodPost, s.handler.ResetPassword, nil, "", body)
 
 	assert.Equal(t, http.StatusBadRequest, w.Code)
+}
+
+// ---------------------------------------------------------------------------
+// The reset token is stored hashed (#651)
+// ---------------------------------------------------------------------------
+
+func TestPasswordResetTokenStoredAsHash(t *testing.T) {
+	t.Run("[GAR-22] asking for a reset link saves only the hash of the token the email carries", func(t *testing.T) {
+		s := newVerificationSet(true)
+		u := participant.NewParticipant("Ana", "User", "ana@example.com")
+		s.userRepo.addUser(u)
+
+		w := performRequest(t, http.MethodPost, s.handler.ForgotPassword, nil, "", map[string]interface{}{"email": "ana@example.com"})
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+
+		require.Len(t, s.mailer.resetURLs, 1, "the reset email was sent")
+		linkToken := strings.TrimPrefix(s.mailer.resetURLs[0], s.handler.config.Server.FrontendURL+"/reset-password?token=")
+		require.Len(t, linkToken, 64)
+		updated, err := s.userRepo.GetByEmail("ana@example.com")
+		require.NoError(t, err)
+		require.NotNil(t, updated.PasswordResetTokenHash)
+		assert.NotEqual(t, linkToken, *updated.PasswordResetTokenHash, "the token of the link is never stored")
+		assert.Equal(t, participant.HashPasswordResetToken(linkToken), *updated.PasswordResetTokenHash)
+		_, found := s.userRepo.resetTokenIndex[linkToken]
+		assert.False(t, found, "the stored value cannot be used as the link")
+	})
+
+	t.Run("[651-AC-02][ACC-06] the token of the link sets the new password, looked up by its hash", func(t *testing.T) {
+		s := newVerificationSet(true)
+		u := participant.NewParticipant("Ana", "User", "ana@example.com")
+		s.userRepo.addUser(u)
+		w := performRequest(t, http.MethodPost, s.handler.ForgotPassword, nil, "", map[string]interface{}{"email": "ana@example.com"})
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		linkToken := strings.TrimPrefix(s.mailer.resetURLs[0], s.handler.config.Server.FrontendURL+"/reset-password?token=")
+
+		w = performRequest(t, http.MethodPost, s.handler.ResetPassword, nil, "", map[string]interface{}{"token": linkToken, "password": "nueva-clave-456"})
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		assert.True(t, u.CheckPassword("nueva-clave-456"))
+		assert.Nil(t, u.PasswordResetTokenHash, "the link is consumed")
+	})
+
+	t.Run("[651-AC-02][ACC-E7] the stored hash does not work as the token of the link, and a used link is refused", func(t *testing.T) {
+		s := newVerificationSet(true)
+		u := participant.NewParticipant("Ana", "User", "ana@example.com")
+		s.userRepo.addUser(u)
+		linkToken, err := u.GeneratePasswordResetToken()
+		require.NoError(t, err)
+		require.NoError(t, s.userRepo.SavePasswordResetToken(u))
+
+		w := performRequest(t, http.MethodPost, s.handler.ResetPassword, nil, "", map[string]interface{}{"token": *u.PasswordResetTokenHash, "password": "nueva-clave-456"})
+		assert.Equal(t, http.StatusBadRequest, w.Code)
+		assert.Equal(t, "INVALID_RESET_TOKEN", jsonBody(t, w)["code"], "what the database holds is not a usable link")
+
+		w = performRequest(t, http.MethodPost, s.handler.ResetPassword, nil, "", map[string]interface{}{"token": linkToken, "password": "nueva-clave-456"})
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		w = performRequest(t, http.MethodPost, s.handler.ResetPassword, nil, "", map[string]interface{}{"token": linkToken, "password": "otra-clave-789"})
+		assert.Equal(t, http.StatusBadRequest, w.Code)
+		assert.Equal(t, "INVALID_RESET_TOKEN", jsonBody(t, w)["code"], "a link serves once")
+	})
+
+	t.Run("[651-AC-02][ACC-E8] an expired link is refused", func(t *testing.T) {
+		s := newVerificationSet(true)
+		u := participant.NewParticipant("Ana", "User", "ana@example.com")
+		s.userRepo.addUser(u)
+		linkToken, err := u.GeneratePasswordResetToken()
+		require.NoError(t, err)
+		expired := time.Now().Add(-time.Minute)
+		u.PasswordResetExpiresAt = &expired
+		require.NoError(t, s.userRepo.SavePasswordResetToken(u))
+
+		w := performRequest(t, http.MethodPost, s.handler.ResetPassword, nil, "", map[string]interface{}{"token": linkToken, "password": "nueva-clave-456"})
+		assert.Equal(t, http.StatusBadRequest, w.Code)
+		assert.Equal(t, "EXPIRED_RESET_TOKEN", jsonBody(t, w)["code"])
+	})
 }

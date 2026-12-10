@@ -377,18 +377,20 @@ func (m *mockUserRepository) UsernameExists(username string) (bool, error) {
 	return false, nil
 }
 
-func (m *mockUserRepository) GetByResetToken(token string) (*participant.User, error) {
-	u, ok := m.resetTokenIndex[token]
+// GetByResetTokenHash mirrors the real repository: the index is keyed by the hash of the token,
+// never by the token (GAR-22).
+func (m *mockUserRepository) GetByResetTokenHash(tokenHash string) (*participant.User, error) {
+	u, ok := m.resetTokenIndex[tokenHash]
 	if !ok {
-		return nil, fmt.Errorf("no user with reset token: %s", token)
+		return nil, fmt.Errorf("no user with reset token hash: %s", tokenHash)
 	}
 	return u, nil
 }
 
 func (m *mockUserRepository) SavePasswordResetToken(u *participant.User) error {
 	m.addUser(u)
-	if u.PasswordResetToken != nil {
-		m.resetTokenIndex[*u.PasswordResetToken] = u
+	if u.PasswordResetTokenHash != nil {
+		m.resetTokenIndex[*u.PasswordResetTokenHash] = u
 	}
 	return nil
 }
@@ -398,8 +400,11 @@ func (m *mockUserRepository) SavePasswordResetToken(u *participant.User) error {
 // how a password reset is actually saved - see
 // PostgresUserRepository.ClearPasswordResetToken).
 func (m *mockUserRepository) ClearPasswordResetToken(u *participant.User, now time.Time) error {
-	if u.PasswordResetToken != nil {
-		delete(m.resetTokenIndex, *u.PasswordResetToken)
+	// The link is consumed whatever the struct says now: the handler clears it before saving.
+	for hash, indexed := range m.resetTokenIndex {
+		if indexed == u {
+			delete(m.resetTokenIndex, hash)
+		}
 	}
 	if u.EmailVerifiedAt == nil {
 		u.EmailVerifiedAt = &now

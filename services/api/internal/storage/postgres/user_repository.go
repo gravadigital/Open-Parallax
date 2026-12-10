@@ -459,11 +459,12 @@ func (r *PostgresUserRepository) UsernameExists(username string) (bool, error) {
 	return exists, nil
 }
 
-// SavePasswordResetToken persists only the reset token fields (and password_hash) for a user,
-// bypassing full-model validation that requires all fields to be loaded.
+// SavePasswordResetToken persists only the reset link fields of a user (the hash of its token
+// and its expiry; never the token, GAR-22), bypassing full-model validation that requires all
+// fields to be loaded. A new link replaces the previous one (ACC-05).
 func (r *PostgresUserRepository) SavePasswordResetToken(user *participant.User) error {
 	return r.db.Model(user).Updates(map[string]interface{}{
-		"password_reset_token":      user.PasswordResetToken,
+		"password_reset_token_hash": user.PasswordResetTokenHash,
 		"password_reset_expires_at": user.PasswordResetExpiresAt,
 	}).Error
 }
@@ -474,19 +475,20 @@ func (r *PostgresUserRepository) SavePasswordResetToken(user *participant.User) 
 func (r *PostgresUserRepository) ClearPasswordResetToken(user *participant.User, now time.Time) error {
 	return r.db.Exec(`
 		UPDATE users
-		SET password_hash = ?, password_reset_token = NULL, password_reset_expires_at = NULL,
+		SET password_hash = ?, password_reset_token_hash = NULL, password_reset_expires_at = NULL,
 		    email_verified_at = COALESCE(email_verified_at, ?),
 		    email_verification_token_hash = NULL, email_verification_expires_at = NULL,
 		    sessions_valid_from = ?, updated_at = NOW()
 		WHERE id = ?`, user.PasswordHash, now, now, user.ID).Error
 }
 
-// GetByResetToken busca un usuario por su token de reset de contraseña.
-func (r *PostgresUserRepository) GetByResetToken(token string) (*participant.User, error) {
+// GetByResetTokenHash finds the account whose pending reset link has the token with tokenHash
+// (GAR-22): the caller hashes the token of the link, the database never sees it.
+func (r *PostgresUserRepository) GetByResetTokenHash(tokenHash string) (*participant.User, error) {
 	r.log.Debug("retrieving user by reset token")
 
 	var user participant.User
-	if err := r.db.Where("password_reset_token = ?", token).First(&user).Error; err != nil {
+	if err := r.db.Where("password_reset_token_hash = ?", tokenHash).First(&user).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, errors.New("invalid or expired reset token")
 		}

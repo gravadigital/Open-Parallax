@@ -104,7 +104,7 @@ func TestUploadAttachment_Success(t *testing.T) {
 
 	w, c := buildMultipartUpload(t,
 		gin.Params{{Key: "event_id", Value: e.ID.String()}, {Key: "participant_id", Value: p.ID.String()}},
-		"photo.jpg", "image/jpeg", []byte("fake image bytes"))
+		"photo.jpg", "image/jpeg", jpegContent)
 
 	s.handler.UploadAttachment(c)
 
@@ -125,7 +125,7 @@ func TestUploadAttachment_AcceptsOptionalDescription(t *testing.T) {
 
 	w, c := buildMultipartUploadWithFields(t,
 		gin.Params{{Key: "event_id", Value: e.ID.String()}, {Key: "participant_id", Value: p.ID.String()}},
-		"photo.jpg", "image/jpeg", []byte("fake image bytes"),
+		"photo.jpg", "image/jpeg", jpegContent,
 		map[string]string{"description": "  Final draft, high resolution  "})
 
 	s.handler.UploadAttachment(c)
@@ -148,7 +148,7 @@ func TestUploadAttachment_RejectsDescriptionTooLong(t *testing.T) {
 	tooLong := strings.Repeat("a", 1001)
 	w, c := buildMultipartUploadWithFields(t,
 		gin.Params{{Key: "event_id", Value: e.ID.String()}, {Key: "participant_id", Value: p.ID.String()}},
-		"photo.jpg", "image/jpeg", []byte("fake image bytes"),
+		"photo.jpg", "image/jpeg", jpegContent,
 		map[string]string{"description": tooLong})
 
 	s.handler.UploadAttachment(c)
@@ -169,7 +169,7 @@ func TestUploadAttachment_RejectsWrongStage(t *testing.T) {
 
 	w, c := buildMultipartUpload(t,
 		gin.Params{{Key: "event_id", Value: e.ID.String()}, {Key: "participant_id", Value: p.ID.String()}},
-		"photo.jpg", "image/jpeg", []byte("data"))
+		"photo.jpg", "image/jpeg", jpegContent)
 
 	s.handler.UploadAttachment(c)
 
@@ -188,7 +188,7 @@ func TestUploadAttachment_RejectsMissingOrInvalidEventID(t *testing.T) {
 
 			w, c := buildMultipartUpload(t,
 				gin.Params{{Key: "event_id", Value: id}, {Key: "participant_id", Value: p.ID.String()}},
-				"photo.jpg", "image/jpeg", []byte("data"))
+				"photo.jpg", "image/jpeg", jpegContent)
 
 			s.handler.UploadAttachment(c)
 
@@ -208,7 +208,7 @@ func TestUploadAttachment_RejectsPausedEvent(t *testing.T) {
 
 	w, c := buildMultipartUpload(t,
 		gin.Params{{Key: "event_id", Value: e.ID.String()}, {Key: "participant_id", Value: p.ID.String()}},
-		"photo.jpg", "image/jpeg", []byte("data"))
+		"photo.jpg", "image/jpeg", jpegContent)
 
 	s.handler.UploadAttachment(c)
 
@@ -225,7 +225,7 @@ func TestUploadAttachment_RejectsCreatorUploading(t *testing.T) {
 
 	w, c := buildMultipartUpload(t,
 		gin.Params{{Key: "event_id", Value: e.ID.String()}, {Key: "participant_id", Value: authorID.String()}},
-		"photo.jpg", "image/jpeg", []byte("data"))
+		"photo.jpg", "image/jpeg", jpegContent)
 
 	s.handler.UploadAttachment(c)
 
@@ -242,7 +242,7 @@ func TestUploadAttachment_RejectsUnregisteredParticipant(t *testing.T) {
 
 	w, c := buildMultipartUpload(t,
 		gin.Params{{Key: "event_id", Value: e.ID.String()}, {Key: "participant_id", Value: p.ID.String()}},
-		"photo.jpg", "image/jpeg", []byte("data"))
+		"photo.jpg", "image/jpeg", jpegContent)
 
 	s.handler.UploadAttachment(c)
 
@@ -264,7 +264,7 @@ func TestUploadAttachment_RejectsDuplicateAttachment(t *testing.T) {
 
 		w, c := buildMultipartUpload(t,
 			gin.Params{{Key: "event_id", Value: e.ID.String()}, {Key: "participant_id", Value: p.ID.String()}},
-			"photo.jpg", "image/jpeg", []byte("data"))
+			"photo.jpg", "image/jpeg", jpegContent)
 
 		s.handler.UploadAttachment(c)
 
@@ -291,12 +291,12 @@ func TestUploadAttachment_ConcurrentSecondUpload(t *testing.T) {
 		s.attachmentRepo.lookupSeesNothing = true // both uploads pass the Go check, as in a race
 
 		params := gin.Params{{Key: "event_id", Value: e.ID.String()}, {Key: "participant_id", Value: p.ID.String()}}
-		w1, c1 := buildMultipartUpload(t, params, "first.pdf", "application/pdf", []byte("first"))
+		w1, c1 := buildMultipartUpload(t, params, "first.pdf", "application/pdf", []byte("%PDF-first"))
 		s.handler.UploadAttachment(c1)
 		require.Equal(t, http.StatusCreated, w1.Code, w1.Body.String())
 		firstID := jsonBody(t, w1)["data"].(map[string]interface{})["id"]
 
-		w2, c2 := buildMultipartUpload(t, params, "second.pdf", "application/pdf", []byte("second"))
+		w2, c2 := buildMultipartUpload(t, params, "second.pdf", "application/pdf", []byte("%PDF-second"))
 		s.handler.UploadAttachment(c2)
 
 		require.Equal(t, http.StatusConflict, w2.Code, w2.Body.String())
@@ -306,7 +306,7 @@ func TestUploadAttachment_ConcurrentSecondUpload(t *testing.T) {
 
 		attachments, _ := s.attachmentRepo.GetByEventID(e.ID.String())
 		require.Len(t, attachments, 1)
-		assert.Equal(t, map[string][]byte{attachments[0].FilePath: []byte("first")}, s.fileStorage.files,
+		assert.Equal(t, map[string][]byte{attachments[0].FilePath: []byte("%PDF-first")}, s.fileStorage.files,
 			"the rejected file is gone and the accepted one is unchanged")
 		assert.Len(t, s.fileStorage.deletedKeys, 1)
 		assert.NotEqual(t, attachments[0].FilePath, s.fileStorage.deletedKeys[0])
@@ -328,7 +328,7 @@ func TestUploadAttachment_SameSecondUploadsGetDistinctStorageNames(t *testing.T)
 		params := gin.Params{{Key: "event_id", Value: e.ID.String()}, {Key: "participant_id", Value: p.ID.String()}}
 		start := time.Now()
 		for _, name := range []string{"a.pdf", "b.pdf"} {
-			_, c := buildMultipartUpload(t, params, name, "application/pdf", []byte(name))
+			_, c := buildMultipartUpload(t, params, name, "application/pdf", []byte("%PDF-"+name))
 			s.handler.UploadAttachment(c)
 		}
 		require.Less(t, time.Since(start), time.Second, "both uploads ran within the same second")
@@ -356,7 +356,7 @@ func TestUploadAttachment_LookupFailureAfterDatabaseRejection(t *testing.T) {
 
 		w, c := buildMultipartUpload(t,
 			gin.Params{{Key: "event_id", Value: e.ID.String()}, {Key: "participant_id", Value: p.ID.String()}},
-			"photo.jpg", "image/jpeg", []byte("data"))
+			"photo.jpg", "image/jpeg", jpegContent)
 
 		s.handler.UploadAttachment(c)
 
@@ -379,7 +379,7 @@ func TestUploadAttachment_DuplicateLookupFailure(t *testing.T) {
 
 		w, c := buildMultipartUpload(t,
 			gin.Params{{Key: "event_id", Value: e.ID.String()}, {Key: "participant_id", Value: p.ID.String()}},
-			"photo.jpg", "image/jpeg", []byte("data"))
+			"photo.jpg", "image/jpeg", jpegContent)
 
 		s.handler.UploadAttachment(c)
 
@@ -438,7 +438,7 @@ func TestUploadAttachment_AcceptsWebP(t *testing.T) {
 
 	w, c := buildMultipartUpload(t,
 		gin.Params{{Key: "event_id", Value: e.ID.String()}, {Key: "participant_id", Value: p.ID.String()}},
-		"photo.webp", "image/webp", make([]byte, 2*1024*1024))
+		"photo.webp", "image/webp", webpContent(2*1024*1024))
 
 	s.handler.UploadAttachment(c)
 
@@ -479,7 +479,7 @@ func TestUploadAttachment_CleansUpStorageWhenDBSaveFails(t *testing.T) {
 
 	w, c := buildMultipartUpload(t,
 		gin.Params{{Key: "event_id", Value: e.ID.String()}, {Key: "participant_id", Value: p.ID.String()}},
-		"photo.jpg", "image/jpeg", []byte("data"))
+		"photo.jpg", "image/jpeg", jpegContent)
 
 	s.handler.UploadAttachment(c)
 

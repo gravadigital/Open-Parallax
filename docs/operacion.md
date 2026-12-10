@@ -35,7 +35,7 @@ No hay procesos programados, workers ni colas. Lo único que corre fuera del ped
 |---|---|---|---|---|
 | Migraciones | api | Al arrancar | Aplica las migraciones pendientes (`schema_migrations`). Si una migración borra registros con archivo, borra después sus archivos del almacenamiento; el que no se puede borrar queda en el log (`file of a removed record could not be deleted`, con su clave) y la migración sigue | No existe; si fallan, la api no arranca |
 | Reparación de eventos sin resultados | api | Al arrancar, después de las migraciones | Busca los eventos en Resultados sin resultados guardados (quedaron así antes de #658): calcula y guarda sus resultados, o los devuelve a Votación, con su cierre estimado tal como estaba, si no tienen ningún ranking completo o el cálculo falla. No avisa a nadie. Cada evento queda en el log (`results calculated for an event in results without them` o `event in results without results moved back to voting`, con el evento y el motivo). Una vez reparados no encuentra nada que hacer | No existe; si falla, queda en el log (`failed to repair the events in results without results`) y la api arranca igual |
-| Envío de emails | api | Después de cada cambio de etapa, cancelación, pausa, cambio de cierre o recordatorio | Manda los emails en segundo plano, sin reintento; si la api se reinicia, se pierden | No existe; los fallos quedan en el log |
+| Envío de emails | api | Después de cada cambio de etapa, cancelación, pausa, cambio de cierre o recordatorio, y después de cada pedido de recuperación de contraseña | Manda los emails en segundo plano, sin reintento; si la api se reinicia, se pierden. El de recuperación sale después de responder, para que la respuesta tarde lo mismo exista o no la cuenta (DEC-24); si falla, el usuario no se entera: solo queda en el log (`failed to send password reset email`) | No existe; los fallos quedan en el log |
 | Limpieza de notificaciones | api | Cuando un usuario lista sus notificaciones | Borra las suyas de más de 90 días | No existe |
 
 ## Configuración
@@ -95,7 +95,7 @@ así que los umbrales son un punto de partida a ajustar con el uso.
 | Latencia | Percentil 95 de la duración de los pedidos, desde el proxy de entrada (la api no publica métricas) | Más de 2 s durante 10 minutos |
 | Proceso que no corrió | No aplica: no hay procesos programados | — |
 | Cola acumulada | No aplica: no hay colas | — |
-| Emails que fallan | Líneas «failed to send email to recipient», «failed to send email verification» o «failed to connect» del servicio de email en el log de la api. Sin email no se pueden crear cuentas con email y contraseña (DEC-19) | Cualquiera |
+| Emails que fallan | Líneas «failed to send email to recipient», «failed to send email verification», «failed to send password reset email» o «failed to connect» del servicio de email en el log de la api. Sin email no se pueden crear cuentas con email y contraseña (DEC-19), y quien pide recuperar la contraseña no se entera de que el enlace no le llegó (ACC-E28) | Cualquiera |
 
 ## Secretos del CI
 

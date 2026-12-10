@@ -2,7 +2,7 @@ openapi: 3.0.3
 
 info:
   title: OpenParallax API
-  version: 1.7.0
+  version: 1.8.0
   description: |
     API de OpenParallax, plataforma de asignación de recursos escasos por revisión distribuida entre pares.
 
@@ -162,12 +162,14 @@ paths:
     post:
       operationId: authenticateUser
       x-requirements: [ACC-02]
-      x-origin: initial
+      x-origin: '#643'
       tags: [participant]
       summary: Login
       description: |
         Sujeta al **límite de intentos de inicio de sesión** por cliente (ACC-E25): todo intento
-        cuenta, con la contraseña correcta o no.
+        cuenta, con la contraseña correcta o no. Un email sin cuenta, una contraseña incorrecta y
+        una cuenta sin contraseña (de Google o creada al inscribirse) reciben exactamente la misma
+        respuesta (ACC-E4, DEC-24).
       security: []
       requestBody:
         required: true
@@ -195,11 +197,8 @@ paths:
           description: '`INVALID_PAYLOAD`'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '401':
-          x-failure: [ACC-E4, ACC-E5, ACC-E6]
-          description: |
-            `INVALID_CREDENTIALS` — usuario inexistente o password incorrecta.
-            `OAUTH_ACCOUNT_NO_PASSWORD` — cuenta de Google sin password local.
-            `ACCOUNT_NO_PASSWORD` — cuenta creada al inscribirse en un evento, todavía sin password.
+          x-failure: [ACC-E4]
+          description: '`INVALID_CREDENTIALS` — el email no tiene cuenta, la contraseña no es la suya, o la cuenta no tiene contraseña; la misma respuesta en los tres casos'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '429':
           x-failure: [ACC-E25]
@@ -216,14 +215,16 @@ paths:
     post:
       operationId: requestPasswordReset
       x-requirements: [ACC-05, GAR-22]
-      x-origin: initial
+      x-origin: '#643'
       tags: [participant]
       summary: Solicitar recuperación de password
       description: |
-        Responde `200` aunque el email no exista, para no permitir enumeración de usuarios.
-        También responde `200` si falla el envío del mail. El token del enlace se guarda como
-        hash (GAR-22): solo el email lo lleva en claro. Sujeta al **límite de intentos de
-        recuperación** por cliente (ACC-E27): todo intento cuenta.
+        Responde `200` aunque el email no exista, para no permitir enumeración de usuarios, y no
+        espera el envío del email: se guarda el enlace, se responde y el email sale en segundo
+        plano (ACC-05, DEC-24). Si el envío falla o está deshabilitado, la respuesta es la misma y
+        la falla queda solo en el log (ACC-E28). El token del enlace se guarda como hash (GAR-22):
+        solo el email lo lleva en claro. Sujeta al **límite de intentos de recuperación** por
+        cliente (ACC-E27): todo intento cuenta.
       security: []
       requestBody:
         required: true

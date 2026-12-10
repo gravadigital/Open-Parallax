@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"mime/quotedprintable"
 	"net/mail"
@@ -248,19 +249,34 @@ func (s *EmailService) sendOne(client *smtp.Client, to, subject, body string) er
 	msg := buildMessage(s.cfg.Email.FromName, from, to, subject, body, time.Now(), newMessageID(from))
 
 	if err := client.Mail(from); err != nil {
-		return err
+		return redactRecipient(err, to)
 	}
 	if err := client.Rcpt(to); err != nil {
-		return err
+		return redactRecipient(err, to)
 	}
 	w, err := client.Data()
 	if err != nil {
-		return err
+		return redactRecipient(err, to)
 	}
 	if _, err := fmt.Fprint(w, msg); err != nil {
-		return err
+		return redactRecipient(err, to)
 	}
-	return w.Close()
+	return redactRecipient(w.Close(), to)
+}
+
+// redactRecipient takes the recipient's address out of an SMTP error before it reaches a log: a
+// server that rejects an address echoes it in its reply (#646).
+func redactRecipient(err error, to string) error {
+	if err == nil {
+		return nil
+	}
+	text := err.Error()
+	for _, addr := range []string{to, strings.ToLower(to)} {
+		if addr != "" {
+			text = strings.ReplaceAll(text, addr, "<recipient>")
+		}
+	}
+	return errors.New(text)
 }
 
 // buildMessage assembles the plain-text message as RFC 5322 asks: its headers (Date and

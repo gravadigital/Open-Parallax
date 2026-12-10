@@ -1,6 +1,7 @@
 package email
 
 import (
+	"errors"
 	"io"
 	"mime"
 	"mime/quotedprintable"
@@ -154,5 +155,14 @@ func TestHeaderValue(t *testing.T) {
 	t.Run("[NOT-02] each run of line breaks or other control characters becomes one space", func(t *testing.T) {
 		assert.Equal(t, "a b c d e", headerValue("a\r\nb\nc\rd\x00\x0b\u0085e"))
 		assert.Equal(t, " a ", headerValue("\r\na\r\n"))
+	})
+}
+
+// An SMTP reply that echoes the rejected address reaches the log without it (#646).
+func TestRedactRecipient(t *testing.T) {
+	t.Run("[646-AC-01] the recipient's address is taken out of the SMTP error", func(t *testing.T) {
+		err := redactRecipient(errors.New("550 5.1.1 <Ana@Example.com>: Recipient address rejected: ana@example.com"), "Ana@Example.com")
+		assert.Equal(t, "550 5.1.1 <<recipient>>: Recipient address rejected: <recipient>", err.Error())
+		assert.NoError(t, redactRecipient(nil, "ana@example.com"))
 	})
 }

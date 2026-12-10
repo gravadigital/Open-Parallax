@@ -348,7 +348,7 @@ func (h *EventHandler) CreateEvent(c *gin.Context) {
 	}
 
 	// Verify user exists in database
-	user, err := h.userRepo.GetByID(authorID.String())
+	_, err = h.userRepo.GetByID(authorID.String())
 	if err != nil {
 		h.log.Error("authenticated user not found in database", "user_id", authorID, "error", err)
 		c.JSON(http.StatusUnauthorized, gin.H{
@@ -358,7 +358,7 @@ func (h *EventHandler) CreateEvent(c *gin.Context) {
 		return
 	}
 
-	h.log.Debug("creating event for authenticated user", "author_id", authorID, "author_name", user.Name)
+	h.log.Debug("creating event for authenticated user", "author_id", authorID)
 
 	// Check for duplicate event names (optional business rule)
 	existingEvents, err := h.eventRepo.GetAll()

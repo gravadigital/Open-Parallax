@@ -45,7 +45,7 @@ func (r *PostgresUserRepository) Create(user *participant.User) error {
 	var existingUser participant.User
 	if err := r.db.Where("email = ?", user.Email).First(&existingUser).Error; err == nil {
 		r.log.Error("User with email already exists")
-		return fmt.Errorf("user with email %s already exists", user.Email)
+		return ErrEmailAlreadyExists
 	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 		r.log.Error("Failed to check existing user", "error", err)
 		return fmt.Errorf("failed to check existing user: %w", err)
@@ -248,7 +248,7 @@ func (r *PostgresUserRepository) Update(user *participant.User) error {
 	var emailUser participant.User
 	if err := r.db.Where("email = ? AND id != ?", user.Email, user.ID).First(&emailUser).Error; err == nil {
 		r.log.Error("Another user with email already exists", "current_id", user.ID)
-		return fmt.Errorf("another user with email %s already exists", user.Email)
+		return errors.New("another user with the same email already exists")
 	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 		r.log.Error("Failed to check email uniqueness", "error", err)
 		return fmt.Errorf("failed to check email uniqueness: %w", err)

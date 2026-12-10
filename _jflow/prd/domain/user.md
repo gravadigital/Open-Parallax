@@ -10,7 +10,7 @@ describes: Persona con cuenta, con contraseña, con Google o creada al inscribir
 
 | Attribute | Type | Required | Constraints | Personal data | Origin |
 |---|---|---|---|---|---|
-| nombre | texto | sí | 2 a 100 caracteres al registrarse o inscribirse; con Google, además, sin tabulaciones ni saltos de línea y sin coincidir (exacto, distingue mayúsculas) con el de ninguna cuenta; fuera de ese caso puede repetirse | sí | initial |
+| nombre | texto | sí | 2 a 100 caracteres al crear la cuenta con email y contraseña o con Google; con Google, además, sin tabulaciones ni saltos de línea y sin coincidir (exacto, distingue mayúsculas) con el de ninguna cuenta; fuera de ese caso puede repetirse. Inscribirse en un evento no lo fija: las cuentas creadas al inscribirse antes de #639 conservan el nombre que se dio entonces | sí | #720 |
 | apellido | texto | no | — | sí | initial |
 | email | email | sí | único (distingue mayúsculas); formato validado por la api y, además, por la base (solo letras, dígitos y `._%+-`, dominio con terminación de 2 o más letras) | sí | initial |
 | contraseña | texto | no | al menos 8 caracteres y hasta 72 bytes; se guarda su hash bcrypt. Vacía en cuentas de Google y en las creadas al inscribirse, hasta que se define con el enlace de recuperación; se borra al vincular Google a la cuenta por su email (ACC-04) | no | #645 |

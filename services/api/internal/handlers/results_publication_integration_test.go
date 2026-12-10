@@ -5,9 +5,11 @@ package handlers
 
 import (
 	"errors"
+	"net/http"
 	"testing"
 	"time"
 
+	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/gravadigital/openparallax/api/internal/config"
 	"github.com/gravadigital/openparallax/api/internal/domain/vote"
@@ -236,5 +238,39 @@ func TestRepairResultsStage(t *testing.T) {
 			assert.NotContains(t, []string{withRanking.id.String(), withoutRanking.id.String(), failing.id.String()}, r.EventID,
 				"a repaired event is not repaired again")
 		}
+	})
+}
+
+func TestRecalculateOldEventWithoutCompletedRanking(t *testing.T) {
+	t.Run("[RES-E5][DEC-12] recalculating an event that reached results before DEC-12 with only partial rankings answers 500 and keeps the stored result as it was", func(t *testing.T) {
+		tx := migratedTx(t)
+		e := seedVotingEvent(t, tx)
+		e.rank(t, tx, 0, false)
+		// Published before DEC-12: in results, with the empty result the old calculation stored.
+		require.NoError(t, tx.Exec(`UPDATE events SET stage = 'results' WHERE id = ?`, e.id).Error)
+		calculatedAt := time.Now().UTC().Add(-48 * time.Hour).Truncate(time.Second)
+		empty := &vote.VotingResults{ID: uuid.New(), EventID: e.id,
+			GlobalRanking: []vote.AttachmentResult{}, AdjustedRanking: []vote.AttachmentResult{},
+			ParticipantQualities: map[string]float64{}, TotalParticipants: 3, AttachmentsPerEvaluator: 2, CalculatedAt: calculatedAt}
+		require.NoError(t, postgres.NewPostgresVotingResultsRepository(tx).Create(empty))
+		h := NewDistributedVoteHandler(
+			postgres.NewPostgresVoteRepository(tx), postgres.NewPostgresEventRepository(tx),
+			postgres.NewPostgresAttachmentRepository(tx), postgres.NewPostgresUserRepository(tx),
+			postgres.NewPostgresVotingConfigurationRepository(tx), postgres.NewPostgresVotingResultsRepository(tx),
+			&config.Config{}, nil,
+		)
+
+		w := performRequest(t, http.MethodPost, h.GetDistributedResults, gin.Params{{Key: "event_id", Value: e.id.String()}}, "", nil)
+
+		require.Equal(t, http.StatusInternalServerError, w.Code, w.Body.String())
+		assert.Equal(t, "Failed to calculate results", jsonBody(t, w)["error"])
+		var stored []vote.VotingResults
+		require.NoError(t, tx.Where("event_id = ?", e.id).Find(&stored).Error)
+		require.Len(t, stored, 1)
+		assert.Equal(t, empty.ID, stored[0].ID)
+		assert.Equal(t, calculatedAt, stored[0].CalculatedAt.UTC(), "the stored result is not rewritten")
+		assert.Empty(t, stored[0].AdjustedRanking)
+		assert.Zero(t, stored[0].TotalVotes)
+		assert.Equal(t, "results", stateOf(t, tx, e.id).stage)
 	})
 }

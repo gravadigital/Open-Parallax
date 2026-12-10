@@ -119,9 +119,9 @@ test('[RES-09][RES-05][VOT-10][DEC-28] a visitor sees an excluded proposal only 
 
   // The author sees why the proposal is out of the ranking.
   await page.goto(`/events/${eventId}/manage`);
-  await expect(page.getByText('Fuera del ranking')).toBeVisible();
+  await expect(page.getByText('Fuera del ranking', { exact: true })).toBeVisible();
   await expect(page.getByText(`${excluded.name} · propuesta-3.txt`)).toBeVisible();
-  await expect(page.getByText('Sin posición')).toHaveCount(0);
+  await expect(page.getByText('Sin posición', { exact: true })).toHaveCount(0);
   await capture(page, 'results-author');
   expect(errors, 'console errors of the author').toEqual([]);
 
@@ -130,11 +130,11 @@ test('[RES-09][RES-05][VOT-10][DEC-28] a visitor sees an excluded proposal only 
   const visitor = await visitorContext.newPage();
   const visitorErrors = failOnConsoleErrors(visitor);
   await visitor.goto(`/events/${eventId}`);
-  await expect(visitor.getByText('Sin posición')).toBeVisible();
+  await expect(visitor.getByText('Sin posición', { exact: true })).toBeVisible();
   await expect(visitor.getByText('Esta propuesta no tiene posición en el ranking.')).toBeVisible();
   await expect(visitor.getByText(`${excluded.name} · propuesta-3.txt`)).toBeVisible();
-  await expect(visitor.getByText('Fuera del ranking')).toHaveCount(0);
-  await expect(visitor.getByText('Sin evaluaciones')).toHaveCount(0);
+  await expect(visitor.getByText('Fuera del ranking', { exact: true })).toHaveCount(0);
+  await expect(visitor.getByText('Sin evaluaciones', { exact: true })).toHaveCount(0);
   await expect(visitor.getByRole('list', { name: 'Ranking final' }).getByRole('listitem')).toHaveCount(2);
   await capture(visitor, 'results-visitor');
   expect(visitorErrors, 'console errors of the visitor').toEqual([]);

@@ -49,21 +49,33 @@ func testExcludedProposalVisibility(t *testing.T) {
 		return nil
 	}
 
-	for who, token := range map[string]string{
-		"a visitor without a session": "",
-		"another account":             outsider.Token,
-		"another participant":         v.participants[0].Token,
-	} {
-		data, raw := results(token, who)
+	for _, viewer := range []user{{}, outsider, v.participants[0]} {
+		who := "a visitor without a session"
+		if viewer.Token != "" {
+			who = viewer.Email
+		}
+		data, raw := results(viewer.Token, who)
 		if _, ok := data["global_ranking"]; ok {
 			t.Fatalf("%s receives G: %s", who, raw)
 		}
-		for _, word := range []string{`"excluded`, `"unevaluated`, `"non_evaluator`, `"adjustment_reason`, `"global_rank`} {
+		for _, word := range []string{`"excluded`, `"unevaluated`, `"non_evaluator`} {
 			if strings.Contains(raw, word) {
 				t.Fatalf("%s receives %s: %s", who, word, raw)
 			}
 		}
 		ranking, _ := data["adjusted_ranking"].([]any)
+		// Only the viewer's own proposal comes with its adjustment and its position in G (DEC-04).
+		for _, row := range ranking {
+			m, _ := row.(map[string]any)
+			if viewer.ID != "" && m["participant_id"] == viewer.ID {
+				continue
+			}
+			for _, key := range []string{"adjustment", "adjustment_reason", "global_rank"} {
+				if _, ok := m[key]; ok {
+					t.Fatalf("%s receives %s of another's proposal: %v", who, key, m)
+				}
+			}
+		}
 		last, _ := ranking[len(ranking)-1].(map[string]any)
 		if last["participant_id"] != nonEvaluator.ID {
 			t.Fatalf("for %s the proposal without position is not last: %v", who, ranking)

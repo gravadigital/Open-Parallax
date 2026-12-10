@@ -2,7 +2,7 @@ openapi: 3.0.3
 
 info:
   title: OpenParallax API
-  version: 1.14.0
+  version: 1.14.1
   description: |
     API de OpenParallax, plataforma de asignación de recursos escasos por revisión distribuida entre pares.
 
@@ -2051,8 +2051,8 @@ paths:
   /api/v1/events/{event_id}/participants/{participant_id}/ranking-votes:
     post:
       operationId: submitRanking
-      x-requirements: [VOT-08]
-      x-origin: '#715'
+      x-requirements: [VOT-08, GAR-23]
+      x-origin: '#717'
       tags: [vote]
       summary: Enviar el ranking de evaluación
       description: |
@@ -2069,6 +2069,14 @@ paths:
         después del otro; los triggers mantienen `is_completed` y `vote_count`) y la respuesta
         trae `replaced: true`.
         Fuera de `voting` responde 400.
+
+        **Envío durante la publicación (GAR-23):** la misma transacción que guarda los votos
+        bloquea antes la fila del evento en modo compartido (`FOR SHARE`) y vuelve a comprobar
+        ahí que siga en `voting`; la publicación (`updateEventStage` a `results`) la bloquea en
+        exclusiva (GAR-17). Un ranking que se estaba guardando cuando el autor publica se guarda
+        antes del cálculo y cuenta; uno que llega mientras se publica espera a que termine y
+        responde el mismo 400 de etapa incorrecta, con `current_stage: results`, sin guardar nada.
+        Nunca queda guardado después de calculados los resultados.
 
         Efecto: notificación `ranking_submitted` al participante.
 
@@ -2389,7 +2397,7 @@ paths:
           content: { application/json: { schema: { $ref: '#/components/schemas/LegacyError' } } }
         '500':
           x-failure: [RES-E5]
-          description: Fallo al calcular o guardar los resultados («Failed to calculate results»)
+          description: Fallo al calcular o guardar los resultados («Failed to calculate results»), también cuando ningún evaluador completó su ranking, lo que solo pasa en un evento que llegó a `results` antes de DEC-12 con rankings parciales; el resultado guardado queda como estaba
           content: { application/json: { schema: { $ref: '#/components/schemas/LegacyError' } } }
 
   /api/v1/events/{event_id}/voting-statistics:

@@ -32,7 +32,7 @@ last_failure: RES-E7
 | RES-E2 | Los resultados todavía no se calcularon | `404`, con `error: RESULTS_NOT_CALCULATED` (el código va en `error`, sin `code`) y `message` | initial |
 | RES-E3 | El identificador del evento falta o no es válido, o el evento no existe | `400` o `404` «Event not found» | initial |
 | RES-E4 | Se recalcula un evento sin configuración de votación | `404` «Voting configuration not found» | initial |
-| RES-E5 | Al recalcular, el cálculo o el guardado fallan | `500` «Failed to calculate results» | #658 |
+| RES-E5 | Al recalcular, el cálculo o el guardado fallan, también porque ningún evaluador completó su ranking (solo pasa en un evento que llegó a Resultados antes de DEC-12, con solo rankings parciales) | `500` «Failed to calculate results»; el resultado guardado queda como estaba | #717 |
 | RES-E6 | Se pasa a Resultados y ningún evaluador completó su ranking | `409 NO_COMPLETED_RANKINGS`; el evento sigue en Votación y no se avisa a nadie. La web: «Todavía no se puede publicar: ningún evaluador envió su ranking.» | #658 |
 | RES-E7 | Al pasar a Resultados, el cálculo o el guardado de los resultados fallan | `500 RESULTS_CALCULATION_ERROR`; el evento sigue en Votación, sin resultados guardados y sin avisos. La web: «No pudimos publicar los resultados. Intenta de nuevo.» | #658 |
 

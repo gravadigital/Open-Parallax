@@ -25,4 +25,10 @@ describe('documents for people', () => {
     expect(GUIDES.flatMap((file) => offendingLines(file, findVoseo))).toEqual([]);
     expect(GUIDES.flatMap((file) => offendingLines(file, findRegionalForms))).toEqual([]);
   });
+
+  it('[729-AC-02] the release guide names the package file the version script writes', () => {
+    const webPackage = read('scripts/set-version.sh').match(/^WEB_PACKAGE=(\S+)$/m)?.[1];
+    expect(webPackage).toBeDefined();
+    expect(read('CHANGELOG.md')).toContain(`La versión vive en \`VERSION\` y en \`${webPackage}\`.`);
+  });
 });

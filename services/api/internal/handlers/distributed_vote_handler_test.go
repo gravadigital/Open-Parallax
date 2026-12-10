@@ -1106,10 +1106,10 @@ func TestGetVotingConfiguration_OnlyTheAuthorOrAdmin(t *testing.T) {
 		assert.Equal(t, http.StatusNotFound, w.Code)
 		assert.Equal(t, "CONFIG_NOT_FOUND", jsonBody(t, w)["code"])
 	})
-	t.Run("non-admin with unknown event gets NOT_FOUND from middleware", func(t *testing.T) {
+	t.Run("[EVE-E22] non-admin with unknown event gets EVENT_NOT_FOUND from middleware", func(t *testing.T) {
 		w := serve(uuid.NewString(), uuid.New(), participant.RoleParticipant)
 		assert.Equal(t, http.StatusNotFound, w.Code)
-		assert.Equal(t, "NOT_FOUND", jsonBody(t, w)["error"])
+		assert.Equal(t, "EVENT_NOT_FOUND", jsonBody(t, w)["code"])
 	})
 }
 

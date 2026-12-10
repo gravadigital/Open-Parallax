@@ -136,14 +136,11 @@ func (h *AttachmentHandler) UploadAttachment(c *gin.Context) {
 		return
 	}
 
-	// Check if event exists and validate its state
-	eventEntity, err := h.eventRepo.GetByID(eventID)
-	if err != nil {
-		h.log.Error("event not found", "event_id", eventID, "error", err)
-		c.JSON(http.StatusNotFound, gin.H{
-			"error": "Event not found",
-			"code":  "EVENT_NOT_FOUND",
-		})
+	// The event must exist and be visible to the caller before its stage is looked at: another's
+	// event in creation answers like a missing one (EVE-E22, INS-E7).
+	eventEntity, ok := visibleEvent(c, h.eventRepo, eventID)
+	if !ok {
+		h.log.Warn("upload to a missing or hidden event", "event_id", eventID)
 		return
 	}
 
@@ -444,21 +441,21 @@ func (h *AttachmentHandler) GetEventAttachments(c *gin.Context) {
 		return
 	}
 
-	// An unknown event keeps answering 200 with an empty list; an existing one in
-	// creation looks nonexistent to anyone but its author and admins.
-	evt, evtErr := h.eventRepo.GetByID(eventID)
-	if evtErr == nil && !eventVisibleTo(c, evt) {
-		respondEventNotFound(c)
+	// A missing event and another's event in creation answer the same 404 (INS-08, EVE-E22).
+	if _, err := uuid.Parse(eventID); err != nil {
+		respondInvalidEventID(c)
+		return
+	}
+	evt, ok := visibleEvent(c, h.eventRepo, eventID)
+	if !ok {
 		return
 	}
 
 	// Only the event author and admins see every proposal (with authorship); anyone else
-	// gets their own. A failed event lookup is treated as "not the author".
-	canSeeAll := false
+	// gets their own.
+	canSeeAll := evt.AuthorID == userID
 	if role, roleErr := auth.GetUserRoleFromContext(c); roleErr == nil && role == participant.RoleAdmin {
 		canSeeAll = true
-	} else if evtErr == nil {
-		canSeeAll = evt.AuthorID == userID
 	}
 
 	attachments, err := h.attachmentRepo.GetByEventID(eventID)

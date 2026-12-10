@@ -98,3 +98,57 @@ func TestRequireEventOwner_OwnerOnlyOperations(t *testing.T) {
 		}
 	})
 }
+
+// postRaw is postAs keeping the raw body, to compare two answers byte for byte.
+func postRaw(t *testing.T, r *gin.Engine, eventID, operation string, caller uuid.UUID, role participant.Role) (int, string) {
+	t.Helper()
+	token, err := GenerateToken(caller, "caller@example.com", role)
+	require.NoError(t, err)
+	req := httptest.NewRequest(http.MethodPost, "/events/"+eventID+"/"+operation, nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	return w.Code, w.Body.String()
+}
+
+func TestRequireEventOwner_HiddenEventLooksMissing(t *testing.T) {
+	author := uuid.New()
+	hidden := &event.Event{ID: uuid.New(), AuthorID: author, Stage: event.StageCreation}
+	r := ownerRouter(hidden)
+
+	t.Run("[EVE-E22][DEC-26] someone who is neither the author nor an admin gets for another's event in creation exactly what a missing event answers", func(t *testing.T) {
+		for _, op := range ownerOnlyOperations {
+			stranger := uuid.New()
+			status, body := postRaw(t, r, hidden.ID.String(), op, stranger, participant.RoleParticipant)
+			missingStatus, missingBody := postRaw(t, r, uuid.NewString(), op, stranger, participant.RoleParticipant)
+			assert.Equal(t, http.StatusNotFound, status, op)
+			assert.JSONEq(t, `{"error":"Event not found","code":"EVENT_NOT_FOUND"}`, body, op)
+			assert.Equal(t, missingStatus, status, op)
+			assert.Equal(t, missingBody, body, "%s: a hidden event must answer like a missing one", op)
+
+			status, body = postRaw(t, r, hidden.ID.String(), op, stranger, legacyOrganizer)
+			assert.Equal(t, missingBody, body, "%s: an organizer session gets the same 404 (status %d)", op, status)
+		}
+	})
+
+	t.Run("[EVE-E22] the author and an admin see it and get through", func(t *testing.T) {
+		for _, op := range ownerOnlyOperations {
+			status, _ := postAs(t, r, hidden.ID.String(), op, author, participant.RoleParticipant)
+			assert.Equal(t, http.StatusOK, status, "author, %s", op)
+			status, _ = postAs(t, r, hidden.ID.String(), op, uuid.New(), participant.RoleAdmin)
+			assert.Equal(t, http.StatusOK, status, "admin, %s", op)
+		}
+	})
+
+	t.Run("[EVE-E20] on an event that can be seen, someone who is not the author is refused with 403", func(t *testing.T) {
+		for _, stage := range []event.Stage{event.StageParticipation, event.StageVoting, event.StageResult} {
+			visible := &event.Event{ID: uuid.New(), AuthorID: author, Stage: stage}
+			vr := ownerRouter(visible)
+			for _, op := range ownerOnlyOperations {
+				status, body := postAs(t, vr, visible.ID.String(), op, uuid.New(), participant.RoleParticipant)
+				assert.Equal(t, http.StatusForbidden, status, "%s in %s", op, stage)
+				assert.Equal(t, "FORBIDDEN", body["error"], "%s in %s", op, stage)
+			}
+		}
+	})
+}

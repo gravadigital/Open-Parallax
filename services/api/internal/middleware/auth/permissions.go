@@ -5,6 +5,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"github.com/gravadigital/openparallax/api/internal/domain/event"
 	"github.com/gravadigital/openparallax/api/internal/domain/participant"
 	"github.com/gravadigital/openparallax/api/internal/storage/postgres"
 )
@@ -42,6 +43,15 @@ func RequireRole(roles ...participant.Role) gin.HandlerFunc {
 
 		c.Next()
 	}
+}
+
+// RespondEventNotFound writes the 404 shared by a missing event and one in creation that the
+// caller may not see, so both answer byte for byte the same (EVE-E22).
+func RespondEventNotFound(c *gin.Context) {
+	c.JSON(404, gin.H{
+		"error": "Event not found",
+		"code":  "EVENT_NOT_FOUND",
+	})
 }
 
 // RequireEventOwner is a middleware that checks if the user is the owner of the event
@@ -97,19 +107,18 @@ func RequireEventOwner(eventRepo postgres.EventRepository) gin.HandlerFunc {
 			return
 		}
 
-		// Get event from database
-		event, err := eventRepo.GetByID(eventID.String())
-		if err != nil {
-			c.JSON(404, gin.H{
-				"error":   "NOT_FOUND",
-				"message": "Event not found",
-			})
+		// Existence and visibility come before the permission: an event in creation exists only
+		// for its author and the admins, so to anyone else it answers exactly like a missing one,
+		// never 403 (EVE-E22, DEC-26).
+		evt, err := eventRepo.GetByID(eventID.String())
+		if err != nil || (evt.Stage == event.StageCreation && evt.AuthorID != userID) {
+			RespondEventNotFound(c)
 			c.Abort()
 			return
 		}
 
 		// Check if user is the event author
-		if event.AuthorID != userID {
+		if evt.AuthorID != userID {
 			c.JSON(403, gin.H{
 				"error":   "FORBIDDEN",
 				"message": "Only the event creator or an admin can perform this action",

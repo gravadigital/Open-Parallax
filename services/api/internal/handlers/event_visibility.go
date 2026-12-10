@@ -26,10 +26,34 @@ func eventVisibleTo(c *gin.Context, evt *event.Event) bool {
 }
 
 // respondEventNotFound writes the 404 shared by a missing event and a hidden one.
+// It is the permission middleware's own answer, so a management operation does not tell them
+// apart either (EVE-E22).
 func respondEventNotFound(c *gin.Context) {
-	c.JSON(http.StatusNotFound, gin.H{
-		"error": "Event not found",
-		"code":  "EVENT_NOT_FOUND",
+	auth.RespondEventNotFound(c)
+}
+
+// visibleEvent reads the event of the request and answers 404 EVENT_NOT_FOUND when it does not
+// exist or the caller may not see it, before any permission or stage check (EVE-E22, DEC-26).
+// It reports whether the request may go on.
+func visibleEvent(c *gin.Context, events eventLookup, eventID string) (*event.Event, bool) {
+	evt, err := events.GetByID(eventID)
+	if err != nil || !eventVisibleTo(c, evt) {
+		respondEventNotFound(c)
+		return nil, false
+	}
+	return evt, true
+}
+
+// eventLookup is the part of the event repository visibleEvent needs.
+type eventLookup interface {
+	GetByID(id string) (*event.Event, error)
+}
+
+// respondInvalidEventID answers an event id that is not a UUID (EVE-E21).
+func respondInvalidEventID(c *gin.Context) {
+	c.JSON(http.StatusBadRequest, gin.H{
+		"error": "Invalid event ID format",
+		"code":  "INVALID_EVENT_ID",
 	})
 }
 

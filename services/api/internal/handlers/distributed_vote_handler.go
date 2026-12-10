@@ -469,10 +469,10 @@ func (h *DistributedVoteHandler) GetParticipantAssignment(c *gin.Context) {
 		return
 	}
 
-	// Check if event exists
-	eventObj, err := h.eventRepo.GetByID(eventID)
-	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Event not found"})
+	// The event must exist and be visible before its stage is looked at: another's event in
+	// creation answers like a missing one (EVE-E22, VOT-E7).
+	eventObj, ok := visibleEvent(c, h.eventRepo, eventID)
+	if !ok {
 		return
 	}
 
@@ -600,10 +600,10 @@ func (h *DistributedVoteHandler) SubmitRankingVotes(c *gin.Context) {
 		return
 	}
 
-	// Check if event exists and is in voting stage
-	eventObj, err := h.eventRepo.GetByID(eventID)
-	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Event not found"})
+	// The event must exist and be visible before its stage is looked at: another's event in
+	// creation answers like a missing one (EVE-E22, VOT-E10).
+	eventObj, ok := visibleEvent(c, h.eventRepo, eventID)
+	if !ok {
 		return
 	}
 
@@ -907,9 +907,10 @@ func (h *DistributedVoteHandler) GetStoredResults(c *gin.Context) {
 		return
 	}
 
-	eventObj, err := h.eventRepo.GetByID(eventID)
-	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Event not found"})
+	// Another's event in creation answers like a missing one, never with its stage (EVE-E22,
+	// RES-E1).
+	eventObj, ok := visibleEvent(c, h.eventRepo, eventID)
+	if !ok {
 		return
 	}
 	if eventObj.Stage != event.StageResult {
@@ -1043,10 +1044,13 @@ func (h *DistributedVoteHandler) GetVotingStatistics(c *gin.Context) {
 		return
 	}
 
-	// An unknown event keeps answering with empty statistics; an existing one in
-	// creation looks nonexistent to anyone but its author and admins.
-	if evt, err := h.eventRepo.GetByID(eventID); err == nil && !eventVisibleTo(c, evt) {
-		respondEventNotFound(c)
+	// A missing event and another's event in creation answer the same 404 (VOT-10, EVE-E22); a
+	// malformed id is refused as such (EVE-E21).
+	if _, err := uuid.Parse(eventID); err != nil {
+		respondInvalidEventID(c)
+		return
+	}
+	if _, ok := visibleEvent(c, h.eventRepo, eventID); !ok {
 		return
 	}
 

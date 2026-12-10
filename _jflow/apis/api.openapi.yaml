@@ -2,7 +2,7 @@ openapi: 3.0.3
 
 info:
   title: OpenParallax API
-  version: 1.11.0
+  version: 1.12.0
   description: |
     API de OpenParallax, plataforma de asignación de recursos escasos por revisión distribuida entre pares.
 
@@ -2374,18 +2374,17 @@ paths:
     get:
       operationId: getVotingStatistics
       x-requirements: [VOT-10]
-      x-origin: '#654'
+      x-origin: '#659'
       tags: [vote]
       summary: Estadísticas de avance de la votación
       description: |
         Progreso de la votación sin recalcular resultados. Un evento inexistente o en `creation`
         ajeno responde `404 EVENT_NOT_FOUND` (EVE-E22); un `event_id` que no es UUID,
-        `400 INVALID_EVENT_ID` (EVE-E21). `average_quality_score`, `participants_with_good_quality` y
-        `participants_with_bad_quality` valen siempre 0: `assignments.quality_score` nunca se
-        escribe.
+        `400 INVALID_EVENT_ID` (EVE-E21).
 
-        Los umbrales de calidad usados acá están **hardcodeados** (≥0.7 bueno, ≤0.3 malo) y no
-        coinciden con los configurables por evento.
+        No informa la calidad de los evaluadores (ni la media ni cuántos son buenos o malos):
+        la calidad Q no se publica (DEC-04); el autor o un `admin` la ve al recalcular los
+        resultados (RES-06).
 
         **Público (sin sesión)**: los visitantes anónimos ven el avance de la votación.
       security: []
@@ -2412,9 +2411,6 @@ paths:
                         description: 'Fracción entre 0 y 1, no porcentaje'
                       attachments_with_votes: { type: integer }
                       unique_voters: { type: integer }
-                      average_quality_score: { type: number, format: double }
-                      participants_with_good_quality: { type: integer }
-                      participants_with_bad_quality: { type: integer }
                       participant_voting_status:
                         type: object
                         additionalProperties: { type: boolean }

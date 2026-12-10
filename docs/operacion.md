@@ -52,7 +52,7 @@ recién falla al usarse. Un número o booleano mal escrito toma su default sin a
 | `GIN_MODE` | api | `release` en producción; `debug` registra la cadena de conexión con la contraseña y el SQL | `debug` (Compose: `release`) |
 | `FRONTEND_URL` | api | Base de los enlaces de los emails | `http://localhost:3000` |
 | `CORS_ALLOW_ORIGINS`, `CORS_ALLOW_METHODS`, `CORS_ALLOW_HEADERS` | api | CORS | `*`, los que usa la web |
-| `MAX_FILE_SIZE` | api | **Tamaño máximo de propuesta**, en bytes | `10485760` (10 MB) |
+| `MAX_FILE_SIZE` | api | **Tamaño máximo de propuesta**, en bytes. Una subida que supera este tamaño más 64 KiB para el resto del formulario se corta sin recibir el resto (#648); un proxy inverso delante de la api tiene que admitir al menos ese tamaño de pedido | `10485760` (10 MB) |
 | `STORAGE_PROVIDER` | api | `s3` o `local` | `local` (Compose: `s3`) |
 | `STORAGE_LOCAL_PATH` | api | Carpeta con `STORAGE_PROVIDER=local` | `./uploads` |
 | `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | api | El almacenamiento S3; el bucket tiene que existir | `http://localhost:3900`, `garage`, `openparallax`, vacío, vacío |
@@ -145,5 +145,8 @@ El despliegue a servidores vive en otro repositorio. Lo que necesita una instala
   `participant` y conservan sus eventos, inscripciones, propuestas y votos; no se les avisa. Sus
   sesiones abiertas siguen valiendo hasta vencer (24 horas), pero ya solo actúan sobre los eventos de
   los que son autoras (DEC-21). Desde ahí la base rechaza escribir `organizer` en `users.role`.
+- Desde #648 la api reconoce el tipo de cada propuesta nueva en su contenido y rechaza la que no
+  coincide con el tipo declarado. Las propuestas ya guardadas no se revisan: se siguen descargando
+  con el tipo con que se guardaron, ahora siempre como adjunto y con `X-Content-Type-Options: nosniff`.
 - El primer usuario se crea desde la web («Crear cuenta»). El rol admin se asigna escribiendo
   `users.role` en la base; es el único rol global además de `participant`.

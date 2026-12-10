@@ -43,7 +43,7 @@ the official documentation for the stable version and its recommended practices.
 
 - `cmd/api/main.go`: config, wiring and every route (groups decide auth: a route outside a group with `JWTAuthMiddleware` is public). After migrating it repairs the events left in results without results (`repairResultsStage`, 658-AC-01).
 - `cmd/migrate/`: the standalone migration runner (`-rollback`).
-- `internal/domain/{event,participant,attachment,vote,notification}/`: entities and pure rules (stages, MBC, Q, G′, the assignment algorithm in `vote/voting_service.go`).
+- `internal/domain/{event,participant,attachment,vote,notification}/`: entities and pure rules (stages, MBC, Q, G′, the assignment algorithm in `vote/voting_service.go`, the proposal type recognized by content in `attachment/filetype.go`, INS-11).
 - `internal/handlers/`: HTTP handlers per module, with their unit tests and the hand-written mocks (`mocks_*_test.go`).
 - `internal/middleware/auth/`: JWT and the permission middlewares (`permissions.go`). `JWTAuthMiddleware` reads the account's `sessions_valid_from` on every request (`SetSessionStore`, GAR-20): a session issued before it answers 401.
 - `internal/middleware/ratelimit/`: in-memory fixed-window limit per client (`gin.Context.ClientIP`, honoring only `TRUSTED_PROXIES`), one `Limiter` per operation: the email verification routes share one (ACC-E24); login, registration and password recovery have one each (ACC-E25 to ACC-E27).

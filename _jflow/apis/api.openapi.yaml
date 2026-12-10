@@ -2,7 +2,7 @@ openapi: 3.0.3
 
 info:
   title: OpenParallax API
-  version: 1.9.0
+  version: 1.10.0
   description: |
     API de OpenParallax, plataforma de asignación de recursos escasos por revisión distribuida entre pares.
 
@@ -1414,8 +1414,8 @@ paths:
   /api/v1/events/{event_id}/participant/{participant_id}/attachment:
     post:
       operationId: uploadProposal
-      x-requirements: [INS-05]
-      x-origin: '#652'
+      x-requirements: [INS-05, INS-11]
+      x-origin: '#648'
       tags: [attachment]
       summary: Subir la propuesta de un participante
       description: |
@@ -1423,6 +1423,19 @@ paths:
         nombre, tampoco el autor del evento ni un `admin` (INS-E18, DEC-11). Una sola propuesta por participante por evento (INV-13): una segunda subida, también
         la segunda de dos simultáneas, responde `409 DUPLICATE_ATTACHMENT` (GAR-16). El creador del evento no
         puede subir propuestas.
+
+        **Tipo por contenido (INS-11):** el tipo se reconoce en los bytes del archivo, no en el
+        `Content-Type` de la parte `file`: JPG, PNG, GIF, WebP y PDF por su firma inicial; DOCX, un
+        ZIP cuyo `[Content_Types].xml` declara el documento principal de Word; DOC, un archivo
+        compuesto OLE2 con la entrada de directorio `WordDocument`; TXT, sin bytes de control
+        binarios (0x00-0x08, 0x0B, 0x0E-0x1A, 0x1C-0x1F) o con BOM de UTF-16. El reconocido tiene que
+        ser igual al declarado; es el que se guarda, se devuelve en `mime_type` y se sirve al
+        descargar. Un archivo vacío solo controla el tipo declarado (INS-E20).
+
+        **Tamaño (INS-E10):** el cuerpo del pedido admite `MAX_FILE_SIZE` más 64 KiB para la
+        descripción y el resto del formulario. Un pedido cuyo `Content-Length` supera eso se
+        rechaza sin leer el cuerpo (con `Expect: 100-continue` el cliente ni lo envía); uno sin
+        `Content-Length` deja de leerse al pasar el límite.
       parameters:
         - $ref: '#/components/parameters/EventId'
         - $ref: '#/components/parameters/ParticipantId'
@@ -1472,9 +1485,12 @@ paths:
             `BAD_REQUEST` (forma `{error, message}`, del middleware de permisos: identificador del
             participante con formato inválido), `INVALID_EVENT_ID`,
             `INVALID_EVENT_STAGE` (+ `current_stage`), `NO_FILE`,
-            `DESCRIPTION_TOO_LONG`, `FILE_TOO_LARGE` (+ `max_size` string, `received_size` int),
-            `INVALID_FILE_TYPE` (+ `received_type`, `allowed_types` con descripciones
-            legibles y orden no determinístico), `INVALID_FILENAME`
+            `DESCRIPTION_TOO_LONG`, `FILE_TOO_LARGE` (+ `max_size` string; `received_size` int: el
+            tamaño del archivo o, si la subida se corta antes de recibirla, el `Content-Length` del
+            pedido; ausente si el pedido no lo anuncia),
+            `INVALID_FILE_TYPE` (+ `received_type`: el tipo declarado; `detected_type`: el reconocido
+            en el contenido, `null` si no es ninguno de los permitidos; `allowed_types` con
+            descripciones legibles y orden no determinístico), `INVALID_FILENAME`
             `BAD_REQUEST` (id con formato inválido, del middleware de permisos).
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '401':
@@ -1554,8 +1570,8 @@ paths:
   /api/v1/attachments/{attachment_id}/download:
     get:
       operationId: downloadProposal
-      x-requirements: [INS-09]
-      x-origin: initial
+      x-requirements: [INS-09, INS-12]
+      x-origin: '#648'
       tags: [attachment]
       summary: Descargar una propuesta
       description: |
@@ -1566,16 +1582,34 @@ paths:
         **Anonimato:** para el evaluador, `Content-Disposition` usa un nombre neutro
         `propuesta-{n}.{ext}` (n = posición en `attachment_ids`), nunca el nombre original.
 
+        **Descarga segura (INS-12):** siempre `Content-Disposition: attachment`; el `Content-Type` es
+        el tipo permitido guardado (`application/octet-stream` si no fuera uno permitido; las
+        propuestas guardadas antes de 1.10.0 conservan el tipo declarado al subirlas, que ya era
+        uno permitido) y `X-Content-Type-Options: nosniff`.
+
         Si la copia del stream falla a mitad de camino, la respuesta queda truncada con el
         `200` ya enviado.
       parameters:
         - $ref: '#/components/parameters/AttachmentId'
       responses:
         '200':
-          description: |
-            Contenido binario del archivo. Headers: `Content-Disposition: attachment;
-            filename="<nombre original>"` (o `propuesta-{n}.{ext}` para el evaluador),
-            `Content-Type`, `Content-Length`.
+          description: Contenido binario del archivo
+          headers:
+            Content-Disposition:
+              description: |
+                `attachment; filename="<nombre>"` (nombre original, o `propuesta-{n}.{ext}` para el
+                evaluador). Si el nombre tiene caracteres fuera del ASCII imprimible, comillas o
+                barras invertidas, `filename` lleva una forma ASCII con `_` en su lugar y se agrega
+                `filename*=UTF-8''<nombre codificado>` (RFC 6266 / RFC 8187) con el nombre exacto.
+              schema: { type: string, example: "attachment; filename=\"informe _final_.pdf\"; filename*=UTF-8''informe%20%22final%22.pdf" }
+            Content-Type:
+              description: Tipo permitido guardado; `application/octet-stream` si no fuera uno permitido
+              schema: { type: string }
+            X-Content-Type-Options:
+              description: Siempre `nosniff`
+              schema: { type: string, enum: [nosniff] }
+            Content-Length:
+              schema: { type: integer }
           content:
             application/octet-stream:
               schema: { type: string, format: binary }

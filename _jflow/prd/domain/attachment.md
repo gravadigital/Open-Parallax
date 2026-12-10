@@ -16,7 +16,7 @@ describes: Archivo que un inscrito presenta al evento y que otros evalúan
 | nombre guardado | texto | sí | `{evento}_{participante}_{identificador único}{extensión}`: no se repite entre subidas | no | #662 |
 | ubicación | texto | sí | clave del archivo en el almacenamiento | no | initial |
 | tamaño | número | sí | hasta el **tamaño máximo de propuesta**; mayor que 0 solo en la base (la api no lo controla) | no | initial |
-| tipo | texto | sí | JPG, PNG, GIF, WebP, PDF, TXT, DOC o DOCX, según lo declara quien sube | no | initial |
+| tipo | texto | sí | JPG, PNG, GIF, WebP, PDF, TXT, DOC o DOCX, reconocido en el contenido y igual al declarado (INS-11); las propuestas guardadas antes conservan el tipo que se declaró al subirlas | no | #648 |
 | descripción | texto | no | hasta 1000 bytes; se guarda sin espacios en los extremos | no | initial |
 | fecha de subida | fecha y hora | sí | — | no | initial |
 

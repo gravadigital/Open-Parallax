@@ -943,10 +943,6 @@ func (m *mockVotingResultsRepository) Delete(eventID string) error {
 	return nil
 }
 
-func (m *mockVotingResultsRepository) CalculateResults(eventID string) (*vote.VotingResults, error) {
-	return nil, fmt.Errorf("not implemented")
-}
-
 func (m *mockVotingResultsRepository) GetRankingByEvent(eventID string) ([]vote.AttachmentResult, error) {
 	r, ok := m.byEvent[eventID]
 	if !ok {

@@ -223,7 +223,6 @@ type VotingResultsRepository interface {
 	GetByEventIDs(eventIDs []string) ([]*vote.VotingResults, error)
 	Update(results *vote.VotingResults) error
 	Delete(eventID string) error
-	CalculateResults(eventID string) (*vote.VotingResults, error)
 	GetRankingByEvent(eventID string) ([]vote.AttachmentResult, error)
 }
 

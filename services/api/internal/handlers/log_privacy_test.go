@@ -93,6 +93,22 @@ func TestAccountOperations_LogNoEmail(t *testing.T) {
 		assert.NotContains(t, logs.String(), email)
 	})
 
+	t.Run("[646-AC-01] registering in an event logs the user_id, not the email nor the name", func(t *testing.T) {
+		s := newTestEventHandlerSet()
+		logs := &logCapture{}
+		s.handler.log = log.New(logs)
+		e, _ := newRegisterableEvent()
+		s.eventRepo.addEvent(e)
+		luz := verifiedParticipant(s.userRepo, "Luz Pérez", "luz@example.com")
+
+		w := register(t, s, e.ID, luz.ID.String(), nil)
+		require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+		assert.Contains(t, logs.String(), "participant registered successfully")
+		assert.Contains(t, logs.String(), luz.ID.String())
+		assert.NotContains(t, logs.String(), "luz@example.com")
+		assert.NotContains(t, logs.String(), "Luz")
+	})
+
 	t.Run("[646-AC-01] google sign-in and registration log the user_id, never the email nor the chosen name", func(t *testing.T) {
 		s := newTestGoogleAuthHandlerSet()
 		logs := &logCapture{}

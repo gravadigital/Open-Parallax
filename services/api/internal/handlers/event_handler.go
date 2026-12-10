@@ -1235,10 +1235,7 @@ func (h *EventHandler) RegisterParticipant(c *gin.Context) {
 		return
 	}
 
-	h.log.Info("participant registered successfully",
-		"event_id", eventID,
-		"user_id", existingUser.ID.String(),
-		"email", existingUser.Email)
+	h.log.Info("participant registered successfully", "event_id", eventID, "user_id", existingUser.ID.String())
 
 	h.notify(eventUUID, notification.TypeRegistrationConfirmed, []uuid.UUID{existingUser.ID}, nil)
 	if h.notifier != nil {

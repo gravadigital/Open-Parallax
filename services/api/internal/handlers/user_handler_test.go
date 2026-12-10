@@ -1,13 +1,16 @@
 package handlers
 
 import (
+	"bytes"
 	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/charmbracelet/log"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/gravadigital/openparallax/api/internal/config"
@@ -324,6 +327,24 @@ func TestForgotPassword_ResponseIsIdenticalForKnownAndUnknownEmail(t *testing.T)
 		"the response body must be indistinguishable regardless of whether the email exists")
 }
 
+// logCapture collects the handler's log lines; safe for the goroutines that send emails.
+type logCapture struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (c *logCapture) Write(p []byte) (int, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.buf.Write(p)
+}
+
+func (c *logCapture) String() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.buf.String()
+}
+
 // The reset email goes out after the answer, so the request takes the same whether the account
 // exists or not (ACC-05, DEC-24); a failed or disabled send changes nothing the user sees (ACC-E28).
 func TestForgotPassword_SendsTheEmailOutsideTheRequest(t *testing.T) {
@@ -354,9 +375,11 @@ func TestForgotPassword_SendsTheEmailOutsideTheRequest(t *testing.T) {
 		assert.Equal(t, participant.HashPasswordResetToken(strings.TrimPrefix(resetURLs[0], "https://web.example/reset-password?token=")), *updated.PasswordResetTokenHash)
 	})
 
-	t.Run("[ACC-E28] a failed send keeps the answer and the saved link; the user is not told", func(t *testing.T) {
+	t.Run("[ACC-E28] a failed send keeps the answer and the saved link; the user is not told, the log is", func(t *testing.T) {
 		s := newVerificationSet(true)
 		s.mailer.resetErr = errors.New("smtp down")
+		logs := &logCapture{}
+		s.handler.log = log.New(logs)
 		s.userRepo.addUser(participant.NewParticipant("Ana", "User", "ana@example.com"))
 
 		w := performRequest(t, http.MethodPost, s.handler.ForgotPassword, nil, "", map[string]interface{}{"email": "ana@example.com"})
@@ -367,10 +390,16 @@ func TestForgotPassword_SendsTheEmailOutsideTheRequest(t *testing.T) {
 		updated, err := s.userRepo.GetByEmail("ana@example.com")
 		require.NoError(t, err)
 		assert.NotNil(t, updated.PasswordResetTokenHash, "the link stays saved")
+		assert.NotContains(t, w.Body.String(), "smtp down", "the answer says nothing of the failure")
+		assert.Eventually(t, func() bool { return strings.Contains(logs.String(), "failed to send password reset email") },
+			5*time.Second, 10*time.Millisecond, "the failure is logged (the operations guide alerts on this line)")
+		assert.Contains(t, logs.String(), "smtp down")
 	})
 
-	t.Run("[ACC-E28] with emails disabled the answer is the same and nothing is sent", func(t *testing.T) {
+	t.Run("[ACC-E28] with emails disabled the answer is the same, nothing is sent and the log says so", func(t *testing.T) {
 		s := newVerificationSet(false)
+		logs := &logCapture{}
+		s.handler.log = log.New(logs)
 		s.userRepo.addUser(participant.NewParticipant("Ana", "User", "ana@example.com"))
 
 		w := performRequest(t, http.MethodPost, s.handler.ForgotPassword, nil, "", map[string]interface{}{"email": "ana@example.com"})
@@ -380,6 +409,7 @@ func TestForgotPassword_SendsTheEmailOutsideTheRequest(t *testing.T) {
 		s.mailer.mu.Lock()
 		defer s.mailer.mu.Unlock()
 		assert.Empty(t, s.mailer.resetURLs)
+		assert.Contains(t, logs.String(), "password reset email not sent: emails are disabled")
 	})
 }
 

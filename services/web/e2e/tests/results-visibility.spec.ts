@@ -28,7 +28,8 @@ interface Voting {
 }
 
 // An event of the author in voting, with three participants and a proposal each, set up through
-// the api: the actors under test are the visitor and the author in the browser.
+// the api: the actors under test are, in the browser, the author, a visitor, the owner of the
+// excluded proposal and an admin.
 async function eventInVoting(request: APIRequestContext, author: Account): Promise<Voting> {
   const headers = { Authorization: `Bearer ${author.token}` };
   const created = await request.post(`${apiURL}/api/v1/events`, {

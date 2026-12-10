@@ -2,7 +2,7 @@ openapi: 3.0.3
 
 info:
   title: OpenParallax API
-  version: 1.8.0
+  version: 1.9.0
   description: |
     API de OpenParallax, plataforma de asignación de recursos escasos por revisión distribuida entre pares.
 
@@ -21,6 +21,8 @@ info:
     El servicio **no tiene una forma de error uniforme**. Conviven cuatro:
 
     - `ApiError` — `{error, code, details?}` — la de los handlers. `error` es el mensaje.
+      `details` solo trae el detalle de validación de los datos recibidos (ACC-E1, EVE-E1,
+      VOT-E5, VOT-E21); ninguna respuesta de error trae el texto de un error interno (NFR-04).
     - `MiddlewareError` — `{error, message}` — la de los middlewares de auth y permisos.
       Acá `error` es el **código**: es la inversa de `ApiError`. Aparece en todo endpoint
       protegido antes de entrar al handler.
@@ -106,7 +108,7 @@ paths:
     post:
       operationId: createUser
       x-requirements: [ACC-01, ACC-07, ACC-09, NOT-12, GAR-21]
-      x-origin: '#639'
+      x-origin: '#652'
       tags: [participant]
       summary: Registrar usuario
       description: |
@@ -265,7 +267,7 @@ paths:
     post:
       operationId: resetPassword
       x-requirements: [ACC-06, ACC-09, ACC-15, INV-15, GAR-20, GAR-22]
-      x-origin: '#639'
+      x-origin: '#652'
       tags: [participant]
       summary: Definir nueva password con token
       description: |
@@ -1413,7 +1415,7 @@ paths:
     post:
       operationId: uploadProposal
       x-requirements: [INS-05]
-      x-origin: '#641'
+      x-origin: '#652'
       tags: [attachment]
       summary: Subir la propuesta de un participante
       description: |
@@ -1753,7 +1755,7 @@ paths:
     post:
       operationId: createVotingConfiguration
       x-requirements: [VOT-12, VOT-04]
-      x-origin: '#642'
+      x-origin: '#652'
       tags: [vote]
       summary: Configurar los parámetros de votación
       deprecated: true
@@ -1871,7 +1873,7 @@ paths:
     post:
       operationId: generateAssignments
       x-requirements: [VOT-12, VOT-05]
-      x-origin: '#642'
+      x-origin: '#652'
       tags: [vote]
       summary: Generar las asignaciones de evaluación
       deprecated: true
@@ -2201,7 +2203,7 @@ paths:
     get:
       operationId: getResults
       x-requirements: [RES-05]
-      x-origin: initial
+      x-origin: '#652'
       tags: [vote]
       summary: Resultados de la votación distribuida (solo lectura)
       description: |
@@ -2623,8 +2625,9 @@ components:
         Token ausente, mal formado, inválido o vencido, o emitido antes de que se definiera la
         contraseña con el enlace de recuperación o se vinculara Google a la cuenta (INV-15).
         Emitido por `JWTAuthMiddleware`, que lee la cuenta en cada pedido (GAR-20), con la
-        forma `{error: "UNAUTHORIZED", message: "..."}` — inversa a la de los handlers. Si esa
-        lectura falla responde `500 DB_ERROR` (ACC-E14).
+        forma `{error: "UNAUTHORIZED", message: "..."}` — inversa a la de los handlers. Un token
+        que no se puede leer o validar responde `message: "Invalid token"`, sin el motivo del
+        analizador (NFR-04). Si esa lectura falla responde `500 DB_ERROR` (ACC-E14).
       content:
         application/json:
           schema: { $ref: '#/components/schemas/MiddlewareError' }
@@ -2657,7 +2660,12 @@ components:
         error: { type: string, description: Mensaje legible }
         code: { type: string, description: 'Identificador en SCREAMING_SNAKE' }
         details:
-          description: 'String en casi todos los casos; objeto en `INVALID_STAGE_FOR_EDIT`'
+          description: |
+            Solo el detalle de validación de los datos recibidos (qué campo falta o no cumple su
+            formato o sus límites): string en casi todos los casos; objeto en
+            `INVALID_STAGE_FOR_EDIT`. Nunca el texto de un error interno (de la base, del
+            almacenamiento, del envío de email ni de una librería): una falla interna responde solo
+            `error` y `code`, y el motivo queda en el log (NFR-04)
           oneOf:
             - type: string
             - type: object
@@ -2667,7 +2675,8 @@ components:
       type: object
       description: |
         Forma de error de los middlewares de autenticación y permisos. **`error` contiene el
-        código** y `message` el texto: es la inversa de `ApiError`. Nunca trae `code`.
+        código** y `message` el texto: es la inversa de `ApiError`. Nunca trae `code`. El
+        `message` es fijo: nunca describe por qué el token no se pudo leer o validar (NFR-04).
       properties:
         error:
           type: string
@@ -2679,7 +2688,7 @@ components:
       type: object
       description: |
         Forma degradada sin `code`, en los endpoints de votación distribuida. Puede sumar
-        claves sueltas como `current_stage` o `details`.
+        claves sueltas como `current_stage` o `details`; un `500` nunca trae `details` (NFR-04).
       properties:
         error: { type: string }
         details: { type: string }

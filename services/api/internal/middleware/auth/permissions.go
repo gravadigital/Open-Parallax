@@ -54,6 +54,40 @@ func RespondEventNotFound(c *gin.Context) {
 	})
 }
 
+// EventVisibleTo reports whether the caller may see evt. An event in creation is visible only to
+// its author and to admins; to anyone else it must look like a nonexistent event (EVE-E22).
+func EventVisibleTo(c *gin.Context, evt *event.Event) bool {
+	if evt.Stage != event.StageCreation {
+		return true
+	}
+	if role, err := GetUserRoleFromContext(c); err == nil && role == participant.RoleAdmin {
+		return true
+	}
+	userID, err := GetUserIDFromContext(c)
+	return err == nil && userID == evt.AuthorID
+}
+
+// RequireVisibleEvent answers 404 EVENT_NOT_FOUND when the event of the URL does not exist or the
+// caller may not see it. It goes before the permission middlewares, so a missing or hidden event
+// is refused as such before any permission is looked at (EVE-E22, DEC-26). A malformed id is left
+// to the operation, which answers it (EVE-E21).
+func RequireVisibleEvent(eventRepo postgres.EventRepository) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		eventID, err := uuid.Parse(c.Param("event_id"))
+		if err != nil {
+			c.Next()
+			return
+		}
+		evt, err := eventRepo.GetByID(eventID.String())
+		if err != nil || !EventVisibleTo(c, evt) {
+			RespondEventNotFound(c)
+			c.Abort()
+			return
+		}
+		c.Next()
+	}
+}
+
 // RequireEventOwner is a middleware that checks if the user is the owner of the event
 // or has admin privileges. Any other role, the organizer of sessions issued before #642
 // included, acts only on its own events (VOT-E19, DEC-21).
@@ -111,7 +145,7 @@ func RequireEventOwner(eventRepo postgres.EventRepository) gin.HandlerFunc {
 		// for its author and the admins, so to anyone else it answers exactly like a missing one,
 		// never 403 (EVE-E22, DEC-26).
 		evt, err := eventRepo.GetByID(eventID.String())
-		if err != nil || (evt.Stage == event.StageCreation && evt.AuthorID != userID) {
+		if err != nil || !EventVisibleTo(c, evt) {
 			RespondEventNotFound(c)
 			c.Abort()
 			return
@@ -133,8 +167,8 @@ func RequireEventOwner(eventRepo postgres.EventRepository) gin.HandlerFunc {
 
 // RequireSelfParticipant lets the request through only when the session's user is the
 // participant named in the URL. Nobody acts on a participant's behalf: not the event author,
-// not an admin (INS-E18, DEC-11). It runs before any stage or
-// registration check, so it never looks at the event.
+// not an admin (INS-E18, DEC-11). It runs after RequireVisibleEvent where the operation looks the
+// event up (EVE-E22), and before any stage or registration check; it never looks at the event.
 func RequireSelfParticipant() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		userID, err := GetUserIDFromContext(c)

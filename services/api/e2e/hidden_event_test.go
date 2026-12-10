@@ -14,7 +14,7 @@ import (
 // operation over HTTP answers exactly what it answers for an event that does not exist, before the
 // permission and the stage. Only its name stays taken.
 func TestHiddenEventLooksMissing(t *testing.T) {
-	t.Run("[EVE-E22][EVE-E20][INS-E7][INS-08][VOT-10][VOT-E7][VOT-E10][RES-E1][EVE-04][EVE-E7] another's event in creation answers like a missing one in every operation; only its name stays taken", testHiddenEventLooksMissing)
+	t.Run("[EVE-E22][EVE-E20][INS-E18][INS-E7][INS-08][VOT-10][VOT-E7][VOT-E10][RES-E1][EVE-04][EVE-E7] another's event in creation answers like a missing one in every operation; only its name stays taken", testHiddenEventLooksMissing)
 }
 
 // eventCall is one operation on an event, as a caller makes it.
@@ -90,6 +90,35 @@ func testHiddenEventLooksMissing(t *testing.T) {
 			t.Errorf("%s: a hidden event answers %d %s, a missing one %d %s", call.name, got.Status, got.Raw, want.Status, want.Raw)
 		}
 	}
+	// The vote draft never looks the event up: a hidden event, like a missing one, has no
+	// assignment, and both answer the same 404 ASSIGNMENT_NOT_FOUND (EVE-E22, VOT-E9).
+	draft := "/participants/" + stranger.ID + "/vote-draft"
+	for _, method := range []string{http.MethodPut, http.MethodGet} {
+		var body any
+		if method == http.MethodPut {
+			body = map[string]any{"rankings": []map[string]any{{"attachment_id": uuid.NewString(), "rank": 1}}}
+		}
+		got := do(t, method, "/api/v1/events/"+hidden+draft, stranger.Token, body)
+		want := do(t, method, "/api/v1/events/"+missing+draft, stranger.Token, body)
+		if got.Status != http.StatusNotFound || str(got.Body, "code") != "ASSIGNMENT_NOT_FOUND" || !bytes.Equal(got.Raw, want.Raw) {
+			t.Errorf("%s vote draft: a hidden event answers %d %s, a missing one %d %s", method, got.Status, got.Raw, want.Status, want.Raw)
+		}
+	}
+
+	// The event is checked before the permission: acting for another participant on a hidden or
+	// missing event answers the 404, not the INS-E18 refusal.
+	someoneElse := user{ID: uuid.NewString(), Email: stranger.Email, Token: stranger.Token}
+	for _, call := range everyEventCall(someoneElse) {
+		if call.name != "upload a proposal" && call.name != "assignment" && call.name != "send the ranking" {
+			continue
+		}
+		got := call.on(t, hidden, someoneElse)
+		want := call.on(t, missing, someoneElse)
+		if got.Status != http.StatusNotFound || str(got.Body, "code") != "EVENT_NOT_FOUND" || !bytes.Equal(got.Raw, want.Raw) {
+			t.Errorf("%s for another participant: a hidden event answers %d %s, a missing one %d %s", call.name, got.Status, got.Raw, want.Status, want.Raw)
+		}
+	}
+
 	// Without a session, the public operations too.
 	for _, path := range []string{"", "/share", "/distributed-results", "/voting-statistics"} {
 		got := do(t, http.MethodGet, "/api/v1/events/"+hidden+path, "", nil)
@@ -129,6 +158,8 @@ func testHiddenEventLooksMissing(t *testing.T) {
 		got := call.on(t, hidden, stranger)
 		expectForbidden(t, got, call.name+" on a visible event of another")
 	}
+	r = do(t, http.MethodGet, "/api/v1/events/"+hidden+"/participants/"+someoneElse.ID+"/assignment", stranger.Token, nil)
+	expectForbidden(t, r, "assignment of another participant on a visible event (INS-E18)")
 	r = do(t, http.MethodGet, "/api/v1/events/"+hidden+"/participants/"+stranger.ID+"/assignment", stranger.Token, nil)
 	expect(t, r, http.StatusBadRequest, "assignment in participation")
 	if str(r.Body, "current_stage") != "participation" {

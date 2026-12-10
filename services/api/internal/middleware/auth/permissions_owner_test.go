@@ -152,3 +152,54 @@ func TestRequireEventOwner_HiddenEventLooksMissing(t *testing.T) {
 		}
 	})
 }
+
+// participantRouter mounts the operations a participant makes on their own behalf as main does:
+// the event is looked up first, then RequireSelfParticipant (INS-E18), then the handler.
+func participantRouter(evt *event.Event) *gin.Engine {
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	ok := func(c *gin.Context) { c.Status(http.StatusOK) }
+	g := r.Group("/events", JWTAuthMiddleware())
+	g.POST("/:event_id/participants/:participant_id/attachment", RequireVisibleEvent(oneEvent{evt: evt}), RequireSelfParticipant(), ok)
+	return r
+}
+
+func TestRequireVisibleEvent_BeforeThePermission(t *testing.T) {
+	author := uuid.New()
+	hidden := &event.Event{ID: uuid.New(), AuthorID: author, Stage: event.StageCreation}
+	visible := &event.Event{ID: uuid.New(), AuthorID: author, Stage: event.StageParticipation}
+	someoneElse := uuid.NewString()
+
+	t.Run("[EVE-E22] acting for another participant on a missing or hidden event answers 404 EVENT_NOT_FOUND before the INS-E18 permission", func(t *testing.T) {
+		caller := uuid.New()
+		hiddenStatus, hiddenBody := postRaw(t, participantRouter(hidden), hidden.ID.String(), "participants/"+someoneElse+"/attachment", caller, participant.RoleParticipant)
+		missingStatus, missingBody := postRaw(t, participantRouter(hidden), uuid.NewString(), "participants/"+someoneElse+"/attachment", caller, participant.RoleParticipant)
+		assert.Equal(t, http.StatusNotFound, hiddenStatus)
+		assert.JSONEq(t, `{"error":"Event not found","code":"EVENT_NOT_FOUND"}`, hiddenBody)
+		assert.Equal(t, missingStatus, hiddenStatus)
+		assert.Equal(t, missingBody, hiddenBody)
+	})
+
+	t.Run("[INS-E18] on an event that can be seen, acting for another participant is refused with 403", func(t *testing.T) {
+		status, body := postAs(t, participantRouter(visible), visible.ID.String(), "participants/"+someoneElse+"/attachment", uuid.New(), participant.RoleAdmin)
+		assert.Equal(t, http.StatusForbidden, status)
+		assert.Equal(t, "FORBIDDEN", body["error"])
+	})
+
+	t.Run("[EVE-E22] the author and an admin see an event in creation; the participant gets through on their own behalf", func(t *testing.T) {
+		status, _ := postAs(t, participantRouter(hidden), hidden.ID.String(), "participants/"+author.String()+"/attachment", author, participant.RoleParticipant)
+		assert.Equal(t, http.StatusOK, status)
+		admin := uuid.New()
+		status, _ = postAs(t, participantRouter(hidden), hidden.ID.String(), "participants/"+admin.String()+"/attachment", admin, participant.RoleAdmin)
+		assert.Equal(t, http.StatusOK, status)
+		caller := uuid.New()
+		status, _ = postAs(t, participantRouter(visible), visible.ID.String(), "participants/"+caller.String()+"/attachment", caller, participant.RoleParticipant)
+		assert.Equal(t, http.StatusOK, status)
+	})
+
+	t.Run("[EVE-E21] a malformed event id is left to the operation", func(t *testing.T) {
+		caller := uuid.New()
+		status, _ := postAs(t, participantRouter(hidden), "not-a-uuid", "participants/"+caller.String()+"/attachment", caller, participant.RoleParticipant)
+		assert.Equal(t, http.StatusOK, status)
+	})
+}

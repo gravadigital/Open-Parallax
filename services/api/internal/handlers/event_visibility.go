@@ -11,18 +11,10 @@ import (
 	"github.com/gravadigital/openparallax/api/internal/middleware/auth"
 )
 
-// eventVisibleTo reports whether the caller may see evt. An event in creation is
-// visible only to its author and to admins; to anyone else it must look like a
-// nonexistent event, so callers answer 404 EVENT_NOT_FOUND.
+// eventVisibleTo reports whether the caller may see evt: an event in creation only by its author
+// and the admins; to anyone else it answers 404 EVENT_NOT_FOUND (EVE-E22).
 func eventVisibleTo(c *gin.Context, evt *event.Event) bool {
-	if evt.Stage != event.StageCreation {
-		return true
-	}
-	if role, err := auth.GetUserRoleFromContext(c); err == nil && role == participant.RoleAdmin {
-		return true
-	}
-	userID, err := auth.GetUserIDFromContext(c)
-	return err == nil && userID == evt.AuthorID
+	return auth.EventVisibleTo(c, evt)
 }
 
 // respondEventNotFound writes the 404 shared by a missing event and a hidden one.

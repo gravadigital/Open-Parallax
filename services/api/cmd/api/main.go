@@ -225,8 +225,11 @@ func main() {
 				auth.RequireEventOwner(eventRepo),
 				eventHandler.GetEventParticipants)
 
-			// Upload a proposal - Only the participant themselves (INS-E18)
+			// Upload a proposal - Only the participant themselves (INS-E18). On these three the event
+			// must exist and be visible before the permission (EVE-E22); the draft never looks the
+			// event up: a missing or hidden one has no assignment (VOT-E9).
 			events.POST("/:event_id/participant/:participant_id/attachment",
+				auth.RequireVisibleEvent(eventRepo),
 				auth.RequireSelfParticipant(),
 				attachmentHandler.UploadAttachment)
 
@@ -255,11 +258,13 @@ func main() {
 
 			// Get participant assignment - Only the participant themselves (INS-E18)
 			events.GET("/:event_id/participants/:participant_id/assignment",
+				auth.RequireVisibleEvent(eventRepo),
 				auth.RequireSelfParticipant(),
 				distributedVoteHandler.GetParticipantAssignment)
 
 			// Submit ranking votes - Only the participant themselves (INS-E18)
 			events.POST("/:event_id/participants/:participant_id/ranking-votes",
+				auth.RequireVisibleEvent(eventRepo),
 				auth.RequireSelfParticipant(),
 				distributedVoteHandler.SubmitRankingVotes)
 

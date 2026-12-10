@@ -93,9 +93,6 @@ const stats: VotingStatistics = {
   completed_assignments: 1,
   total_votes: 2,
   completion_rate: 0.25,
-  average_quality_score: 0,
-  participants_with_good_quality: 0,
-  participants_with_bad_quality: 0,
   participant_voting_status: { 'u-2': true, 'u-3': false, 'u-4': false, 'u-5': false },
 };
 const config: VotingConfiguration = {

@@ -1078,54 +1078,32 @@ func (h *DistributedVoteHandler) GetVotingStatistics(c *gin.Context) {
 		attachmentVotes[vote.AttachmentID]++
 	}
 
-	// Count completed assignments
+	// Count completed assignments. The progress never reports the quality of the evaluators: Q is
+	// not published (VOT-10, DEC-04); the author or an admin sees it on recalculation (RES-06).
 	totalAssignments := len(assignments)
 	completedAssignments := 0
-	qualitySum := 0.0
-	goodQualityCount := 0
-	badQualityCount := 0
-
 	for _, assignment := range assignments {
 		if assignment.IsCompleted {
 			completedAssignments++
-
-			// Include quality metrics if available
-			if assignment.QualityScore != nil {
-				qualitySum += *assignment.QualityScore
-				if *assignment.QualityScore >= 0.7 { // Good quality threshold
-					goodQualityCount++
-				} else if *assignment.QualityScore <= 0.3 { // Bad quality threshold
-					badQualityCount++
-				}
-			}
 		}
 	}
 
-	// Calculate rates
 	completionRate := 0.0
 	if totalAssignments > 0 {
 		completionRate = float64(completedAssignments) / float64(totalAssignments)
 	}
 
-	averageQuality := 0.0
-	if completedAssignments > 0 {
-		averageQuality = qualitySum / float64(completedAssignments)
-	}
-
 	// Wrap response in {data: ...} for frontend consistency
 	c.JSON(http.StatusOK, gin.H{
 		"data": gin.H{
-			"event_id":                       eventID,
-			"total_votes":                    totalVotes,
-			"total_assignments":              totalAssignments,
-			"completed_assignments":          completedAssignments,
-			"completion_rate":                completionRate,
-			"attachments_with_votes":         len(attachmentVotes),
-			"unique_voters":                  len(participantVotes),
-			"average_quality_score":          averageQuality,
-			"participants_with_good_quality": goodQualityCount,
-			"participants_with_bad_quality":  badQualityCount,
-			"participant_voting_status":      participantVotingStatus(assignments),
+			"event_id":                  eventID,
+			"total_votes":               totalVotes,
+			"total_assignments":         totalAssignments,
+			"completed_assignments":     completedAssignments,
+			"completion_rate":           completionRate,
+			"attachments_with_votes":    len(attachmentVotes),
+			"unique_voters":             len(participantVotes),
+			"participant_voting_status": participantVotingStatus(assignments),
 		},
 	})
 }

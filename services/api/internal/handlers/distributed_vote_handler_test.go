@@ -972,6 +972,45 @@ func TestGetVotingStatistics_ReportsCompletionRateAndNonVoters(t *testing.T) {
 	assert.Equal(t, false, status[users[1].ID.String()])
 }
 
+func TestGetVotingStatistics_DoesNotReportEvaluatorQuality(t *testing.T) {
+	t.Run("[VOT-10] the voting progress reports votes and completion but no quality of the evaluators", func(t *testing.T) {
+		s := newTestHandlerSet()
+		e := newVotingEvent()
+		s.eventRepo.addEvent(e)
+		users := addParticipants(s, e.ID, 3)
+
+		// Even with a quality stored on the assignments, the progress does not expose it (DEC-04).
+		good, bad := 0.9, 0.1
+		first := vote.NewAssignment(e.ID, users[0].ID, []uuid.UUID{uuid.New()})
+		first.MarkCompleted()
+		first.QualityScore = &good
+		second := vote.NewAssignment(e.ID, users[1].ID, []uuid.UUID{uuid.New()})
+		second.MarkCompleted()
+		second.QualityScore = &bad
+		third := vote.NewAssignment(e.ID, users[2].ID, []uuid.UUID{uuid.New()})
+		for _, a := range []*vote.Assignment{first, second, third} {
+			s.voteRepo.assignments[a.ID.String()] = a
+		}
+
+		w := performRequest(t, http.MethodGet, s.handler.GetVotingStatistics,
+			gin.Params{{Key: "event_id", Value: e.ID.String()}}, "", nil)
+
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		data := jsonBody(t, w)["data"].(map[string]interface{})
+		keys := make([]string, 0, len(data))
+		for k := range data {
+			keys = append(keys, k)
+		}
+		assert.ElementsMatch(t, []string{
+			"event_id", "total_votes", "total_assignments", "completed_assignments", "completion_rate",
+			"attachments_with_votes", "unique_voters", "participant_voting_status",
+		}, keys)
+		assert.EqualValues(t, 3, data["total_assignments"])
+		assert.EqualValues(t, 2, data["completed_assignments"])
+		assert.NotContains(t, w.Body.String(), "quality")
+	})
+}
+
 // ---------------------------------------------------------------------------
 // GetVotingConfiguration / UpdateVotingConfiguration / DeleteVotingConfiguration
 // ---------------------------------------------------------------------------

@@ -72,7 +72,6 @@ type EventRepository interface {
 	UpdateEstimatedEndDate(eventID string, stage event.Stage, newDate time.Time) error
 	AddParticipant(eventID, userID string) error
 	AddParticipantWithRole(eventID, userID string, role event.EventParticipantRole) error
-	RemoveParticipant(eventID, userID string) error
 	GetParticipantRole(eventID, userID string) (*event.EventParticipantRole, error)
 	IsEventCreator(eventID, userID string) (bool, error)
 	IsEventParticipant(eventID, userID string) (bool, error)

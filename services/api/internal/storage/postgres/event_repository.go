@@ -265,43 +265,6 @@ func (r *PostgresEventRepository) AddParticipant(eventID, userID string) error {
 	return nil
 }
 
-func (r *PostgresEventRepository) RemoveParticipant(eventID, userID string) error {
-	r.log.Debug("removing participant from event", "event_id", eventID, "user_id", userID)
-
-	eventUUID, err := uuid.Parse(eventID)
-	if err != nil {
-		r.log.Error("invalid event ID format", "event_id", eventID, "error", err)
-		return errors.New("invalid event ID format")
-	}
-
-	userUUID, err := uuid.Parse(userID)
-	if err != nil {
-		r.log.Error("invalid user ID format", "user_id", userID, "error", err)
-		return errors.New("invalid user ID format")
-	}
-
-	// Use GORM's association mode to remove participant
-	var evt event.Event
-	if err := r.db.First(&evt, eventUUID).Error; err != nil {
-		r.log.Error("event not found for participant removal", "event_id", eventID, "error", err)
-		return errors.New("event not found")
-	}
-
-	var user participant.User
-	if err := r.db.First(&user, userUUID).Error; err != nil {
-		r.log.Error("user not found for participant removal", "user_id", userID, "error", err)
-		return errors.New("user not found")
-	}
-
-	if err := r.db.Model(&evt).Association("Participants").Delete(&user); err != nil {
-		r.log.Error("failed to remove participant from event", "event_id", eventID, "user_id", userID, "error", err)
-		return err
-	}
-
-	r.log.Info("participant removed from event successfully", "event_id", eventID, "user_id", userID)
-	return nil
-}
-
 // ErrEventDataNotEditable means the event was no longer in creation or participation when its row
 // was locked, so its data could not be edited (EVE-E9).
 var ErrEventDataNotEditable = errors.New("the event data can only be edited in creation or participation")

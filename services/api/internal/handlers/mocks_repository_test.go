@@ -38,7 +38,6 @@ type mockEventRepository struct {
 	getByIDErr        error
 	updateStageErr    error
 	addParticipantErr error
-	removeErr         error
 	cancelErr         error
 	pauseErr          error
 	stageUpdates      int // calls to UpdateStageWithEstimatedDate
@@ -232,10 +231,6 @@ func (m *mockEventRepository) RegisterParticipant(eventID, userID string) error 
 // addedParticipants lists the users AddParticipantWithRole registered in eventID, in order.
 func (m *mockEventRepository) addedParticipants(eventID string) []string {
 	return m.added[eventID]
-}
-
-func (m *mockEventRepository) RemoveParticipant(eventID, userID string) error {
-	return m.removeErr
 }
 
 func (m *mockEventRepository) GetParticipantRole(eventID, userID string) (*event.EventParticipantRole, error) {

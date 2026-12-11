@@ -35,7 +35,7 @@ last_failure: INS-E23
 | INS-E3 | El evento está pausado al inscribirse o al subir la propuesta | `403 EVENT_PAUSED` | initial |
 | INS-E4 | La cuenta que se inscribe es la del autor del evento | `400 CREATOR_CANNOT_REGISTER` | #639 |
 | INS-E5 | La cuenta ya está inscrita | `409 ALREADY_REGISTERED` | #639 |
-| INS-E6 | El cupo está completo | `400 MAX_PARTICIPANTS_REACHED`, con la cantidad actual y el cupo | initial |
+| INS-E6 | El cupo está completo, también cuando lo completa otra inscripción simultánea o el autor lo baja mientras alguien se inscribe | `400 MAX_PARTICIPANTS_REACHED`, con la cantidad actual y el cupo | #752 |
 | INS-E7 | Se sube o elimina una propuesta fuera de Participación | `400 INVALID_EVENT_STAGE` (al subir, con la etapa actual) | #654 |
 | INS-E8 | La subida no trae archivo | `400 NO_FILE` | initial |
 | INS-E9 | La descripción supera los 1000 bytes | `400 DESCRIPTION_TOO_LONG` | initial |

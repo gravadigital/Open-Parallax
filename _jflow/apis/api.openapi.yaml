@@ -2,7 +2,7 @@ openapi: 3.0.3
 
 info:
   title: OpenParallax API
-  version: 1.18.0
+  version: 1.18.1
   description: |
     API de OpenParallax, plataforma de asignación de recursos escasos por revisión distribuida entre pares.
 
@@ -877,8 +877,8 @@ paths:
 
     patch:
       operationId: updateEvent
-      x-requirements: [EVE-05, EVE-13]
-      x-origin: '#654'
+      x-requirements: [EVE-05, EVE-13, GAR-12]
+      x-origin: '#752'
       tags: [event]
       summary: Editar datos del evento
       description: |
@@ -887,6 +887,12 @@ paths:
 
         Si el body trae **solo** `cover_color`, se acepta en cualquier etapa y
         aunque el evento esté pausado o cancelado. Con cualquier otro campo rige la regla de etapa.
+
+        **Cupo e inscripciones simultáneas (GAR-12):** la escritura bloquea la fila del evento
+        (`FOR UPDATE`) y, con un `max_participants` nuevo, vuelve a contar ahí los inscritos: una
+        inscripción en curso termina antes, y si el cupo nuevo queda por debajo de los inscritos
+        responde el mismo `400 MAX_PARTICIPANTS_BELOW_REGISTERED`, con `current_count` contando a
+        quien se acaba de inscribir, sin guardar nada.
 
         `RequireEventOwner` corre antes del handler: para un no-admin, un evento inexistente o
         en `creation` ajeno responde `404 EVENT_NOT_FOUND` (EVE-E22), y uno que puede ver pero no
@@ -1000,8 +1006,8 @@ paths:
   /api/v1/events/{event_id}/register:
     post:
       operationId: registerParticipant
-      x-requirements: [INS-01, INS-03, INV-14, GAR-19]
-      x-origin: '#639'
+      x-requirements: [INS-01, INS-03, INV-14, GAR-19, GAR-12]
+      x-origin: '#752'
       tags: [event]
       summary: Inscribirse en un evento
       description: |
@@ -1010,6 +1016,13 @@ paths:
         con el evento sin pausar (controlados antes de leer la cuenta); después, que la cuenta
         no sea la del autor, que no esté inscrita, que tenga el email verificado (leído de la
         base, GAR-19) y que haya cupo (20 por defecto si el evento no define uno).
+
+        **Inscripciones simultáneas (GAR-12):** la inscripción se guarda en una transacción que
+        bloquea la fila del evento (`FOR UPDATE`) y vuelve a comprobar ahí que la cuenta no esté
+        inscrita y que haya cupo. Dos inscripciones del mismo evento, o una inscripción y una
+        edición del cupo, se esperan: el cupo nunca se supera, y la que encuentra el cupo completo
+        responde `400 MAX_PARTICIPANTS_REACHED` con la cantidad y el cupo que encontró (la misma
+        cuenta inscrita mientras tanto, `409 ALREADY_REGISTERED`).
 
         Efectos: notificación `registration_confirmed` al inscrito y
         `participant_registered` (agregada por evento mientras no se lea) al autor. Un evento

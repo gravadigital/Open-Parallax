@@ -16,7 +16,7 @@ func TestGoogleRegisterOfAnExistingAccount(t *testing.T) {
 }
 
 func testGoogleRegisterOfAnExistingEmail(t *testing.T) {
-	owner := signUp(t, "Con Contrasena")
+	owner := signUp(t, "ConContrasena")
 	sub := unique("google-sub")
 	r := do(t, http.MethodPost, "/api/v1/auth/google/register", "", map[string]any{
 		"token": "e2e:" + sub + ":" + owner.Email + ":Otra Persona", "username": unique("Otra Persona"),

@@ -144,6 +144,27 @@ describe('CompleteProfilePage', () => {
     );
     expect(proceed()).toBeEnabled();
   });
+
+  it('[ACC-E15] the email already has an account: it says so with the text of the password register, without the server text', async () => {
+    register.mockRejectedValue(apiErr(409, 'EMAIL_ALREADY_EXISTS'));
+    renderWithProviders(page, withState());
+    userEvent.click(proceed());
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Ya hay una cuenta con este email. Inicia sesión o recupera tu contraseña.'
+    );
+    expect(document.body).not.toHaveTextContent('EMAIL_ALREADY_EXISTS');
+    expect(nameField()).not.toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByTestId('location')).toHaveTextContent('/complete-profile');
+  });
+
+  it('[ACC-E29] the Google identity already has an account: it asks to sign in', async () => {
+    register.mockRejectedValue(apiErr(409, 'GOOGLE_IDENTITY_ALREADY_EXISTS'));
+    renderWithProviders(page, withState());
+    userEvent.click(proceed());
+    expect(await screen.findByRole('alert')).toHaveTextContent('Inicia sesión para continuar.');
+    expect(document.body).not.toHaveTextContent('GOOGLE_IDENTITY_ALREADY_EXISTS');
+    expect(nameField()).not.toHaveAttribute('aria-invalid', 'true');
+  });
 });
 
 async function waitForLocation(path: string): Promise<void> {

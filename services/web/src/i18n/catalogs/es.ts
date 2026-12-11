@@ -1171,6 +1171,7 @@ export const es = {
     FORBIDDEN: 'No tienes permiso para hacer esto.',
     GENERATION_FAILED: 'No pudimos generar las asignaciones. Inténtalo de nuevo.',
     GOOGLE_API_ERROR: 'No pudimos conectar con Google. Inténtalo de nuevo en unos minutos.',
+    GOOGLE_IDENTITY_ALREADY_EXISTS: 'Inicia sesión para continuar.',
     GOOGLE_IDENTITY_MISMATCH: 'Este email ya tiene cuenta con otra cuenta de Google. Ingresa con esa cuenta o con tu contraseña.',
     INSUFFICIENT_ATTACHMENTS: 'Se necesitan al menos 3 propuestas para abrir la votación.',
     INSUFFICIENT_PARTICIPANTS: 'Faltan participantes para continuar.',

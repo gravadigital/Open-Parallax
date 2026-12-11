@@ -1171,6 +1171,7 @@ export const en: Catalog = {
     FORBIDDEN: "You don't have permission to do this.",
     GENERATION_FAILED: "We couldn't generate the assignments. Please try again.",
     GOOGLE_API_ERROR: "We couldn't reach Google. Please try again in a few minutes.",
+    GOOGLE_IDENTITY_ALREADY_EXISTS: 'Log in to continue.',
     GOOGLE_IDENTITY_MISMATCH: 'This email already has an account with another Google account. Sign in with that account or with your password.',
     INSUFFICIENT_ATTACHMENTS: 'At least 3 proposals are needed to open voting.',
     INSUFFICIENT_PARTICIPANTS: "There aren't enough participants to continue.",

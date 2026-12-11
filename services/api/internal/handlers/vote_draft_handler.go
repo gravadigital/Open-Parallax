@@ -29,9 +29,12 @@ func NewVoteDraftHandler(draftRepo postgres.VoteDraftRepository, voteRepo postgr
 	}
 }
 
+// saveDraftRankingItem carries no binding rules: the draft is not validated (VOT-07), so the
+// position is stored as sent, 0 or negative included, and the only check on an item is that its
+// attachment_id is a UUID, made in SaveDraft (VOT-E14).
 type saveDraftRankingItem struct {
-	AttachmentID string `json:"attachment_id" binding:"required"`
-	Rank         int    `json:"rank"          binding:"required,min=1"`
+	AttachmentID string `json:"attachment_id"`
+	Rank         int    `json:"rank"`
 }
 
 type saveDraftRequest struct {

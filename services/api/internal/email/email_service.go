@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"mime/quotedprintable"
+	"net"
 	"net/mail"
 	"net/smtp"
 	"strings"
@@ -172,6 +173,7 @@ func (s *EmailService) SendEmailVerification(toEmail, verifyURL string, ttlHours
 		s.log.Warn("failed to send email verification", "error", err)
 		return err
 	}
+	client.extend()
 	if err := client.Quit(); err != nil {
 		s.log.Warn("SMTP QUIT failed after the email verification", "error", err)
 	}
@@ -203,48 +205,73 @@ func (s *EmailService) send(recipients []string, subject, body string) error {
 	return nil
 }
 
-// newClient abre y autentica una conexión SMTP.
-// Soporta SSL/TLS directo (puerto 465, SMTP_SECURE=true) y STARTTLS (puerto 587).
-func (s *EmailService) newClient() (*smtp.Client, error) {
-	addr := s.cfg.Email.SMTPHost + ":" + s.cfg.Email.SMTPPort
-	auth := &loginAuth{username: s.cfg.Email.SMTPUser, password: s.cfg.Email.SMTPPassword}
+// smtpSession is an authenticated SMTP connection whose every exchange has a time limit
+// (SMTP_TIMEOUT_SECONDS): a server that accepts the connection and never answers fails the send
+// instead of hanging it, and with it the request or the transaction that waits for it (GAR-21).
+type smtpSession struct {
+	*smtp.Client
+	conn    net.Conn
+	timeout time.Duration
+}
 
-	var client *smtp.Client
+// extend gives the next exchange with the server a fresh time limit.
+func (c *smtpSession) extend() {
+	_ = c.conn.SetDeadline(time.Now().Add(c.timeout))
+}
+
+// newClient abre y autentica una conexión SMTP, con tiempo límite para conectarse y para el
+// saludo, el cifrado y la autenticación.
+// Soporta SSL/TLS directo (puerto 465, SMTP_SECURE=true) y STARTTLS (puerto 587).
+func (s *EmailService) newClient() (*smtpSession, error) {
+	addr := net.JoinHostPort(s.cfg.Email.SMTPHost, s.cfg.Email.SMTPPort)
+	auth := &loginAuth{username: s.cfg.Email.SMTPUser, password: s.cfg.Email.SMTPPassword}
+	timeout := time.Duration(s.cfg.Email.TimeoutSeconds) * time.Second
+	if timeout <= 0 {
+		timeout = 10 * time.Second
+	}
+
+	conn, err := (&net.Dialer{Timeout: timeout}).Dial("tcp", addr)
+	if err != nil {
+		s.log.Error("failed to connect to SMTP server", "addr", addr, "error", err)
+		return nil, err
+	}
+	session := &smtpSession{conn: conn, timeout: timeout}
+	session.extend()
 	if s.cfg.Email.Secure {
-		tlsCfg := &tls.Config{ServerName: s.cfg.Email.SMTPHost}
-		conn, err := tls.Dial("tcp", addr, tlsCfg)
-		if err != nil {
+		tlsConn := tls.Client(conn, &tls.Config{ServerName: s.cfg.Email.SMTPHost})
+		if err := tlsConn.Handshake(); err != nil {
+			conn.Close()
 			s.log.Error("failed to connect via TLS", "addr", addr, "error", err)
 			return nil, err
 		}
-		client, err = smtp.NewClient(conn, s.cfg.Email.SMTPHost)
-		if err != nil {
-			s.log.Error("failed to create SMTP client", "error", err)
-			return nil, err
-		}
+		session.Client, err = smtp.NewClient(tlsConn, s.cfg.Email.SMTPHost)
 	} else {
-		var err error
-		client, err = smtp.Dial(addr)
-		if err != nil {
-			s.log.Error("failed to connect to SMTP server", "addr", addr, "error", err)
-			return nil, err
-		}
-		if err := client.StartTLS(&tls.Config{ServerName: s.cfg.Email.SMTPHost}); err != nil {
+		session.Client, err = smtp.NewClient(conn, s.cfg.Email.SMTPHost)
+	}
+	if err != nil {
+		conn.Close()
+		s.log.Error("failed to create SMTP client", "error", err)
+		return nil, err
+	}
+	if !s.cfg.Email.Secure {
+		if err := session.StartTLS(&tls.Config{ServerName: s.cfg.Email.SMTPHost}); err != nil {
+			session.Close()
 			s.log.Error("STARTTLS failed", "error", err)
 			return nil, err
 		}
 	}
 
-	if err := client.Auth(auth); err != nil {
+	if err := session.Auth(auth); err != nil {
 		s.log.Error("SMTP auth failed", "error", err)
-		client.Close()
+		session.Close()
 		return nil, err
 	}
-	return client, nil
+	return session, nil
 }
 
 // sendOne envía un único correo a un destinatario usando un cliente SMTP ya autenticado.
-func (s *EmailService) sendOne(client *smtp.Client, to, subject, body string) error {
+func (s *EmailService) sendOne(client *smtpSession, to, subject, body string) error {
+	client.extend()
 	from := s.cfg.Email.FromAddress
 	msg := buildMessage(s.cfg.Email.FromName, from, to, subject, body, time.Now(), newMessageID(from))
 

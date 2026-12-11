@@ -597,13 +597,14 @@ func (h *UserHandler) sendPasswordReset(email string, requestedAt time.Time) {
 		h.log.Error("failed to generate password reset token", "user_id", user.ID, "error", err)
 		return
 	}
-	saved, err := h.userRepo.SavePasswordResetToken(user.ID, tokenHash, expiresAt)
+	saved, err := h.userRepo.SavePasswordResetToken(user.ID, tokenHash, requestedAt, expiresAt)
 	if err != nil {
 		h.log.Error("failed to save password reset token", "user_id", user.ID, "error", err)
 		return
 	}
 	if !saved {
-		// The account already has the link of a later request: this one is not sent (GAR-24).
+		// The account already saved the link of a later request, used or not: this one is not sent
+		// (GAR-24).
 		h.log.Info("password reset link discarded: a later request already saved one", "user_id", user.ID)
 		return
 	}
@@ -647,7 +648,8 @@ func (h *UserHandler) ResetPassword(c *gin.Context) {
 	}
 
 	// Only the hash of the token is stored (GAR-22): the link is looked up by it.
-	user, err := h.userRepo.GetByResetTokenHash(participant.HashPasswordResetToken(req.Token))
+	tokenHash := participant.HashPasswordResetToken(req.Token)
+	user, err := h.userRepo.GetByResetTokenHash(tokenHash)
 	if err != nil || user == nil {
 		c.JSON(http.StatusBadRequest, gin.H{
 			"error": "Invalid or expired reset token",
@@ -676,7 +678,15 @@ func (h *UserHandler) ResetPassword(c *gin.Context) {
 	user.ClearPasswordResetToken()
 
 	// The same write verifies the email and invalidates the sessions issued before (ACC-06, INV-15).
-	if err := h.userRepo.ClearPasswordResetToken(user, h.now()); err != nil {
+	// It consumes the link only if the account still has it: one used meanwhile by another request,
+	// or replaced by a later one, is refused (ACC-E7, GAR-24).
+	if err := h.userRepo.ClearPasswordResetToken(user, tokenHash, h.now()); errors.Is(err, postgres.ErrResetTokenInvalid) {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"error": "Invalid or expired reset token",
+			"code":  "INVALID_RESET_TOKEN",
+		})
+		return
+	} else if err != nil {
 		h.log.Error("failed to save new password", "error", err)
 		c.JSON(http.StatusInternalServerError, gin.H{
 			"error": "Failed to update password",

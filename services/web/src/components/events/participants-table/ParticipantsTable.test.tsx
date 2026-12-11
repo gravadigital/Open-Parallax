@@ -9,7 +9,8 @@ const p = (id: string, name: string, day: number): EventParticipant => ({
   name,
   email: `${name.split(' ')[0].toLowerCase()}@x.com`,
   role: 'participant',
-  created_at: `2026-10-0${day}T10:00:00Z`,
+  created_at: '2026-09-01T10:00:00Z',
+  registered_at: `2026-10-0${day}T10:00:00Z`,
 });
 
 const participants: EventParticipant[] = [p('u-2', 'Bruno Ríos', 2), p('u-3', 'Carla Méndez', 3), p('u-5', 'Eva Torres', 3)];
@@ -34,7 +35,7 @@ const rowOf = (name: string): HTMLElement => {
 };
 
 describe('ParticipantsTable · organizador', () => {
-  it('TS-23: columnas de Participación, descarga y "Falta archivo"', () => {
+  it('[INS-04] TS-23: columnas de Participación, descarga, "Falta archivo" y la fecha de inscripción en el evento', () => {
     renderWithProviders(
       <ParticipantsTable
         stage="participation"
@@ -51,6 +52,8 @@ describe('ParticipantsTable · organizador', () => {
     const download = bruno.getByRole('button', { name: 'Descargar sol.png' });
     expect(download).toHaveTextContent('sol.png');
     expect(bruno.getByText('2 oct 2026')).toBeInTheDocument();
+    // La de inscripción en el evento, no la de alta de la cuenta (1 sep).
+    expect(bruno.queryByText(/^1 sep/)).toBeNull();
     expect(within(rowOf('Eva Torres')).getByText('Falta archivo')).toBeInTheDocument();
     expect(within(rowOf('Eva Torres')).queryByRole('button')).toBeNull();
   });

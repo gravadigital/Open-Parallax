@@ -18,6 +18,7 @@ func TestLoad_ReadsJWTSecretWithoutDefault(t *testing.T) {
 func validConfig() *Config {
 	cfg := &Config{}
 	cfg.Auth.JWTSecret = "s3cret"
+	cfg.Email.TimeoutSeconds = 10
 	cfg.EmailVerification.TTLHours = 24
 	cfg.EmailVerification.ResendIntervalSeconds = 60
 	cfg.EmailVerification.RateLimitPerMinute = 20
@@ -37,6 +38,24 @@ func TestValidate_RequiresJWTSecret(t *testing.T) {
 
 	cfg.Auth.JWTSecret = "s3cret"
 	assert.NoError(t, cfg.Validate())
+}
+
+func TestSMTPTimeout(t *testing.T) {
+	t.Run("[GAR-21] the SMTP time limit defaults to 10 seconds and is read from the environment", func(t *testing.T) {
+		t.Setenv("SMTP_TIMEOUT_SECONDS", "")
+		assert.Equal(t, 10, Load().Email.TimeoutSeconds)
+		t.Setenv("SMTP_TIMEOUT_SECONDS", "3")
+		assert.Equal(t, 3, Load().Email.TimeoutSeconds)
+	})
+
+	t.Run("the api does not start with a value that is not greater than 0", func(t *testing.T) {
+		cfg := validConfig()
+		cfg.Email.TimeoutSeconds = 0
+		err := cfg.Validate()
+		if assert.Error(t, err) {
+			assert.Contains(t, err.Error(), "SMTP_TIMEOUT_SECONDS")
+		}
+	})
 }
 
 func TestEmailVerificationParameters(t *testing.T) {

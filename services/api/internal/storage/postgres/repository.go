@@ -63,8 +63,10 @@ type EventRepository interface {
 	// returns *EventDataNotEditableError (EVE-E9); with a new capacity lower than the registered
 	// participants, *CapacityBelowRegisteredError (EVE-E10). It locks the event row (GAR-12).
 	UpdateDetails(eventID string, changes EventChanges) (*event.Event, error)
-	// RegisterParticipant registers the account in the event under the event row's lock (GAR-12):
-	// ErrAlreadyRegistered if it already is, *CapacityReachedError if the event is full.
+	// RegisterParticipant registers the account in the event under the event row's lock (GAR-12,
+	// GAR-25): *RegistrationStageError if the event is out of participation, ErrEventPausedOnRegistration
+	// if it is paused, ErrAlreadyRegistered if the account already is registered, *CapacityReachedError
+	// if the event is full.
 	RegisterParticipant(eventID, userID string) error
 	Delete(id string) error
 	UpdateStage(eventID string, stage event.Stage) error
@@ -110,12 +112,14 @@ type UserRepository interface {
 	UsernameExists(username string) (bool, error)
 	// GetByResetTokenHash finds the account with the pending reset link whose token has the hash (GAR-22).
 	GetByResetTokenHash(tokenHash string) (*participant.User, error)
-	// SavePasswordResetToken saves the reset link unless the account has one of a later request
-	// (GAR-24); saved says whether it did.
-	SavePasswordResetToken(userID uuid.UUID, tokenHash string, expiresAt time.Time) (saved bool, err error)
-	// ClearPasswordResetToken saves the new password, consumes the reset link, marks the email
-	// verified and invalidates the sessions issued before now, in one write (ACC-06, INV-15).
-	ClearPasswordResetToken(user *participant.User, now time.Time) error
+	// SavePasswordResetToken saves the reset link of the request that arrived at requestedAt unless
+	// the account already saved the link of a later request, used or not (GAR-24); saved says
+	// whether it did.
+	SavePasswordResetToken(userID uuid.UUID, tokenHash string, requestedAt, expiresAt time.Time) (saved bool, err error)
+	// ClearPasswordResetToken saves the new password, consumes the reset link with tokenHash, marks
+	// the email verified and invalidates the sessions issued before now, in one write (ACC-06,
+	// INV-15); ErrResetTokenInvalid if the account no longer has that link (ACC-E7, GAR-24).
+	ClearPasswordResetToken(user *participant.User, tokenHash string, now time.Time) error
 }
 
 // AttachmentRepository define los métodos para interactuar con los archivos adjuntos

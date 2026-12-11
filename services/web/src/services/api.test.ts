@@ -439,13 +439,13 @@ describe("S-015 · servicios del detalle", () => {
     expect(sent.type).toBe("application/vnd.openxmlformats-officedocument.wordprocessingml.document");
   });
 
-  it("TS-16 getParticipants devuelve solo participantes con su fecha de inscripción", async () => {
+  it("[INS-04] TS-16 getParticipants devuelve solo participantes con su fecha de inscripción en el evento", async () => {
     mockedApiRequest.mockResolvedValueOnce({
       data: {
         event: { id: "e-1", name: "Concurso de afiches", stage: "participation" },
         participants: [
-          { id: "u-9", name: "Org", email: "o@x.com", role: "creator", created_at: "2026-10-01T10:00:00Z" },
-          { id: "u-2", name: "Bruno Ríos", email: "b@x.com", role: "participant", created_at: "2026-10-02T10:00:00Z" },
+          { id: "u-9", name: "Org", email: "o@x.com", role: "creator", created_at: "2026-10-01T10:00:00Z", registered_at: "2026-10-01T10:00:00Z" },
+          { id: "u-2", name: "Bruno Ríos", email: "b@x.com", role: "participant", created_at: "2026-09-01T10:00:00Z", registered_at: "2026-10-02T10:00:00Z" },
         ],
       },
       count: 2,
@@ -455,7 +455,7 @@ describe("S-015 · servicios del detalle", () => {
 
     expect(mockedApiRequest).toHaveBeenCalledWith("/api/v1/events/e-1/participants");
     expect(result).toEqual([
-      { id: "u-2", name: "Bruno Ríos", email: "b@x.com", role: "participant", created_at: "2026-10-02T10:00:00Z" },
+      { id: "u-2", name: "Bruno Ríos", email: "b@x.com", role: "participant", created_at: "2026-09-01T10:00:00Z", registered_at: "2026-10-02T10:00:00Z" },
     ]);
   });
 

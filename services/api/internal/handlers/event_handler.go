@@ -1208,12 +1208,29 @@ func (h *EventHandler) RegisterParticipant(c *gin.Context) {
 		return
 	}
 
-	// The registration is saved under the event row's lock, with the previous registration and the
-	// capacity checked again there: a registration or a capacity edit committed since the checks
-	// above is taken into account (GAR-12).
+	// The registration is saved under the event row's lock, with the stage, the pause, the previous
+	// registration and the capacity checked again there, in the same order: a registration, a
+	// capacity edit, a pause or a stage change committed since the checks above is taken into
+	// account (GAR-12, GAR-25).
 	err = h.eventRepo.RegisterParticipant(eventID, existingUser.ID.String())
 	var full *postgres.CapacityReachedError
+	var moved *postgres.RegistrationStageError
 	switch {
+	case errors.As(err, &moved):
+		h.log.Warn("registration attempt outside participation stage", "event_id", eventID, "current_stage", moved.Stage.String())
+		c.JSON(http.StatusBadRequest, gin.H{
+			"error":         "Participant registration is only allowed during participation stage",
+			"code":          "INVALID_REGISTRATION_STAGE",
+			"current_stage": moved.Stage.String(),
+		})
+		return
+	case errors.Is(err, postgres.ErrEventPausedOnRegistration):
+		h.log.Warn("registration attempt on paused event", "event_id", eventID)
+		c.JSON(http.StatusForbidden, gin.H{
+			"error": "This event is currently paused. Registration is not available.",
+			"code":  "EVENT_PAUSED",
+		})
+		return
 	case errors.Is(err, postgres.ErrAlreadyRegistered):
 		h.log.Warn("duplicate registration attempt", "event_id", eventID, "user_id", existingUser.ID.String())
 		c.JSON(http.StatusConflict, gin.H{
@@ -1333,7 +1350,9 @@ func (h *EventHandler) GetEventParticipants(c *gin.Context) {
 			"name":       p.Name,
 			"email":      p.Email,
 			"role":       p.EventRole, // Use event-specific role (creator/participant)
-			"created_at": p.CreatedAt,
+			"created_at": p.CreatedAt, // when the account was created
+			// When the account registered in the event (INS-04).
+			"registered_at": p.JoinedAt,
 		}
 	}
 

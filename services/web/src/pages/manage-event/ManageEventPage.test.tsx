@@ -69,7 +69,8 @@ const p = (id: string, name: string, day: number): EventParticipant => ({
   name,
   email: `${name.split(' ')[0].toLowerCase()}@x.com`,
   role: 'participant',
-  created_at: `2026-10-0${day}T10:00:00Z`,
+  created_at: '2026-09-01T10:00:00Z',
+  registered_at: `2026-10-0${day}T10:00:00Z`,
 });
 const participants = [
   p('u-2', 'Bruno Ríos', 2),

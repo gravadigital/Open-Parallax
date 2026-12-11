@@ -34,15 +34,15 @@ last_failure: ACC-E29
 
 | ID | Condition | Result | Origin |
 |---|---|---|---|
-| ACC-E1 | Faltan datos o no cumplen su formato (nombre, email, contraseña de menos de 8 caracteres, token) | `400 INVALID_PAYLOAD`, con el detalle de cada campo (en la recuperación, sin detalle) | initial |
+| ACC-E1 | Faltan datos o no cumplen su formato (nombre, email, contraseña de menos de 8 caracteres, token) | `400 INVALID_PAYLOAD`, con el detalle de cada campo; solo al pedir el enlace de recuperación, sin detalle (definir la contraseña con el enlace sí lo trae, también cuando el token falta o tiene otro formato) | #738 |
 | ACC-E2 | La contraseña supera los 72 bytes (una de menos de 8 caracteres es ACC-E1) | `400 INVALID_PASSWORD`; la web: «La contraseña no cumple los requisitos. Elige una más segura.» | initial |
-| ACC-E3 | Ya hay una cuenta con ese email (también una creada al inscribirse en un evento) | `409 EMAIL_ALREADY_EXISTS`; la web: «Ya hay una cuenta con este email. Inicia sesión o recupera tu contraseña.» | initial |
+| ACC-E3 | Ya hay una cuenta con ese email (también una creada al inscribirse en un evento, o una creada al mismo tiempo) | `409 EMAIL_ALREADY_EXISTS`, y no se crea la cuenta; la web: «Ya hay una cuenta con este email. Inicia sesión o recupera tu contraseña.» | #750 |
 | ACC-E4 | El email no tiene cuenta, la contraseña no es la suya, o la cuenta no tiene contraseña (es de Google o se creó al inscribirse) | `401 INVALID_CREDENTIALS`, el mismo en los tres casos; la web: «El correo o la contraseña no son correctos. Si entras con Google o aún no tienes contraseña, usa Google o «¿La olvidaste?».» | #643 |
 | ACC-E7 | El enlace de recuperación no existe o ya se usó (en la web, también si el enlace no trae token) | `400 INVALID_RESET_TOKEN`; la web: «El enlace no es válido o venció» | initial |
 | ACC-E8 | El enlace de recuperación venció | `400 EXPIRED_RESET_TOKEN`; la web: «El enlace no es válido o venció» | initial |
 | ACC-E9 | El token de Google es inválido, venció, se emitió para otra aplicación o su email no está verificado | `401 INVALID_GOOGLE_TOKEN` | initial |
 | ACC-E10 | Google no responde, o el login con Google no está configurado | `500 GOOGLE_API_ERROR` | initial |
-| ACC-E11 | El nombre elegido con Google ya lo usa otra cuenta | `409 USERNAME_ALREADY_EXISTS`; la web: «Ese nombre ya está en uso. Prueba con otro.» | initial |
+| ACC-E11 | El nombre elegido con Google ya lo usa otra cuenta, también una creada con Google al mismo tiempo | `409 USERNAME_ALREADY_EXISTS`; la web: «Ese nombre ya está en uso. Prueba con otro.» | #741 |
 | ACC-E12 | El usuario consultado no existe, o su identificador no es válido | `404 USER_NOT_FOUND` | initial |
 | ACC-E13 | Una operación que requiere sesión llega sin ella, con un formato inválido, con un token inválido o vencido, o con uno emitido antes de que se definiera la contraseña con el enlace de recuperación o se vinculara Google a la cuenta | `401 UNAUTHORIZED` (`{error, message}`); la web cierra la sesión (salvo al subir o descargar una propuesta) | #639 |
 | ACC-E14 | Falla interna al crear la cuenta, guardar el enlace de verificación o la contraseña, verificar el email, leer la cuenta para comprobar la sesión, o firmar la sesión; también un email que la api acepta y la base rechaza por su formato | `500 CREATION_ERROR`, `TOKEN_GENERATION_ERROR`, `DB_ERROR` o `INTERNAL_ERROR` | #740 |

@@ -61,6 +61,7 @@ recién falla al usarse. Un número o booleano mal escrito toma su default sin a
 | `GOOGLE_TOKENINFO_URL`, `GOOGLE_USERINFO_URL` | api | Endpoints de Google; solo los tests los cambian | los de Google |
 | `EMAIL_ENABLED` | api | Enviar emails | `false` (Compose: `true`, a Mailpit) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_SECURE` | api | El servidor SMTP: siempre STARTTLS (o TLS directo con `SMTP_SECURE=true`) y autenticación | vacío, `587`, vacío, vacío, `false` |
+| `SMTP_TIMEOUT_SECONDS` | api | Segundos que la api espera al servidor SMTP al conectarse y en cada paso del envío (el saludo y la autenticación, luego cada email); si no responde a tiempo, el envío falla: crear la cuenta o pedir otro enlace de verificación responde el error del envío en vez de quedar esperando | `10` |
 | `EMAIL_FROM`, `EMAIL_FROM_NAME` | api | El remitente | vacío, `OpenParallax` |
 | `EMAIL_VERIFICATION_TTL_HOURS` | api | **Vencimiento del enlace de verificación** del email, en horas | `24` |
 | `EMAIL_VERIFICATION_RESEND_INTERVAL_SECONDS` | api | **Intervalo entre enlaces de verificación** de una misma cuenta, en segundos | `60` |

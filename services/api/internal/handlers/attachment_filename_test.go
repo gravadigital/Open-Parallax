@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/charmbracelet/log"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/gravadigital/openparallax/api/internal/domain/attachment"
@@ -84,6 +85,24 @@ func TestUploadAttachment_Filename(t *testing.T) {
 			assert.Empty(t, stored)
 		})
 	}
+}
+
+func TestUploadAttachment_DebugLogCarriesNoFilename(t *testing.T) {
+	t.Run("[INS-E11] at debug level the received file is logged by the length of its name, not the name", func(t *testing.T) {
+		s, params, _ := uploadScenario()
+		logs := &logCapture{}
+		s.handler.log = log.New(logs)
+		s.handler.log.SetLevel(log.DebugLevel)
+		name := strings.Repeat("x", 60*1024) + ".txt"
+		w, c := buildMultipartUpload(t, params, name, attachment.TypeTXT, []byte("texto"))
+
+		s.handler.UploadAttachment(c)
+
+		require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+		assert.Contains(t, logs.String(), "file received")
+		assert.Contains(t, logs.String(), "filename_length=61444")
+		assert.NotContains(t, logs.String(), "xxxxxxxxxx")
+	})
 }
 
 func TestProposalsStoredBefore_Filename(t *testing.T) {

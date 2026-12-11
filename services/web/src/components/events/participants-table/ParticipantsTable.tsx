@@ -107,9 +107,10 @@ const ParticipantsTable: React.FC<ParticipantsTableProps> = ({
   };
 
   const registeredAtColumn: DataTableColumn<EventParticipant> = {
-    key: 'created_at',
+    key: 'registered_at',
     header: t('manage.participants.registeredAt'),
-    render: (row) => <span>{fmt.date(row.created_at.slice(0, 10))}</span>,
+    // La fecha en que se inscribió en el evento, no la de alta de su cuenta (INS-04).
+    render: (row) => <span>{fmt.date(row.registered_at.slice(0, 10))}</span>,
   };
 
   const columns = [nameColumn, fileColumn, stage === 'voting' ? voteColumn : registeredAtColumn];

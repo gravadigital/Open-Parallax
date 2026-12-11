@@ -61,6 +61,10 @@ type Config struct {
 		FromAddress  string
 		FromName     string
 		Secure       bool // true = SSL/TLS directo (puerto 465), false = STARTTLS (puerto 587)
+		// TimeoutSeconds bounds connecting to the SMTP server and each exchange with it (the
+		// handshake and authentication, then each message), so a server that never answers
+		// fails the send instead of hanging it.
+		TimeoutSeconds int
 	}
 
 	// EmailVerification holds the parameters of the email verification link (ACC-13, ACC-14, ACC-E24).
@@ -135,6 +139,7 @@ func Load() *Config {
 	config.Email.FromAddress = getEnv("EMAIL_FROM", "")
 	config.Email.FromName = getEnv("EMAIL_FROM_NAME", "OpenParallax")
 	config.Email.Secure = getEnvAsBool("SMTP_SECURE", false)
+	config.Email.TimeoutSeconds = int(getEnvAsInt64("SMTP_TIMEOUT_SECONDS", 10))
 	config.EmailVerification.TTLHours = int(getEnvAsInt64("EMAIL_VERIFICATION_TTL_HOURS", 24))
 	config.EmailVerification.ResendIntervalSeconds = int(getEnvAsInt64("EMAIL_VERIFICATION_RESEND_INTERVAL_SECONDS", 60))
 	config.EmailVerification.RateLimitPerMinute = int(getEnvAsInt64("EMAIL_VERIFICATION_RATE_LIMIT_PER_MINUTE", 20))
@@ -154,6 +159,9 @@ func Load() *Config {
 func (c *Config) Validate() error {
 	if c.Auth.JWTSecret == "" {
 		return errors.New("JWT_SECRET is required: set it to a long random value (the Makefile and docker-compose.yml set one for local development)")
+	}
+	if c.Email.TimeoutSeconds <= 0 {
+		return errors.New("SMTP_TIMEOUT_SECONDS must be a whole number of seconds greater than 0")
 	}
 	if c.EmailVerification.TTLHours <= 0 {
 		return errors.New("EMAIL_VERIFICATION_TTL_HOURS must be a whole number of hours greater than 0")

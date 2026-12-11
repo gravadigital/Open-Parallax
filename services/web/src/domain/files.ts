@@ -52,14 +52,24 @@ export type FileRejection = 'too_large' | 'invalid_type' | 'name_too_long' | 'mu
 
 export type FileValidation = { ok: true } | { ok: false; reason: 'too_large' | 'invalid_type' | 'name_too_long' };
 
+/**
+ * Los espacios que la api quita de los extremos del nombre (Go, `strings.TrimSpace`: `unicode.IsSpace`).
+ * No es `String.prototype.trim`, que además quita U+FEFF y no quita U+0085.
+ */
+const API_SPACE = '[\\t\\n\\v\\f\\r \\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000]';
+const API_EDGE_SPACES = new RegExp(`^${API_SPACE}+|${API_SPACE}+$`, 'g');
+
+/** El nombre sin los espacios de los extremos, exactamente como lo recorta la api (INS-05). */
+export const trimLikeApi = (name: string): string => name.replace(API_EDGE_SPACES, '');
+
 const extensionOf = (name: string): string => {
-  const trimmed = name.trim();
+  const trimmed = trimLikeApi(name);
   const dot = trimmed.lastIndexOf('.');
   return dot < 0 ? '' : trimmed.slice(dot + 1).toLowerCase();
 };
 
 /** Caracteres (no unidades UTF-16) del nombre sin los espacios de los extremos, como los cuenta la api. */
-const nameLength = (name: string): number => Array.from(name.trim()).length;
+const nameLength = (name: string): number => Array.from(trimLikeApi(name)).length;
 
 /** El tipo se evalúa antes que el tamaño, y el tamaño antes que el nombre. Sin MIME decide la extensión. */
 export const validateFile = (file: { name: string; type: string; size: number }): FileValidation => {

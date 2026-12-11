@@ -5,6 +5,7 @@ package postgres
 
 import (
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -228,9 +229,14 @@ func TestCredentialChangesInvalidateSessions(t *testing.T) {
 		require.True(t, found)
 		assert.Nil(t, validFrom, "a new account keeps every session")
 
+		_, hash, expiresAt, err := participant.NewPasswordResetToken(time.Now())
+		require.NoError(t, err)
+		saved, err := repo.SavePasswordResetToken(u.ID, hash, expiresAt.Add(-participant.PasswordResetTTL), expiresAt)
+		require.NoError(t, err)
+		require.True(t, saved)
 		require.NoError(t, u.SetPassword("newpassword123"))
 		now := time.Now()
-		require.NoError(t, repo.ClearPasswordResetToken(u, now))
+		require.NoError(t, repo.ClearPasswordResetToken(u, hash, now))
 
 		row := readVerificationRow(t, db, u.ID)
 		require.NotNil(t, row.EmailVerifiedAt)
@@ -279,7 +285,7 @@ func TestPasswordResetLinkStoredHashed(t *testing.T) {
 		require.NoError(t, repo.CreateWithEmailVerification(u, nil, nil))
 		token, hash, expiresAt, err := participant.NewPasswordResetToken(time.Now())
 		require.NoError(t, err)
-		saved, err := repo.SavePasswordResetToken(u.ID, hash, expiresAt)
+		saved, err := repo.SavePasswordResetToken(u.ID, hash, expiresAt.Add(-participant.PasswordResetTTL), expiresAt)
 		require.NoError(t, err)
 		require.True(t, saved)
 
@@ -302,12 +308,12 @@ func TestPasswordResetLinkStoredHashed(t *testing.T) {
 		require.NoError(t, repo.CreateWithEmailVerification(u, nil, nil))
 		token, hash, expiresAt, err := participant.NewPasswordResetToken(time.Now())
 		require.NoError(t, err)
-		saved, err := repo.SavePasswordResetToken(u.ID, hash, expiresAt)
+		saved, err := repo.SavePasswordResetToken(u.ID, hash, expiresAt.Add(-participant.PasswordResetTTL), expiresAt)
 		require.NoError(t, err)
 		require.True(t, saved)
 
 		require.NoError(t, u.SetPassword("newpassword123"))
-		require.NoError(t, repo.ClearPasswordResetToken(u, time.Now()))
+		require.NoError(t, repo.ClearPasswordResetToken(u, hash, time.Now()))
 
 		_, err = repo.GetByResetTokenHash(participant.HashPasswordResetToken(token))
 		assert.ErrorContains(t, err, "invalid or expired reset token")
@@ -337,10 +343,10 @@ func TestPasswordResetLinkOfTheLastRequestStays(t *testing.T) {
 		_, laterHash, laterExpiry, err := participant.NewPasswordResetToken(requested.Add(time.Millisecond))
 		require.NoError(t, err)
 
-		saved, err := repo.SavePasswordResetToken(u.ID, laterHash, laterExpiry)
+		saved, err := repo.SavePasswordResetToken(u.ID, laterHash, laterExpiry.Add(-participant.PasswordResetTTL), laterExpiry)
 		require.NoError(t, err)
 		require.True(t, saved)
-		saved, err = repo.SavePasswordResetToken(u.ID, earlierHash, earlierExpiry)
+		saved, err = repo.SavePasswordResetToken(u.ID, earlierHash, earlierExpiry.Add(-participant.PasswordResetTTL), earlierExpiry)
 		require.NoError(t, err)
 		assert.False(t, saved, "the earlier request is discarded")
 
@@ -359,24 +365,120 @@ func TestPasswordResetLinkOfTheLastRequestStays(t *testing.T) {
 		requested := time.Now()
 		_, firstHash, firstExpiry, err := participant.NewPasswordResetToken(requested)
 		require.NoError(t, err)
-		saved, err := repo.SavePasswordResetToken(u.ID, firstHash, firstExpiry)
+		saved, err := repo.SavePasswordResetToken(u.ID, firstHash, firstExpiry.Add(-participant.PasswordResetTTL), firstExpiry)
 		require.NoError(t, err)
 		require.True(t, saved)
 		_, secondHash, secondExpiry, err := participant.NewPasswordResetToken(requested.Add(time.Second))
 		require.NoError(t, err)
-		saved, err = repo.SavePasswordResetToken(u.ID, secondHash, secondExpiry)
+		saved, err = repo.SavePasswordResetToken(u.ID, secondHash, secondExpiry.Add(-participant.PasswordResetTTL), secondExpiry)
 		require.NoError(t, err)
 		require.True(t, saved, "a later request replaces the link")
 		_, err = repo.GetByResetTokenHash(firstHash)
 		assert.Error(t, err, "the previous link no longer finds the account")
 
 		require.NoError(t, u.SetPassword("newpassword123"))
-		require.NoError(t, repo.ClearPasswordResetToken(u, time.Now()))
+		require.NoError(t, repo.ClearPasswordResetToken(u, secondHash, time.Now()))
 		_, thirdHash, thirdExpiry, err := participant.NewPasswordResetToken(requested.Add(2 * time.Second))
 		require.NoError(t, err)
-		saved, err = repo.SavePasswordResetToken(u.ID, thirdHash, thirdExpiry)
+		saved, err = repo.SavePasswordResetToken(u.ID, thirdHash, thirdExpiry.Add(-participant.PasswordResetTTL), thirdExpiry)
 		require.NoError(t, err)
 		assert.True(t, saved, "with the link used, a new request saves its own")
+	})
+
+	t.Run("[GAR-24] the link of an earlier request, saved after the one of a later request was already used, is discarded", func(t *testing.T) {
+		u := newSignUp(t, db)
+		require.NoError(t, repo.CreateWithEmailVerification(u, nil, nil))
+		requested := time.Now()
+		_, earlierHash, earlierExpiry, err := participant.NewPasswordResetToken(requested)
+		require.NoError(t, err)
+		_, laterHash, laterExpiry, err := participant.NewPasswordResetToken(requested.Add(time.Millisecond))
+		require.NoError(t, err)
+
+		saved, err := repo.SavePasswordResetToken(u.ID, laterHash, laterExpiry.Add(-participant.PasswordResetTTL), laterExpiry)
+		require.NoError(t, err)
+		require.True(t, saved, "the later request saves its link first")
+		require.NoError(t, u.SetPassword("newpassword123"))
+		require.NoError(t, repo.ClearPasswordResetToken(u, laterHash, time.Now()))
+
+		saved, err = repo.SavePasswordResetToken(u.ID, earlierHash, earlierExpiry.Add(-participant.PasswordResetTTL), earlierExpiry)
+		require.NoError(t, err)
+		assert.False(t, saved, "the earlier request, saved after the later link was used, is discarded")
+		hash, expiresAt := readResetLink(t, db, u.ID)
+		assert.Nil(t, hash, "the account keeps no recovery link")
+		assert.Nil(t, expiresAt)
+		_, err = repo.GetByResetTokenHash(earlierHash)
+		assert.Error(t, err, "the link of the earlier request finds no account")
+	})
+
+	t.Run("[GAR-24][ACC-E7] using a link that a later request replaced meanwhile changes nothing: the link of the later request stays", func(t *testing.T) {
+		u := newSignUp(t, db)
+		require.NoError(t, repo.CreateWithEmailVerification(u, nil, nil))
+		requested := time.Now()
+		_, earlierHash, earlierExpiry, err := participant.NewPasswordResetToken(requested)
+		require.NoError(t, err)
+		saved, err := repo.SavePasswordResetToken(u.ID, earlierHash, earlierExpiry.Add(-participant.PasswordResetTTL), earlierExpiry)
+		require.NoError(t, err)
+		require.True(t, saved)
+		// The earlier link was looked up; before it is consumed, a later request saves its own.
+		user, err := repo.GetByResetTokenHash(earlierHash)
+		require.NoError(t, err)
+		_, laterHash, laterExpiry, err := participant.NewPasswordResetToken(requested.Add(time.Second))
+		require.NoError(t, err)
+		saved, err = repo.SavePasswordResetToken(u.ID, laterHash, laterExpiry.Add(-participant.PasswordResetTTL), laterExpiry)
+		require.NoError(t, err)
+		require.True(t, saved)
+
+		require.NoError(t, user.SetPassword("newpassword123"))
+		err = repo.ClearPasswordResetToken(user, earlierHash, time.Now())
+		assert.ErrorIs(t, err, ErrResetTokenInvalid, "the earlier link is no longer the account's")
+		hash, _ := readResetLink(t, db, u.ID)
+		require.NotNil(t, hash, "the link of the later request is not cleared")
+		assert.Equal(t, laterHash, *hash)
+		stored, err := repo.GetByID(u.ID.String())
+		require.NoError(t, err)
+		assert.True(t, stored.CheckPassword("supersecret"), "the password does not change")
+	})
+
+	t.Run("[ACC-05][ACC-E7] the same link used by two simultaneous requests sets the password only once", func(t *testing.T) {
+		u := newSignUp(t, db)
+		require.NoError(t, repo.CreateWithEmailVerification(u, nil, nil))
+		_, hash, expiresAt, err := participant.NewPasswordResetToken(time.Now())
+		require.NoError(t, err)
+		saved, err := repo.SavePasswordResetToken(u.ID, hash, expiresAt.Add(-participant.PasswordResetTTL), expiresAt)
+		require.NoError(t, err)
+		require.True(t, saved)
+		const n = 4
+		users := make([]*participant.User, n)
+		for i := range users {
+			users[i], err = repo.GetByResetTokenHash(hash)
+			require.NoError(t, err, "every request finds the link before any consumes it")
+			require.NoError(t, users[i].SetPassword(fmt.Sprintf("newpassword-%d", i)))
+		}
+
+		errs := make([]error, n)
+		var wg sync.WaitGroup
+		for i := range users {
+			wg.Add(1)
+			go func(i int) {
+				defer wg.Done()
+				errs[i] = repo.ClearPasswordResetToken(users[i], hash, time.Now())
+			}(i)
+		}
+		wg.Wait()
+
+		used := -1
+		for i, err := range errs {
+			if err == nil {
+				assert.Equal(t, -1, used, "only one request uses the link")
+				used = i
+			} else {
+				assert.ErrorIs(t, err, ErrResetTokenInvalid)
+			}
+		}
+		require.NotEqual(t, -1, used, "one request uses the link")
+		stored, err := repo.GetByID(u.ID.String())
+		require.NoError(t, err)
+		assert.True(t, stored.CheckPassword(fmt.Sprintf("newpassword-%d", used)), "the password is the one of the request that used the link")
 	})
 
 	t.Run("[GAR-24] concurrent saves of several requests leave the link of the last one, whatever the order they reach the database", func(t *testing.T) {
@@ -396,7 +498,7 @@ func TestPasswordResetLinkOfTheLastRequestStays(t *testing.T) {
 			wg.Add(1)
 			go func(i int) {
 				defer wg.Done()
-				_, err := repo.SavePasswordResetToken(u.ID, hashes[i], expiries[i])
+				_, err := repo.SavePasswordResetToken(u.ID, hashes[i], expiries[i].Add(-participant.PasswordResetTTL), expiries[i])
 				assert.NoError(t, err)
 			}(i)
 		}
@@ -410,7 +512,7 @@ func TestPasswordResetLinkOfTheLastRequestStays(t *testing.T) {
 	t.Run("[GAR-24] an account that no longer exists saves nothing", func(t *testing.T) {
 		_, hash, expiresAt, err := participant.NewPasswordResetToken(time.Now())
 		require.NoError(t, err)
-		saved, err := repo.SavePasswordResetToken(uuid.New(), hash, expiresAt)
+		saved, err := repo.SavePasswordResetToken(uuid.New(), hash, expiresAt.Add(-participant.PasswordResetTTL), expiresAt)
 		require.NoError(t, err)
 		assert.False(t, saved)
 	})

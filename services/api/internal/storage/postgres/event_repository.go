@@ -283,6 +283,19 @@ func (e *EventDataNotEditableError) Unwrap() error { return ErrEventDataNotEdita
 // locked (INS-E5).
 var ErrAlreadyRegistered = errors.New("the account is already registered in the event")
 
+// RegistrationStageError means the event was no longer in participation when its row was locked
+// for a registration (INS-E2): the author moved it to another stage, opening the voting for
+// example, while the registration was in progress (GAR-25).
+type RegistrationStageError struct{ Stage event.Stage }
+
+func (e *RegistrationStageError) Error() string {
+	return fmt.Sprintf("registration is only allowed in participation (current: %s)", e.Stage)
+}
+
+// ErrEventPausedOnRegistration means the event was paused when its row was locked for a
+// registration (INS-E3, GAR-25).
+var ErrEventPausedOnRegistration = errors.New("the event is paused")
+
 // CapacityReachedError means the event had no free place once its row was locked (INS-E6): Count
 // registered participants for a capacity of Capacity.
 type CapacityReachedError struct{ Count, Capacity int }
@@ -313,11 +326,12 @@ func countRegistered(tx *gorm.DB, eventID uuid.UUID) (int, error) {
 }
 
 // RegisterParticipant registers the account in the event as a participant, ordered with every other
-// registration and capacity edit of the event (GAR-12): it locks the event row, checks again that
-// the account is not registered (ErrAlreadyRegistered) and that there is a free place
-// (*CapacityReachedError), and inserts the registration in the same transaction. Two registrations,
-// or a registration and an edit of the capacity, wait for each other, and the second decides with
-// what the first saved.
+// registration, capacity edit, pause and stage change of the event (GAR-12, GAR-25): it locks the
+// event row, checks again, in the order of INS-03, that the event is in participation
+// (*RegistrationStageError) and not paused (ErrEventPausedOnRegistration), that the account is not
+// registered (ErrAlreadyRegistered) and that there is a free place (*CapacityReachedError), and
+// inserts the registration in the same transaction. Two of those operations on the same event wait
+// for each other, and the second decides with what the first saved.
 func (r *PostgresEventRepository) RegisterParticipant(eventID, userID string) error {
 	eventUUID, err := uuid.Parse(eventID)
 	if err != nil {
@@ -329,8 +343,19 @@ func (r *PostgresEventRepository) RegisterParticipant(eventID, userID string) er
 	}
 
 	err = r.db.Transaction(func(tx *gorm.DB) error {
-		if _, err := lockEventStage(tx, eventUUID); err != nil {
+		stage, err := lockEventStage(tx, eventUUID)
+		if err != nil {
 			return err
+		}
+		if stage != event.StageParticipation {
+			return &RegistrationStageError{Stage: stage}
+		}
+		var paused bool
+		if err := tx.Raw(`SELECT is_paused FROM events WHERE id = ?`, eventUUID).Scan(&paused).Error; err != nil {
+			return fmt.Errorf("read pause: %w", err)
+		}
+		if paused {
+			return ErrEventPausedOnRegistration
 		}
 		var registered bool
 		if err := tx.Raw(`SELECT EXISTS (SELECT 1 FROM event_participants WHERE event_id = ? AND user_id = ?)`,
@@ -356,7 +381,9 @@ func (r *PostgresEventRepository) RegisterParticipant(eventID, userID string) er
 	})
 	if err != nil {
 		var full *CapacityReachedError
-		if errors.Is(err, ErrAlreadyRegistered) || errors.As(err, &full) {
+		var stage *RegistrationStageError
+		if errors.Is(err, ErrAlreadyRegistered) || errors.Is(err, ErrEventPausedOnRegistration) ||
+			errors.As(err, &full) || errors.As(err, &stage) {
 			r.log.Warn("registration refused under the event lock", "event_id", eventID, "user_id", userID, "reason", err)
 		} else {
 			r.log.Error("failed to register participant", "event_id", eventID, "user_id", userID, "error", err)
@@ -691,7 +718,8 @@ func (r *PostgresEventRepository) IsEventParticipant(eventID, userID string) (bo
 	return true, nil
 }
 
-// PauseEvent toggles the is_paused field of an event.
+// PauseEvent toggles the is_paused field of an event under the event row's lock, so it waits for a
+// registration in progress and a registration that comes after it sees the event paused (GAR-25).
 func (r *PostgresEventRepository) PauseEvent(eventID string, paused bool) error {
 	r.log.Debug("toggling event pause", "event_id", eventID, "paused", paused)
 
@@ -701,7 +729,13 @@ func (r *PostgresEventRepository) PauseEvent(eventID string, paused bool) error 
 		return errors.New("invalid event ID format")
 	}
 
-	if err := r.db.Model(&event.Event{}).Where("id = ?", eventUUID).Update("is_paused", paused).Error; err != nil {
+	err = r.db.Transaction(func(tx *gorm.DB) error {
+		if _, err := lockEventStage(tx, eventUUID); err != nil {
+			return err
+		}
+		return tx.Model(&event.Event{}).Where("id = ?", eventUUID).Update("is_paused", paused).Error
+	})
+	if err != nil {
 		r.log.Error("failed to toggle event pause", "event_id", eventID, "error", err)
 		return err
 	}

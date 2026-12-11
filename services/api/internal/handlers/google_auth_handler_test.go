@@ -327,6 +327,22 @@ func TestRegisterGoogleUser_RejectsDuplicateUsername(t *testing.T) {
 	assert.Equal(t, "USERNAME_ALREADY_EXISTS", jsonBody(t, w)["code"])
 }
 
+func TestRegisterGoogleUser_RefusesANameTakenWhileRegistering(t *testing.T) {
+	t.Run("[ACC-E11] a name saved by another Google registration after the check answers 409 USERNAME_ALREADY_EXISTS", func(t *testing.T) {
+		s := newTestGoogleAuthHandlerSet()
+		s.userRepo.createErr = postgres.ErrUsernameAlreadyExists
+		s.handler.verifyToken = func(accessToken string) (*GoogleProfile, error) {
+			return &GoogleProfile{GoogleID: "g-1", Email: "new@example.com", Name: "New Person"}, nil
+		}
+
+		body := map[string]interface{}{"token": "valid-token", "username": "taken"}
+		w := performRequest(t, http.MethodPost, s.handler.RegisterGoogleUser, nil, "", body)
+
+		assert.Equal(t, http.StatusConflict, w.Code)
+		assert.Equal(t, "USERNAME_ALREADY_EXISTS", jsonBody(t, w)["code"])
+	})
+}
+
 func TestRegisterGoogleUser_RefusesAnExistingAccount(t *testing.T) {
 	register := func(t *testing.T, s *testGoogleAuthHandlerSet, profile GoogleProfile) map[string]interface{} {
 		t.Helper()

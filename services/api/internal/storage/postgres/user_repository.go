@@ -22,6 +22,10 @@ var ErrGoogleIdentityAlreadyLinked = errors.New("account already has a google id
 // identity already has one, with another email (ACC-E29).
 var ErrGoogleIdentityAlreadyExists = errors.New("an account with this google identity already exists")
 
+// ErrUsernameAlreadyExists is returned by Create when the name chosen for a Google account is
+// already used by another account (ACC-11, ACC-E11), also one saved at the same time.
+var ErrUsernameAlreadyExists = errors.New("an account with this name already exists")
+
 // PostgresUserRepository implements UserRepository using GORM
 type PostgresUserRepository struct {
 	db  *gorm.DB
@@ -45,17 +49,37 @@ func (r *PostgresUserRepository) Create(user *participant.User) error {
 		return fmt.Errorf("user validation failed: %w", err)
 	}
 
-	// Check if user with email already exists
-	var existingUser participant.User
-	if err := r.db.Where("email = ?", user.Email).First(&existingUser).Error; err == nil {
-		r.log.Warn("User with email already exists")
-		return ErrEmailAlreadyExists
-	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
-		r.log.Error("Failed to check existing user", "error", err)
-		return fmt.Errorf("failed to check existing user: %w", err)
-	}
+	err := r.db.Transaction(func(tx *gorm.DB) error {
+		// The name of a Google account cannot be another account's (ACC-11) and no index enforces
+		// it, since accounts with a password may share names: two Google registrations of the same
+		// name are serialised by a lock on the name, and the second sees the first one's account.
+		if user.GoogleID != nil {
+			if err := tx.Exec(`SELECT pg_advisory_xact_lock(hashtextextended(?, 0))`, "account-name:"+user.Name).Error; err != nil {
+				return fmt.Errorf("lock the account name: %w", err)
+			}
+			var named int64
+			if err := tx.Model(&participant.User{}).Where("name = ?", user.Name).Count(&named).Error; err != nil {
+				return fmt.Errorf("failed to check username existence: %w", err)
+			}
+			if named > 0 {
+				return ErrUsernameAlreadyExists
+			}
+		}
 
-	if err := r.db.Create(user).Error; err != nil {
+		// Check if user with email already exists
+		var existingUser participant.User
+		if err := tx.Where("email = ?", user.Email).First(&existingUser).Error; err == nil {
+			return ErrEmailAlreadyExists
+		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return fmt.Errorf("failed to check existing user: %w", err)
+		}
+		return tx.Create(user).Error
+	})
+	if errors.Is(err, ErrUsernameAlreadyExists) || errors.Is(err, ErrEmailAlreadyExists) {
+		r.log.Warn("account not created", "reason", err)
+		return err
+	}
+	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == uniqueViolation {
 			// A simultaneous registration committed first: the unique indexes refused it (GAR-10).
@@ -332,13 +356,14 @@ func (r *PostgresUserRepository) GetEventParticipants(eventID string) ([]*partic
 		Email     string
 		Role      string
 		EventRole string `gorm:"column:event_role"`
+		JoinedAt  time.Time
 		CreatedAt time.Time
 		UpdatedAt time.Time
 	}
 
 	var usersWithRoles []userWithRole
 	if err := r.db.Table("users").
-		Select("users.id, users.name, users.lastname, users.email, users.role, event_participants.role as event_role, users.created_at, users.updated_at").
+		Select("users.id, users.name, users.lastname, users.email, users.role, event_participants.role as event_role, event_participants.joined_at, users.created_at, users.updated_at").
 		Joins("JOIN event_participants ON users.id = event_participants.user_id").
 		Joins("JOIN events ON events.id = event_participants.event_id").
 		Where("event_participants.event_id = ?", eventUUID).
@@ -362,6 +387,7 @@ func (r *PostgresUserRepository) GetEventParticipants(eventID string) ([]*partic
 				UpdatedAt: u.UpdatedAt,
 			},
 			EventRole: u.EventRole,
+			JoinedAt:  u.JoinedAt,
 		}
 	}
 
@@ -456,36 +482,57 @@ func (r *PostgresUserRepository) UsernameExists(username string) (bool, error) {
 	return exists, nil
 }
 
-// SavePasswordResetToken saves the reset link of the account: the hash of its token and its
-// expiry, never the token (GAR-22). A new link replaces the previous one (ACC-05), but only if the
-// previous one expires before it: the links are saved after the answer, possibly out of order, and the
-// expiry counts from the moment the request arrived, so the link of the last request is the one
-// that stays (GAR-24). The condition is in the same UPDATE, so two concurrent saves are decided by
-// the database. saved is false when the account already has a link of a later request (or no
-// longer exists): this one was discarded.
-func (r *PostgresUserRepository) SavePasswordResetToken(userID uuid.UUID, tokenHash string, expiresAt time.Time) (saved bool, err error) {
+// SavePasswordResetToken saves the reset link of the account: the hash of its token, its expiry,
+// never the token (GAR-22), and requestedAt, the moment its request arrived. A new link replaces the
+// previous one (ACC-05), but only if it comes from a request later than the last one that saved a
+// link: the links are saved after the answer, possibly out of order, so the link of the last
+// request is the one that stays (GAR-24). That moment is kept when the link is used
+// (ClearPasswordResetToken does not clear it), so an earlier request processed after the later link
+// was used is refused too. The condition is in the same UPDATE, so two concurrent saves are decided
+// by the database. saved is false when the account already saved the link of a later request (or
+// no longer exists): this one was discarded.
+func (r *PostgresUserRepository) SavePasswordResetToken(userID uuid.UUID, tokenHash string, requestedAt, expiresAt time.Time) (saved bool, err error) {
+	// The precision the database keeps, so the moment compares exactly once saved.
+	requestedAt = requestedAt.Truncate(time.Microsecond)
 	res := r.db.Exec(`
 		UPDATE users
-		SET password_reset_token_hash = ?, password_reset_expires_at = ?, updated_at = NOW()
-		WHERE id = ? AND (password_reset_expires_at IS NULL OR password_reset_expires_at < ?)`,
-		tokenHash, expiresAt, userID, expiresAt)
+		SET password_reset_token_hash = ?, password_reset_expires_at = ?, password_reset_requested_at = ?,
+		    updated_at = NOW()
+		WHERE id = ? AND (password_reset_requested_at IS NULL OR password_reset_requested_at < ?)`,
+		tokenHash, expiresAt, requestedAt, userID, requestedAt)
 	if res.Error != nil {
 		return false, res.Error
 	}
 	return res.RowsAffected == 1, nil
 }
 
-// ClearPasswordResetToken clears the token fields and saves the new password hash, and in the same
-// write marks the email verified and invalidates the sessions issued before now (ACC-06, ACC-15,
-// INV-15, GAR-20): the reset link proved the email belongs to whoever sets the password.
-func (r *PostgresUserRepository) ClearPasswordResetToken(user *participant.User, now time.Time) error {
-	return r.db.Exec(`
+// ErrResetTokenInvalid: the account no longer has the reset link that was used: it was already
+// used, or a later request replaced it (ACC-E7).
+var ErrResetTokenInvalid = errors.New("invalid or expired reset token")
+
+// ClearPasswordResetToken consumes the reset link whose token has tokenHash and saves the new
+// password hash, and in the same write marks the email verified and invalidates the sessions issued
+// before now (ACC-06, ACC-15, INV-15, GAR-20): the reset link proved the email belongs to whoever
+// sets the password. The write is conditioned on the account still having that link: if it was
+// used meanwhile, or a later request replaced it, nothing changes and it returns
+// ErrResetTokenInvalid, so a link serves once (ACC-05) and the link of a later request is never
+// cleared by an earlier one (GAR-24). The moment of the request that saved the link stays, so a
+// link of an earlier request is still refused afterwards (GAR-24).
+func (r *PostgresUserRepository) ClearPasswordResetToken(user *participant.User, tokenHash string, now time.Time) error {
+	res := r.db.Exec(`
 		UPDATE users
 		SET password_hash = ?, password_reset_token_hash = NULL, password_reset_expires_at = NULL,
 		    email_verified_at = COALESCE(email_verified_at, ?),
 		    email_verification_token_hash = NULL, email_verification_expires_at = NULL,
 		    sessions_valid_from = ?, updated_at = NOW()
-		WHERE id = ?`, user.PasswordHash, now, now, user.ID).Error
+		WHERE id = ? AND password_reset_token_hash = ?`, user.PasswordHash, now, now, user.ID, tokenHash)
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return ErrResetTokenInvalid
+	}
+	return nil
 }
 
 // GetByResetTokenHash finds the account whose pending reset link has the token with tokenHash

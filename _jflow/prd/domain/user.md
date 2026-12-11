@@ -18,6 +18,7 @@ describes: Persona con cuenta, con contraseña, con Google o creada al inscribir
 | rol global | enum | no | participant o admin; participant al crear la cuenta | no | #642 |
 | token de recuperación | texto | no | aleatorio de 32 bytes (64 caracteres hexadecimales en el enlace), único, guardado como hash; uno solo por cuenta: pedir otro lo reemplaza; se borra al usarse | no | #651 |
 | vencimiento del token de recuperación | fecha y hora | no | 1 hora después de pedirlo | no | initial |
+| último pedido de recuperación | fecha y hora | no | momento en que llegó el último pedido de recuperación que guardó un enlace; no se borra al usar el enlace, y un pedido anterior ya no guarda el suyo (GAR-24) | no | #740 |
 | email verificado | fecha y hora | no | momento en que se verificó; vacío mientras no se verifica. Se completa con el enlace de verificación (ACC-13), al crear o vincular la cuenta con Google o al definir la contraseña con el enlace de recuperación (ACC-15) | no | #639 |
 | token de verificación | texto | no | aleatorio de al menos 128 bits, único, guardado como hash; uno solo por cuenta: pedir otro lo reemplaza; se borra al usarse | no | #639 |
 | vencimiento del token de verificación | fecha y hora | no | **vencimiento del enlace de verificación** después de enviarlo | no | #639 |

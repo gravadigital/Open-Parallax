@@ -268,7 +268,8 @@ func (h *AttachmentHandler) UploadAttachment(c *gin.Context) {
 		return
 	}
 
-	h.log.Debug("file received", "filename", header.Filename, "size", header.Size, "content_type", header.Header.Get("Content-Type"))
+	// Only the length of the name: it is not validated yet and may be very long (#742).
+	h.log.Debug("file received", "filename_length", utf8.RuneCountInString(header.Filename), "size", header.Size, "content_type", header.Header.Get("Content-Type"))
 
 	if header.Size > h.config.Upload.MaxFileSize {
 		h.respondFileTooLarge(c, header.Size)

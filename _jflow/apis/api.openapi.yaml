@@ -2,7 +2,7 @@ openapi: 3.0.3
 
 info:
   title: OpenParallax API
-  version: 1.15.0
+  version: 1.16.0
   description: |
     API de OpenParallax, plataforma de asignación de recursos escasos por revisión distribuida entre pares.
 
@@ -189,7 +189,7 @@ paths:
         Sujeta al **límite de intentos de inicio de sesión** por cliente (ACC-E25): todo intento
         cuenta, con la contraseña correcta o no. Un email sin cuenta, una contraseña incorrecta y
         una cuenta sin contraseña (de Google o creada al inscribirse) reciben exactamente la misma
-        respuesta (ACC-E4, DEC-24).
+        respuesta (ACC-E4, DEC-31).
       security: []
       requestBody:
         required: true
@@ -234,17 +234,20 @@ paths:
   /api/v1/users/forgot-password:
     post:
       operationId: requestPasswordReset
-      x-requirements: [ACC-05, GAR-22]
-      x-origin: '#643'
+      x-requirements: [ACC-05, GAR-22, GAR-24]
+      x-origin: '#740'
       tags: [participant]
       summary: Solicitar recuperación de password
       description: |
         Responde `200` aunque el email no exista, para no permitir enumeración de usuarios, y no
-        espera el envío del email: se guarda el enlace, se responde y el email sale en segundo
-        plano (ACC-05, DEC-24). Si el envío falla o está deshabilitado, la respuesta es la misma y
-        la falla queda solo en el log (ACC-E28). El token del enlace se guarda como hash (GAR-22):
-        solo el email lo lleva en claro. Sujeta al **límite de intentos de recuperación** por
-        cliente (ACC-E27): todo intento cuenta.
+        hace dentro del pedido nada que dependa de la cuenta: valida el email y responde; buscar
+        la cuenta, generar y guardar el enlace y enviar el email ocurren en segundo plano, así que
+        tarda lo mismo exista o no la cuenta (ACC-05, DEC-31). Si cualquiera de esos pasos falla,
+        o el envío está deshabilitado, la respuesta es la misma y la falla queda solo en el log
+        (ACC-E28): esta operación no responde `500`. El vencimiento del enlace cuenta desde que
+        llegó el pedido y, de dos pedidos de la misma cuenta, queda el enlace del último (GAR-24).
+        El token del enlace se guarda como hash (GAR-22): solo el email lo lleva en claro. Sujeta
+        al **límite de intentos de recuperación** por cliente (ACC-E27): todo intento cuenta.
       security: []
       requestBody:
         required: true
@@ -275,10 +278,6 @@ paths:
           description: '`TOO_MANY_REQUESTS` — el cliente superó el **límite de intentos de recuperación**; con `Retry-After`'
           headers:
             Retry-After: { schema: { type: integer }, description: Segundos hasta el próximo minuto del cliente }
-          content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
-        '500':
-          x-failure: [ACC-E14]
-          description: '`TOKEN_GENERATION_ERROR`, `DB_ERROR`'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
 
   /api/v1/users/reset-password:

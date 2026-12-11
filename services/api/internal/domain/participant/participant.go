@@ -116,7 +116,7 @@ func (u *User) SetPassword(password string) error {
 }
 
 // absentPasswordHash is what an account without a password is compared against, so a sign-in
-// attempt costs the same whether the account has a password or not (ACC-E4, DEC-24).
+// attempt costs the same whether the account has a password or not (ACC-E4, DEC-31).
 var absentPasswordHash, _ = bcrypt.GenerateFromPassword([]byte("no password"), bcrypt.DefaultCost)
 
 // CheckPassword verifies if the provided password matches the hash

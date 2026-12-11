@@ -132,7 +132,7 @@ func TestAuthenticateUser_Success(t *testing.T) {
 
 // [ACC-E4] A missing account, a wrong password and an account without a password (Google, or
 // created by an event sign-up) get one and the same answer, so nobody learns which emails have an
-// account or of which kind (DEC-24).
+// account or of which kind (DEC-31).
 func TestAuthenticateUser_RejectsWithOneAnswer(t *testing.T) {
 	linkedToGoogle := func(s *testUserHandlerSet) {
 		u := participant.NewParticipant("Ana", "User", "ana@example.com")

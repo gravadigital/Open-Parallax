@@ -228,7 +228,7 @@ func (h *UserHandler) AuthenticateUser(c *gin.Context) {
 
 	// ACC-E4: a missing account, an account without a password (Google, or created by an event
 	// sign-up) and a wrong password get one and the same answer, so nobody learns which emails have
-	// an account or of which kind (DEC-24). The password is checked in every case, at the same cost.
+	// an account or of which kind (DEC-31). The password is checked in every case, at the same cost.
 	existingUser, err := h.userRepo.GetByEmail(req.Email)
 	if err != nil || existingUser == nil {
 		existingUser = &participant.User{}

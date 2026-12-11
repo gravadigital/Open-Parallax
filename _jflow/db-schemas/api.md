@@ -18,12 +18,12 @@ the deviations are listed in the adoption report.
 
 | Decision | Value |
 |---|---|
-| Concurrency | No aplica: sin columna de versión. El ranking bloquea la fila de la asignación (GAR-08) |
+| Concurrency | No aplica: sin columna de versión. El ranking bloquea la fila de la asignación (GAR-08); el enlace de recuperación se guarda con una escritura condicional sobre su vencimiento, para que quede el del último pedido (GAR-24) |
 | Multi-tenancy | No aplica: una sola instalación |
 | History | No se guarda historia: los votos se reemplazan al reenviar el ranking y los resultados al recalcular |
 | Deletion | Borrado físico; no hay `deleted_at`. Las notificaciones se borran a los 90 días |
 | Currency | No aplica |
-| Re-delivered tokens | No aplica: el token de recuperación se entrega una sola vez y se guarda tal cual (sin hash); el de verificación del email se guarda solo como hash SHA-256 (#639) |
+| Re-delivered tokens | No aplica: el token de recuperación se entrega una sola vez, solo en el email, y se guarda solo como hash SHA-256 (GAR-22); el de verificación del email también (#639) |
 
 ## Schema
 

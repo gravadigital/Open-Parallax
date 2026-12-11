@@ -39,7 +39,7 @@ async function askRecovery(page: Page, email: string): Promise<number> {
 }
 
 // Whoever asks for a recovery link sees the same screen whether the email has an account or not,
-// and the answer does not wait for the email, which arrives afterwards (ACC-05, DEC-24).
+// and the answer does not wait for the email, which arrives afterwards (ACC-05, DEC-31).
 test('[ACC-05] asking for the recovery link answers the same, and without waiting, whether the account exists or not', async ({
   page,
   request,

@@ -5,7 +5,7 @@ surfaces: [Web]
 covers: Crear una cuenta con email o con Google, verificar el email, iniciar sesión, recuperar la contraseña y mantener la sesión
 entities: [Usuario]
 last_requirement: ACC-15
-last_failure: ACC-E28
+last_failure: ACC-E29
 ---
 
 # ACC — Cuentas y acceso
@@ -46,7 +46,7 @@ last_failure: ACC-E28
 | ACC-E12 | El usuario consultado no existe, o su identificador no es válido | `404 USER_NOT_FOUND` | initial |
 | ACC-E13 | Una operación que requiere sesión llega sin ella, con un formato inválido, con un token inválido o vencido, o con uno emitido antes de que se definiera la contraseña con el enlace de recuperación o se vinculara Google a la cuenta | `401 UNAUTHORIZED` (`{error, message}`); la web cierra la sesión (salvo al subir o descargar una propuesta) | #639 |
 | ACC-E14 | Falla interna al crear la cuenta, guardar el enlace de verificación o la contraseña, verificar el email, leer la cuenta para comprobar la sesión, o firmar la sesión; también un email que la api acepta y la base rechaza por su formato | `500 CREATION_ERROR`, `TOKEN_GENERATION_ERROR`, `DB_ERROR` o `INTERNAL_ERROR` | #740 |
-| ACC-E15 | Al crear la cuenta con Google, el email o la identidad de Google ya tienen cuenta | `500 INTERNAL_ERROR` | initial |
+| ACC-E15 | Al crear la cuenta con Google, ya hay una cuenta con ese email (también una creada al inscribirse en un evento, o una creada al mismo tiempo) | `409 EMAIL_ALREADY_EXISTS`, como ACC-E3, y no se crea la cuenta; la web: «Ya hay una cuenta con este email. Inicia sesión o recupera tu contraseña.» | #741 |
 | ACC-E16 | Al entrar con Google, la cuenta con ese email tiene vinculada otra identidad de Google | `409 GOOGLE_IDENTITY_MISMATCH`, no se entra y nada cambia; la web: «Este email ya tiene cuenta con otra cuenta de Google. Ingresa con esa cuenta o con tu contraseña.» | #645 |
 | ACC-E17 | El enlace de verificación no existe o ya se usó (en la web, también si no trae token) | `400 INVALID_VERIFICATION_TOKEN`; la web: «El enlace no es válido o venció» y, con sesión y sin verificar, «Reenviar enlace» | #639 |
 | ACC-E18 | El enlace de verificación venció | `400 EXPIRED_VERIFICATION_TOKEN`; la web, como ACC-E17 | #639 |
@@ -60,3 +60,4 @@ last_failure: ACC-E28
 | ACC-E26 | Un mismo cliente supera el **límite de intentos de registro** | `429 TOO_MANY_REQUESTS`, con `Retry-After`; no se crea la cuenta ni se envía nada; la web: «Demasiados intentos. Espera un minuto.» | #650 |
 | ACC-E27 | Un mismo cliente supera el **límite de intentos de recuperación** | `429 TOO_MANY_REQUESTS`, con `Retry-After`; no se envía nada; la web: «Demasiados intentos. Espera un minuto.» | #650 |
 | ACC-E28 | Al pedir recuperar la contraseña, falla en segundo plano buscar la cuenta, generar o guardar el enlace o enviar el email, el envío está deshabilitado, o la api se reinicia antes de terminar | la respuesta ya fue `200` y no cambia; un enlace que no se guardó no se envía, y uno guardado que no se envía queda guardado pero no llega; la falla queda solo en el log, sin avisar al usuario | #740 |
+| ACC-E29 | Al crear la cuenta con Google, el email no tiene cuenta pero la identidad de Google ya tiene una (con otro email) | `409 GOOGLE_IDENTITY_ALREADY_EXISTS` y no se crea la cuenta; la web: «Inicia sesión para continuar.» | #741 |

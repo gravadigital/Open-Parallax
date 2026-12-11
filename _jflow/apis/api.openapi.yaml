@@ -2,7 +2,7 @@ openapi: 3.0.3
 
 info:
   title: OpenParallax API
-  version: 1.16.0
+  version: 1.17.0
   description: |
     API de OpenParallax, plataforma de asignación de recursos escasos por revisión distribuida entre pares.
 
@@ -507,7 +507,7 @@ paths:
     post:
       operationId: registerGoogleUser
       x-requirements: [ACC-03, ACC-07, ACC-11, ACC-15]
-      x-origin: initial
+      x-origin: '#741'
       tags: [participant]
       summary: Registrar usuario con Google
       security: []
@@ -550,12 +550,17 @@ paths:
           description: '`INVALID_GOOGLE_TOKEN`'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '409':
-          x-failure: [ACC-E11]
-          description: '`USERNAME_ALREADY_EXISTS`'
+          x-failure: [ACC-E11, ACC-E15, ACC-E29]
+          description: |
+            `USERNAME_ALREADY_EXISTS` (el nombre ya lo usa otra cuenta); `EMAIL_ALREADY_EXISTS` (el email
+            ya tiene cuenta, también una guardada al mismo tiempo; la misma respuesta que el registro con
+            contraseña, ACC-E3); `GOOGLE_IDENTITY_ALREADY_EXISTS` (el email no tiene cuenta pero la
+            identidad de Google sí, con otro email). El email se comprueba antes que la identidad. No se
+            crea la cuenta ni se emite sesión.
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '500':
-          x-failure: [ACC-E10, ACC-E14, ACC-E15]
-          description: '`GOOGLE_API_ERROR`, `INTERNAL_ERROR` (también si el email o la identidad de Google ya tienen cuenta)'
+          x-failure: [ACC-E10, ACC-E14]
+          description: '`GOOGLE_API_ERROR`, `INTERNAL_ERROR`'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
 
   /api/v1/users/{user_id}:

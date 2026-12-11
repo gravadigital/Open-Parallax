@@ -180,6 +180,7 @@ No son de seguridad, así que no se cargaron en Jiku. La definición los documen
 - **Por qué parece un error:** el error no dice qué pasa.
 - **Dónde:** ACC-E10, ACC-E14; `google_auth_handler.go:162-195`.
 - **Gravedad sugerida:** baja.
+- **Actualizado el 2026-12-11:** corregido el registro de una cuenta existente: si el email ya tiene cuenta responde `409 EMAIL_ALREADY_EXISTS`, como el registro con contraseña, y si la identidad de Google ya tiene cuenta con otro email, `409 GOOGLE_IDENTITY_ALREADY_EXISTS`; también cuando la otra cuenta se crea al mismo tiempo (ACC-E15, ACC-E29, #741). El `GOOGLE_CLIENT_ID` vacío sigue informándose como antes.
 
 ### B-14 El paginado de notificaciones puede saltear avisos
 

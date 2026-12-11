@@ -35,7 +35,7 @@ No hay procesos programados, workers ni colas. Lo único que corre fuera del ped
 |---|---|---|---|---|
 | Migraciones | api | Al arrancar | Aplica las migraciones pendientes (`schema_migrations`). Si una migración borra registros con archivo, borra después sus archivos del almacenamiento; el que no se puede borrar queda en el log (`file of a removed record could not be deleted`, con su clave) y la migración sigue | No existe; si fallan, la api no arranca |
 | Reparación de eventos sin resultados | api | Al arrancar, después de las migraciones | Busca los eventos en Resultados sin resultados guardados (quedaron así antes de #658): calcula y guarda sus resultados, o los devuelve a Votación, con su cierre estimado tal como estaba, si no tienen ningún ranking completo o el cálculo falla. No avisa a nadie. Cada evento queda en el log (`results calculated for an event in results without them` o `event in results without results moved back to voting`, con el evento y el motivo). Una vez reparados no encuentra nada que hacer | No existe; si falla, queda en el log (`failed to repair the events in results without results`) y la api arranca igual |
-| Envío de emails | api | Después de cada cambio de etapa, cancelación, pausa, cambio de cierre o recordatorio, y después de cada pedido de recuperación de contraseña | Manda los emails en segundo plano, sin reintento; si la api se reinicia, se pierden. El de recuperación sale después de responder, para que la respuesta tarde lo mismo exista o no la cuenta (DEC-24); si falla, el usuario no se entera: solo queda en el log (`failed to send password reset email`) | No existe; los fallos quedan en el log |
+| Envío de emails | api | Después de cada cambio de etapa, cancelación, pausa, cambio de cierre o recordatorio, y después de cada pedido de recuperación de contraseña | Manda los emails en segundo plano, sin reintento; si la api se reinicia, se pierden. Al pedir recuperar la contraseña, la api responde enseguida y en segundo plano busca la cuenta, guarda el enlace y manda el email, para que la respuesta tarde lo mismo exista o no la cuenta (DEC-31); si algo de eso falla, el usuario no se entera: solo queda en el log (`failed to look up the account of a password reset request`, `failed to save password reset token`, `failed to send password reset email`), y si la api se reinicia en ese momento, el pedido se pierde | No existe; los fallos quedan en el log |
 | Limpieza de notificaciones | api | Cuando un usuario lista sus notificaciones | Borra las suyas de más de 90 días | No existe |
 
 ## Configuración
@@ -98,6 +98,7 @@ así que los umbrales son un punto de partida a ajustar con el uso.
 | Proceso que no corrió | No aplica: no hay procesos programados | — |
 | Cola acumulada | No aplica: no hay colas | — |
 | Emails que fallan | Líneas «failed to send email to recipient», «failed to send email verification», «failed to send password reset email» o «failed to connect» del servicio de email en el log de la api. Sin email no se pueden crear cuentas con email y contraseña (DEC-19), y quien pide recuperar la contraseña no se entera de que el enlace no le llegó (ACC-E28) | Cualquiera |
+| Recuperaciones que no se procesan | Líneas «failed to look up the account of a password reset request», «failed to generate password reset token» o «failed to save password reset token» en el log de la api: la respuesta ya fue la de siempre, así que quien pidió el enlace no se entera de que no se generó (ACC-E28) | Cualquiera |
 
 ## Secretos del CI
 
@@ -148,5 +149,11 @@ El despliegue a servidores vive en otro repositorio. Lo que necesita una instala
 - Desde #648 la api reconoce el tipo de cada propuesta nueva en su contenido y rechaza la que no
   coincide con el tipo declarado. Las propuestas ya guardadas no se revisan: se siguen descargando
   con el tipo con que se guardaron, ahora siempre como adjunto y con `X-Content-Type-Options: nosniff`.
+- Desde #742 la api guarda el nombre del archivo de cada propuesta nueva sin los espacios de los
+  extremos y rechaza uno de más de 255 caracteres (`INVALID_FILENAME`). Las propuestas ya guardadas
+  conservan su nombre: una con un nombre muy largo se sigue descargando con ese nombre, y el
+  encabezado `Content-Disposition` de esa descarga puede superar el límite de encabezados de un proxy
+  inverso, que la rechazaría. Para ver si hay alguna:
+  `SELECT id, event_id, char_length(original_name) FROM attachments WHERE char_length(btrim(original_name)) > 255;`
 - El primer usuario se crea desde la web («Crear cuenta»). El rol admin se asigna escribiendo
   `users.role` en la base; es el único rol global además de `participant`.

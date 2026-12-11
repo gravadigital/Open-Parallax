@@ -9,7 +9,9 @@ import (
 	"mime"
 	"mime/multipart"
 	"net/http"
+	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 // maxProposalBytes is the maximum proposal size of the stack under test (MAX_FILE_SIZE).
@@ -82,6 +84,38 @@ func TestProposalFile(t *testing.T) {
 		}
 		if body.read > 0 {
 			t.Fatalf("the client sent %d bytes of the body; the api should refuse it before", body.read)
+		}
+	})
+
+	t.Run("[INS-E11] a name of more than 255 characters, or empty without its spaces, is rejected", func(t *testing.T) {
+		for _, filename := range []string{strings.Repeat("ñ", 252) + ".png", strings.Repeat("a", 60*1024) + ".png", "   "} {
+			r := send(t, fileUploadRequest(t, eventID, p, filename, "image/png", bytes.NewReader(pngProposal)), p.Token)
+			expect(t, r, http.StatusBadRequest, fmt.Sprintf("upload with a name of %d characters", utf8.RuneCountInString(filename)))
+			if code := str(r.Body, "code"); code != "INVALID_FILENAME" {
+				t.Fatalf("code %q, want INVALID_FILENAME: %s", code, r.Raw)
+			}
+		}
+	})
+
+	t.Run("[INS-05] a name of 255 characters is stored without its surrounding spaces, and listed and downloaded with it", func(t *testing.T) {
+		other := participantSignUp(t, "OtraParticipante")
+		registerIn(t, eventID, other)
+		trimmed := strings.Repeat("ñ", 251) + ".png"
+		r := send(t, fileUploadRequest(t, eventID, other, "  "+trimmed+" ", "image/png", bytes.NewReader(pngProposal)), other.Token)
+		expect(t, r, http.StatusCreated, "upload with a name of 255 characters and surrounding spaces")
+		if got := str(r.Body, "data", "filename"); got != trimmed {
+			t.Fatalf("filename %q, want the trimmed name", got)
+		}
+		id := str(r.Body, "data", "id")
+		list := do(t, http.MethodGet, "/api/v1/events/"+eventID+"/attachments", other.Token, nil)
+		expect(t, list, http.StatusOK, "list own proposal")
+		if got := str(field(list.Body, "data").([]any)[0], "original_name"); got != trimmed {
+			t.Fatalf("listed original_name %q, want the trimmed name", got)
+		}
+		dl := do(t, http.MethodGet, "/api/v1/attachments/"+id+"/download", other.Token, nil)
+		expect(t, dl, http.StatusOK, "download own proposal")
+		if _, params, err := mime.ParseMediaType(dl.Header.Get("Content-Disposition")); err != nil || params["filename"] != trimmed {
+			t.Fatalf("Content-Disposition %q (%v), want the trimmed name", dl.Header.Get("Content-Disposition"), err)
 		}
 	})
 

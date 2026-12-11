@@ -265,43 +265,6 @@ func (r *PostgresEventRepository) AddParticipant(eventID, userID string) error {
 	return nil
 }
 
-func (r *PostgresEventRepository) RemoveParticipant(eventID, userID string) error {
-	r.log.Debug("removing participant from event", "event_id", eventID, "user_id", userID)
-
-	eventUUID, err := uuid.Parse(eventID)
-	if err != nil {
-		r.log.Error("invalid event ID format", "event_id", eventID, "error", err)
-		return errors.New("invalid event ID format")
-	}
-
-	userUUID, err := uuid.Parse(userID)
-	if err != nil {
-		r.log.Error("invalid user ID format", "user_id", userID, "error", err)
-		return errors.New("invalid user ID format")
-	}
-
-	// Use GORM's association mode to remove participant
-	var evt event.Event
-	if err := r.db.First(&evt, eventUUID).Error; err != nil {
-		r.log.Error("event not found for participant removal", "event_id", eventID, "error", err)
-		return errors.New("event not found")
-	}
-
-	var user participant.User
-	if err := r.db.First(&user, userUUID).Error; err != nil {
-		r.log.Error("user not found for participant removal", "user_id", userID, "error", err)
-		return errors.New("user not found")
-	}
-
-	if err := r.db.Model(&evt).Association("Participants").Delete(&user); err != nil {
-		r.log.Error("failed to remove participant from event", "event_id", eventID, "user_id", userID, "error", err)
-		return err
-	}
-
-	r.log.Info("participant removed from event successfully", "event_id", eventID, "user_id", userID)
-	return nil
-}
-
 // ErrEventDataNotEditable means the event was no longer in creation or participation when its row
 // was locked, so its data could not be edited (EVE-E9).
 var ErrEventDataNotEditable = errors.New("the event data can only be edited in creation or participation")
@@ -315,6 +278,95 @@ func (e *EventDataNotEditableError) Error() string {
 }
 
 func (e *EventDataNotEditableError) Unwrap() error { return ErrEventDataNotEditable }
+
+// ErrAlreadyRegistered means the account was already registered in the event when its row was
+// locked (INS-E5).
+var ErrAlreadyRegistered = errors.New("the account is already registered in the event")
+
+// CapacityReachedError means the event had no free place once its row was locked (INS-E6): Count
+// registered participants for a capacity of Capacity.
+type CapacityReachedError struct{ Count, Capacity int }
+
+func (e *CapacityReachedError) Error() string {
+	return fmt.Sprintf("the event is full (%d registered, capacity %d)", e.Count, e.Capacity)
+}
+
+// CapacityBelowRegisteredError means the new capacity was lower than the Count participants
+// registered once the event row was locked (EVE-E10).
+type CapacityBelowRegisteredError struct{ Count int }
+
+func (e *CapacityBelowRegisteredError) Error() string {
+	return fmt.Sprintf("the capacity cannot be lower than the %d registered participants", e.Count)
+}
+
+// countRegistered counts the participants registered in the event, the author excluded. Called with
+// the event row locked, it sees every registration committed before the lock was granted.
+func countRegistered(tx *gorm.DB, eventID uuid.UUID) (int, error) {
+	var count int
+	err := tx.Raw(`SELECT COUNT(*) FROM event_participants
+		JOIN events ON events.id = event_participants.event_id
+		WHERE event_participants.event_id = ? AND event_participants.user_id <> events.author_id`, eventID).Scan(&count).Error
+	if err != nil {
+		return 0, fmt.Errorf("count registered participants: %w", err)
+	}
+	return count, nil
+}
+
+// RegisterParticipant registers the account in the event as a participant, ordered with every other
+// registration and capacity edit of the event (GAR-12): it locks the event row, checks again that
+// the account is not registered (ErrAlreadyRegistered) and that there is a free place
+// (*CapacityReachedError), and inserts the registration in the same transaction. Two registrations,
+// or a registration and an edit of the capacity, wait for each other, and the second decides with
+// what the first saved.
+func (r *PostgresEventRepository) RegisterParticipant(eventID, userID string) error {
+	eventUUID, err := uuid.Parse(eventID)
+	if err != nil {
+		return errors.New("invalid event ID format")
+	}
+	userUUID, err := uuid.Parse(userID)
+	if err != nil {
+		return errors.New("invalid user ID format")
+	}
+
+	err = r.db.Transaction(func(tx *gorm.DB) error {
+		if _, err := lockEventStage(tx, eventUUID); err != nil {
+			return err
+		}
+		var registered bool
+		if err := tx.Raw(`SELECT EXISTS (SELECT 1 FROM event_participants WHERE event_id = ? AND user_id = ?)`,
+			eventUUID, userUUID).Scan(&registered).Error; err != nil {
+			return fmt.Errorf("check previous registration: %w", err)
+		}
+		if registered {
+			return ErrAlreadyRegistered
+		}
+		var maxParticipants *int
+		if err := tx.Raw(`SELECT max_participants FROM events WHERE id = ?`, eventUUID).Scan(&maxParticipants).Error; err != nil {
+			return fmt.Errorf("read capacity: %w", err)
+		}
+		count, err := countRegistered(tx, eventUUID)
+		if err != nil {
+			return err
+		}
+		if capacity := event.CapacityOf(maxParticipants); count >= capacity {
+			return &CapacityReachedError{Count: count, Capacity: capacity}
+		}
+		return tx.Exec(`INSERT INTO event_participants (event_id, user_id, role, joined_at) VALUES (?, ?, ?, NOW())`,
+			eventUUID, userUUID, event.RoleParticipant.String()).Error
+	})
+	if err != nil {
+		var full *CapacityReachedError
+		if errors.Is(err, ErrAlreadyRegistered) || errors.As(err, &full) {
+			r.log.Warn("registration refused under the event lock", "event_id", eventID, "user_id", userID, "reason", err)
+		} else {
+			r.log.Error("failed to register participant", "event_id", eventID, "user_id", userID, "error", err)
+		}
+		return err
+	}
+
+	r.log.Info("participant registered", "event_id", eventID, "user_id", userID)
+	return nil
+}
 
 // EventChanges are the fields an edit of the event writes (EVE-05); a nil field is not written.
 type EventChanges struct {
@@ -356,7 +408,9 @@ func (c EventChanges) columns() map[string]interface{} {
 // between is kept (#748). The event row is locked first and its stage checked again, so a stage
 // change cannot slip between the creation/participation check and the write: with changes to the
 // event data and the event out of those stages it writes nothing and returns
-// *EventDataNotEditableError. It returns the event as stored after the write.
+// *EventDataNotEditableError. With a new capacity lower than the participants registered under the
+// lock it writes nothing and returns *CapacityBelowRegisteredError (EVE-E10, GAR-12). It returns
+// the event as stored after the write.
 func (r *PostgresEventRepository) UpdateDetails(eventID string, changes EventChanges) (*event.Event, error) {
 	r.log.Debug("updating event details", "event_id", eventID)
 
@@ -374,6 +428,17 @@ func (r *PostgresEventRepository) UpdateDetails(eventID string, changes EventCha
 		}
 		if changes.EditsEventData() && stage != event.StageCreation && stage != event.StageParticipation {
 			return &EventDataNotEditableError{Stage: stage}
+		}
+		// With the row locked, the registrations wait for this edit (GAR-12): the count includes
+		// every registration committed before it.
+		if changes.MaxParticipants != nil {
+			count, err := countRegistered(tx, id)
+			if err != nil {
+				return err
+			}
+			if *changes.MaxParticipants < count {
+				return &CapacityBelowRegisteredError{Count: count}
+			}
 		}
 		if columns := changes.columns(); len(columns) > 0 {
 			if err := tx.Model(&event.Event{}).Where("id = ?", id).Updates(columns).Error; err != nil {

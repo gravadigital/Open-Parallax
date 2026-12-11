@@ -711,7 +711,6 @@ const ManageEventPage: React.FC = () => {
           <Callout tone="error">{t('manage.participants.downloadError', { name: downloadError })}</Callout>
         )}
         <ParticipantsTable
-          variant="organizer"
           rows={rows}
           caption={t('manage.participants.caption')}
           loading={!rosterReady}

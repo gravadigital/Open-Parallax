@@ -962,6 +962,7 @@ export const en: Catalog = {
       replace: 'Replace file',
       tooLarge: 'The file is larger than 10 MB.',
       invalidType: "That format isn't allowed. Use JPG, PNG, GIF, WebP, PDF, TXT, DOC or DOCX.",
+      nameTooLong: 'The file name is too long. Use one of up to 255 characters.',
       multiple: 'Choose a single file.',
     },
     comment: {
@@ -1060,10 +1061,6 @@ export const en: Catalog = {
     instagramNotifyTitle: 'Link copied',
     instagramNotifyBody: 'Paste it in the Instagram chat to send it.',
     more: 'More options',
-  },
-  participants: {
-    name: 'Name',
-    registeredAt: 'Signed up',
   },
   results: {
     podium: 'Podium',
@@ -1171,6 +1168,7 @@ export const en: Catalog = {
     FORBIDDEN: "You don't have permission to do this.",
     GENERATION_FAILED: "We couldn't generate the assignments. Please try again.",
     GOOGLE_API_ERROR: "We couldn't reach Google. Please try again in a few minutes.",
+    GOOGLE_IDENTITY_ALREADY_EXISTS: 'Log in to continue.',
     GOOGLE_IDENTITY_MISMATCH: 'This email already has an account with another Google account. Sign in with that account or with your password.',
     INSUFFICIENT_ATTACHMENTS: 'At least 3 proposals are needed to open voting.',
     INSUFFICIENT_PARTICIPANTS: "There aren't enough participants to continue.",
@@ -1210,7 +1208,6 @@ export const en: Catalog = {
     MAX_PARTICIPANTS_REACHED: 'The event is full. There are no spots left.',
     MISSING_ESTIMATED_DATE: 'Provide the estimated closing date of the stage.',
     MISSING_EVENT_ID: 'The event identifier is missing.',
-    MISSING_PARAMETERS: 'Some required data is missing.',
     MISSING_VOTING_CONFIG: 'Set up voting before continuing.',
     M_EXCEEDS_EVALUABLE: 'The number of proposals to evaluate exceeds those available. Reduce that number.',
     NOTIFICATION_NOT_FOUND: "We couldn't find this notification.",

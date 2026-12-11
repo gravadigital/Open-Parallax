@@ -2,7 +2,7 @@ openapi: 3.0.3
 
 info:
   title: OpenParallax API
-  version: 1.15.0
+  version: 1.18.2
   description: |
     API de OpenParallax, plataforma de asignación de recursos escasos por revisión distribuida entre pares.
 
@@ -189,7 +189,7 @@ paths:
         Sujeta al **límite de intentos de inicio de sesión** por cliente (ACC-E25): todo intento
         cuenta, con la contraseña correcta o no. Un email sin cuenta, una contraseña incorrecta y
         una cuenta sin contraseña (de Google o creada al inscribirse) reciben exactamente la misma
-        respuesta (ACC-E4, DEC-24).
+        respuesta (ACC-E4, DEC-31).
       security: []
       requestBody:
         required: true
@@ -234,17 +234,20 @@ paths:
   /api/v1/users/forgot-password:
     post:
       operationId: requestPasswordReset
-      x-requirements: [ACC-05, GAR-22]
-      x-origin: '#643'
+      x-requirements: [ACC-05, GAR-22, GAR-24]
+      x-origin: '#740'
       tags: [participant]
       summary: Solicitar recuperación de password
       description: |
         Responde `200` aunque el email no exista, para no permitir enumeración de usuarios, y no
-        espera el envío del email: se guarda el enlace, se responde y el email sale en segundo
-        plano (ACC-05, DEC-24). Si el envío falla o está deshabilitado, la respuesta es la misma y
-        la falla queda solo en el log (ACC-E28). El token del enlace se guarda como hash (GAR-22):
-        solo el email lo lleva en claro. Sujeta al **límite de intentos de recuperación** por
-        cliente (ACC-E27): todo intento cuenta.
+        hace dentro del pedido nada que dependa de la cuenta: valida el email y responde; buscar
+        la cuenta, generar y guardar el enlace y enviar el email ocurren en segundo plano, así que
+        tarda lo mismo exista o no la cuenta (ACC-05, DEC-31). Si cualquiera de esos pasos falla,
+        o el envío está deshabilitado, la respuesta es la misma y la falla queda solo en el log
+        (ACC-E28): esta operación no responde `500`. El vencimiento del enlace cuenta desde que
+        llegó el pedido y, de dos pedidos de la misma cuenta, queda el enlace del último (GAR-24).
+        El token del enlace se guarda como hash (GAR-22): solo el email lo lleva en claro. Sujeta
+        al **límite de intentos de recuperación** por cliente (ACC-E27): todo intento cuenta.
       security: []
       requestBody:
         required: true
@@ -276,16 +279,12 @@ paths:
           headers:
             Retry-After: { schema: { type: integer }, description: Segundos hasta el próximo minuto del cliente }
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
-        '500':
-          x-failure: [ACC-E14]
-          description: '`TOKEN_GENERATION_ERROR`, `DB_ERROR`'
-          content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
 
   /api/v1/users/reset-password:
     post:
       operationId: resetPassword
       x-requirements: [ACC-06, ACC-09, ACC-15, INV-15, GAR-20, GAR-22]
-      x-origin: '#652'
+      x-origin: '#738'
       tags: [participant]
       summary: Definir nueva password con token
       description: |
@@ -301,7 +300,7 @@ paths:
               type: object
               required: [token, password]
               properties:
-                token: { type: string, description: Token de 64 caracteres hex, válido 1 hora }
+                token: { type: string, minLength: 64, maxLength: 64, pattern: '^[0-9a-fA-F]{64}$', description: 'El del enlace: 64 caracteres hex, válido 1 hora (otro largo o formato, `INVALID_PAYLOAD`)' }
                 password: { type: string, minLength: 8, format: password, description: 'Al menos 8 caracteres (si no, `INVALID_PAYLOAD`) y hasta 72 bytes (si no, `INVALID_PASSWORD`)' }
       responses:
         '200':
@@ -508,7 +507,7 @@ paths:
     post:
       operationId: registerGoogleUser
       x-requirements: [ACC-03, ACC-07, ACC-11, ACC-15]
-      x-origin: initial
+      x-origin: '#741'
       tags: [participant]
       summary: Registrar usuario con Google
       security: []
@@ -551,12 +550,17 @@ paths:
           description: '`INVALID_GOOGLE_TOKEN`'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '409':
-          x-failure: [ACC-E11]
-          description: '`USERNAME_ALREADY_EXISTS`'
+          x-failure: [ACC-E11, ACC-E15, ACC-E29]
+          description: |
+            `USERNAME_ALREADY_EXISTS` (el nombre ya lo usa otra cuenta); `EMAIL_ALREADY_EXISTS` (el email
+            ya tiene cuenta, también una guardada al mismo tiempo; la misma respuesta que el registro con
+            contraseña, ACC-E3); `GOOGLE_IDENTITY_ALREADY_EXISTS` (el email no tiene cuenta pero la
+            identidad de Google sí, con otro email). El email se comprueba antes que la identidad. No se
+            crea la cuenta ni se emite sesión.
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '500':
-          x-failure: [ACC-E10, ACC-E14, ACC-E15]
-          description: '`GOOGLE_API_ERROR`, `INTERNAL_ERROR` (también si el email o la identidad de Google ya tienen cuenta)'
+          x-failure: [ACC-E10, ACC-E14]
+          description: '`GOOGLE_API_ERROR`, `INTERNAL_ERROR`'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
 
   /api/v1/users/{user_id}:
@@ -873,8 +877,8 @@ paths:
 
     patch:
       operationId: updateEvent
-      x-requirements: [EVE-05, EVE-13]
-      x-origin: '#654'
+      x-requirements: [EVE-05, EVE-13, GAR-12]
+      x-origin: '#752'
       tags: [event]
       summary: Editar datos del evento
       description: |
@@ -883,6 +887,12 @@ paths:
 
         Si el body trae **solo** `cover_color`, se acepta en cualquier etapa y
         aunque el evento esté pausado o cancelado. Con cualquier otro campo rige la regla de etapa.
+
+        **Cupo e inscripciones simultáneas (GAR-12):** la escritura bloquea la fila del evento
+        (`FOR UPDATE`) y, con un `max_participants` nuevo, vuelve a contar ahí los inscritos: una
+        inscripción en curso termina antes, y si el cupo nuevo queda por debajo de los inscritos
+        responde el mismo `400 MAX_PARTICIPANTS_BELOW_REGISTERED`, con `current_count` contando a
+        quien se acaba de inscribir, sin guardar nada.
 
         `RequireEventOwner` corre antes del handler: para un no-admin, un evento inexistente o
         en `creation` ajeno responde `404 EVENT_NOT_FOUND` (EVE-E22), y uno que puede ver pero no
@@ -996,8 +1006,8 @@ paths:
   /api/v1/events/{event_id}/register:
     post:
       operationId: registerParticipant
-      x-requirements: [INS-01, INS-03, INV-14, GAR-19]
-      x-origin: '#639'
+      x-requirements: [INS-01, INS-03, INV-14, GAR-19, GAR-12]
+      x-origin: '#752'
       tags: [event]
       summary: Inscribirse en un evento
       description: |
@@ -1006,6 +1016,13 @@ paths:
         con el evento sin pausar (controlados antes de leer la cuenta); después, que la cuenta
         no sea la del autor, que no esté inscrita, que tenga el email verificado (leído de la
         base, GAR-19) y que haya cupo (20 por defecto si el evento no define uno).
+
+        **Inscripciones simultáneas (GAR-12):** la inscripción se guarda en una transacción que
+        bloquea la fila del evento (`FOR UPDATE`) y vuelve a comprobar ahí que la cuenta no esté
+        inscrita y que haya cupo. Dos inscripciones del mismo evento, o una inscripción y una
+        edición del cupo, se esperan: el cupo nunca se supera, y la que encuentra el cupo completo
+        responde `400 MAX_PARTICIPANTS_REACHED` con la cantidad y el cupo que encontró (la misma
+        cuenta inscrita mientras tanto, `409 ALREADY_REGISTERED`).
 
         Efectos: notificación `registration_confirmed` al inscrito y
         `participant_registered` (agregada por evento mientras no se lea) al autor. Un evento
@@ -1432,8 +1449,8 @@ paths:
   /api/v1/events/{event_id}/participant/{participant_id}/attachment:
     post:
       operationId: uploadProposal
-      x-requirements: [INS-05, INS-11]
-      x-origin: '#715'
+      x-requirements: [INS-05, INS-11, INS-13]
+      x-origin: '#742'
       tags: [attachment]
       summary: Subir la propuesta de un participante
       description: |
@@ -1449,6 +1466,13 @@ paths:
         binarios (0x00-0x08, 0x0B, 0x0E-0x1A, 0x1C-0x1F) o con BOM de UTF-16. El reconocido tiene que
         ser igual al declarado; es el que se guarda, se devuelve en `mime_type` y se sirve al
         descargar. Un archivo vacío solo controla el tipo declarado (INS-E20).
+
+        **Nombre (INS-05, INS-E11):** el `filename` de la parte `file` se toma sin los espacios de
+        los extremos y admite hasta 255 caracteres (puntos de código, no bytes); vacío sin esos
+        espacios, más largo o con `..` responde `400 INVALID_FILENAME`. Ese nombre es el que se
+        guarda y el que devuelven la respuesta (`filename`), el listado (`original_name`) y la
+        descarga. Las propuestas guardadas antes conservan el nombre con que se subieron. La web,
+        cuando el navegador no le da tipo a un archivo, declara el de su extensión (INS-13).
 
         **Tamaño (INS-E10):** el cuerpo del pedido admite `MAX_FILE_SIZE` más 64 KiB para la
         descripción y el resto del formulario. Un pedido cuyo `Content-Length` supera eso se
@@ -1477,6 +1501,8 @@ paths:
                     text/plain, application/msword,
                     application/vnd.openxmlformats-officedocument.wordprocessingml.document.
                     Tamaño máximo según MAX_FILE_SIZE (10MB por defecto).
+                    El `filename` de la parte admite hasta 255 caracteres sin los espacios de los
+                    extremos, que se quitan.
       responses:
         '201':
           description: Propuesta cargada
@@ -1489,7 +1515,7 @@ paths:
                     type: object
                     properties:
                       id: { type: string, format: uuid }
-                      filename: { type: string, description: Nombre original del archivo }
+                      filename: { type: string, maxLength: 255, description: Nombre original del archivo, sin los espacios de los extremos }
                       size: { type: integer, format: int64 }
                       mime_type: { type: string }
                       description: { type: string, description: Vacío si no se envió }
@@ -1509,7 +1535,8 @@ paths:
             pedido; ausente si el pedido no lo anuncia),
             `INVALID_FILE_TYPE` (+ `received_type`: el tipo declarado; `detected_type`: el reconocido
             en el contenido, `null` si no es ninguno de los permitidos; `allowed_types` con
-            descripciones legibles y orden no determinístico), `INVALID_FILENAME`.
+            descripciones legibles y orden no determinístico), `INVALID_FILENAME` (el nombre, sin los
+            espacios de los extremos, queda vacío, supera los 255 caracteres o contiene `..`).
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '401':
           $ref: '#/components/responses/MiddlewareUnauthorized'

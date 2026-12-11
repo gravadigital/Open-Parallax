@@ -35,7 +35,7 @@ func hit(r *gin.Engine, path, remote, forwarded string) *httptest.ResponseRecord
 }
 
 func TestLimiter(t *testing.T) {
-	t.Run("[ACC-E24] a client over the limit per minute gets 429 TOO_MANY_REQUESTS, across both operations, and the handler does not run", func(t *testing.T) {
+	t.Run("[ACC-E24] a client over the limit per minute gets 429 TOO_MANY_REQUESTS with Retry-After, across both operations, and the handler does not run", func(t *testing.T) {
 		c := &clock{now: time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)}
 		l := New(3, time.Minute, c.Now)
 		r := router(l, nil)

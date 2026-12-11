@@ -15,7 +15,8 @@ interface PendingGoogleSignUp {
   next: string | null;
 }
 
-const PAGE_ERROR_CODES = ['INVALID_GOOGLE_TOKEN', 'GOOGLE_API_ERROR', 'INVALID_PAYLOAD'];
+// ACC-E29: the Google identity already has an account (with another email): sign in.
+const PAGE_ERROR_CODES = ['INVALID_GOOGLE_TOKEN', 'GOOGLE_API_ERROR', 'INVALID_PAYLOAD', 'GOOGLE_IDENTITY_ALREADY_EXISTS'];
 
 /** Lee el estado del router; devuelve `null` si no trae una credencial de Google. */
 const readPending = (state: unknown): PendingGoogleSignUp | null => {
@@ -76,6 +77,9 @@ const CompleteProfilePage: React.FC = () => {
       if (err instanceof ApiError && err.code === 'USERNAME_ALREADY_EXISTS') {
         setNameError('auth.completeProfile.nameTaken');
         inputRef.current?.focus();
+      } else if (err instanceof ApiError && err.code === 'EMAIL_ALREADY_EXISTS') {
+        // ACC-E15: the same text as the password register (ACC-E3).
+        setFormError('auth.register.emailTaken');
       } else {
         setFormError(scopedMessageKeyForError(err, PAGE_ERROR_CODES, 'auth.completeProfile.error'));
       }

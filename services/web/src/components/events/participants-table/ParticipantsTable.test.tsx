@@ -4,34 +4,6 @@ import { renderWithProviders } from '../../../test-utils/renderWithProviders';
 import ParticipantsTable from './ParticipantsTable';
 import type { Attachment, EventParticipant } from '../../../types';
 
-describe('ParticipantsTable', () => {
-  it('TS-35: tabla pública sin email', () => {
-    renderWithProviders(
-      <ParticipantsTable
-        rows={[
-          { id: 'u-2', name: 'Bruno Ríos', email: 'b@x.com', role: 'participant', created_at: '2026-10-02T10:00:00Z' },
-        ]}
-        caption="Participantes · 4 / 20"
-      />
-    );
-    expect(screen.getByRole('columnheader', { name: 'Nombre' })).toBeInTheDocument();
-    expect(screen.getByRole('columnheader', { name: 'Inscripción' })).toBeInTheDocument();
-    expect(screen.getAllByRole('columnheader')).toHaveLength(2);
-    expect(screen.getByText('Bruno Ríos')).toBeInTheDocument();
-    expect(screen.getByText('2 oct 2026')).toBeInTheDocument();
-    expect(screen.queryByText('b@x.com')).toBeNull();
-    const caption = screen.getByText('Participantes · 4 / 20');
-    expect(caption.tagName).toBe('CAPTION');
-    expect(caption).toHaveClass('ui-visually-hidden');
-  });
-
-  it('muestra 4 filas de esqueleto mientras carga', () => {
-    renderWithProviders(<ParticipantsTable rows={[]} caption="Participantes" loading />);
-    expect(screen.getByRole('table')).toHaveAttribute('aria-busy', 'true');
-    expect(screen.getAllByRole('row')).toHaveLength(5);
-  });
-});
-
 const p = (id: string, name: string, day: number): EventParticipant => ({
   id,
   name,
@@ -65,7 +37,6 @@ describe('ParticipantsTable · organizador', () => {
   it('TS-23: columnas de Participación, descarga y "Falta archivo"', () => {
     renderWithProviders(
       <ParticipantsTable
-        variant="organizer"
         stage="participation"
         rows={participants}
         attachments={attachments}
@@ -88,7 +59,6 @@ describe('ParticipantsTable · organizador', () => {
     const onDownload = jest.fn();
     renderWithProviders(
       <ParticipantsTable
-        variant="organizer"
         stage="participation"
         rows={participants}
         attachments={attachments}
@@ -105,7 +75,6 @@ describe('ParticipantsTable · organizador', () => {
     const votingStatus = { 'u-2': true, 'u-3': false, 'u-5': false };
     const { unmount } = renderWithProviders(
       <ParticipantsTable
-        variant="organizer"
         stage="voting"
         rows={rows}
         attachments={attachments}
@@ -122,7 +91,6 @@ describe('ParticipantsTable · organizador', () => {
 
     renderWithProviders(
       <ParticipantsTable
-        variant="organizer"
         stage="voting"
         rows={rows}
         attachments={attachments}
@@ -139,10 +107,26 @@ describe('ParticipantsTable · organizador', () => {
     }
   });
 
-  it('TS-26: la variante pública no muestra Email ni Archivo', () => {
-    renderWithProviders(<ParticipantsTable rows={participants} caption="x" />);
-    expect(screen.queryByRole('columnheader', { name: 'Email' })).toBeNull();
-    expect(screen.queryByRole('columnheader', { name: 'Archivo' })).toBeNull();
-    expect(screen.queryByText('bruno@x.com')).toBeNull();
+
+  it('[749-AC-01] there is no public variant: every row shows the email, and stage and attachments are required', () => {
+    // @ts-expect-error the table without the author's props (the former public variant) does not exist
+    expect(<ParticipantsTable rows={participants} caption="x" />).toBeTruthy();
+
+    renderWithProviders(
+      <ParticipantsTable stage="participation" rows={participants} attachments={[]} caption="Participantes del evento" />
+    );
+    const headers = screen.getAllByRole('columnheader').map((h) => h.textContent);
+    expect(headers).toEqual(['Nombre', 'Archivo', 'Inscripción']);
+    for (const email of ['bruno@x.com', 'carla@x.com', 'eva@x.com']) {
+      expect(screen.getByText(email)).toBeInTheDocument();
+    }
+  });
+
+  it('shows 4 skeleton rows while loading', () => {
+    renderWithProviders(
+      <ParticipantsTable stage="participation" rows={[]} attachments={[]} caption="Participantes del evento" loading />
+    );
+    expect(screen.getByRole('table')).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getAllByRole('row')).toHaveLength(5);
   });
 });

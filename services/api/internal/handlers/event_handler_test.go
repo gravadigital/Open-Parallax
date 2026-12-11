@@ -926,6 +926,47 @@ func TestRegisterParticipant(t *testing.T) {
 		assert.Equal(t, float64(20), resp["max_participants"])
 	})
 
+	t.Run("[INS-E6][GAR-12] a full event found under the event lock answers 400 MAX_PARTICIPANTS_REACHED with the count and the capacity found there", func(t *testing.T) {
+		s := newTestEventHandlerSet()
+		e, _ := newRegisterableEvent()
+		s.eventRepo.addEvent(e)
+		s.eventRepo.registerErr = &postgres.CapacityReachedError{Count: 4, Capacity: 4}
+		ana := verifiedParticipant(s.userRepo, "Ana", "ana@example.com")
+
+		w := register(t, s, e.ID, ana.ID.String(), nil)
+		assert.Equal(t, http.StatusBadRequest, w.Code)
+		resp := jsonBody(t, w)
+		assert.Equal(t, "MAX_PARTICIPANTS_REACHED", resp["code"])
+		assert.Equal(t, "Maximum number of participants reached for this event", resp["error"])
+		assert.Equal(t, float64(4), resp["current_count"])
+		assert.Equal(t, float64(4), resp["max_participants"])
+	})
+
+	t.Run("[INS-E5][GAR-12] a registration of the same account found under the event lock answers 409 ALREADY_REGISTERED", func(t *testing.T) {
+		s := newTestEventHandlerSet()
+		e, _ := newRegisterableEvent()
+		s.eventRepo.addEvent(e)
+		s.eventRepo.registerErr = postgres.ErrAlreadyRegistered
+		ana := verifiedParticipant(s.userRepo, "Ana", "ana@example.com")
+
+		w := register(t, s, e.ID, ana.ID.String(), nil)
+		assert.Equal(t, http.StatusConflict, w.Code)
+		assert.Equal(t, "ALREADY_REGISTERED", jsonBody(t, w)["code"])
+	})
+
+	t.Run("[INS-E19] a failure saving the registration answers 500 REGISTRATION_ERROR without the internal error", func(t *testing.T) {
+		s := newTestEventHandlerSet()
+		e, _ := newRegisterableEvent()
+		s.eventRepo.addEvent(e)
+		s.eventRepo.registerErr = errors.New("connection refused")
+		ana := verifiedParticipant(s.userRepo, "Ana", "ana@example.com")
+
+		w := register(t, s, e.ID, ana.ID.String(), nil)
+		assert.Equal(t, http.StatusInternalServerError, w.Code)
+		assert.Equal(t, "REGISTRATION_ERROR", jsonBody(t, w)["code"])
+		assert.NotContains(t, w.Body.String(), "connection refused")
+	})
+
 	t.Run("[INS-E19] a failure reading the account answers 500 RETRIEVAL_ERROR", func(t *testing.T) {
 		s := newTestEventHandlerSet()
 		e, _ := newRegisterableEvent()

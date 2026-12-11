@@ -43,7 +43,7 @@ last_failure: EVE-E24
 | EVE-E7 | Ya existe un evento con ese nombre, también uno en Creación ajeno | `409 DUPLICATE_EVENT_NAME`; la web vuelve al primer paso: «Ya existe un evento con este nombre. Elige otro.» | #654 |
 | EVE-E8 | El usuario de la sesión ya no existe, o la sesión no trae una identidad legible | `401 USER_NOT_FOUND`, o `500 INVALID_TOKEN` si la identidad no se puede leer | initial |
 | EVE-E9 | Se edita nombre, descripción, organizador o cupo fuera de Creación y Participación | `409 INVALID_UPDATE_STAGE`, con la etapa actual | initial |
-| EVE-E10 | El cupo nuevo es menor que los inscritos | `400 MAX_PARTICIPANTS_BELOW_REGISTERED`, con la cantidad actual | initial |
+| EVE-E10 | El cupo nuevo es menor que los inscritos, contando a quien se inscribe mientras se edita | `400 MAX_PARTICIPANTS_BELOW_REGISTERED`, con la cantidad actual | #752 |
 | EVE-E11 | La etapa pedida no existe (o, al cambiar el cierre, no es Participación ni Votación), o no es la siguiente | `400 INVALID_STAGE`, con las etapas válidas, o `400 INVALID_TRANSITION`, con la etapa actual y la pedida | initial |
 | EVE-E12 | Falta la fecha estimada de cierre, no tiene formato `AAAA-MM-DD` o es anterior a hoy (el día UTC) | `400 MISSING_ESTIMATED_DATE`, `INVALID_DATE_FORMAT` o `INVALID_ESTIMATED_DATE` | initial |
 | EVE-E13 | Se cambia el cierre de una etapa que no es la actual | `400 INVALID_STAGE_FOR_EDIT`, con la etapa actual y la pedida | initial |

@@ -419,6 +419,26 @@ describe("S-015 · servicios del detalle", () => {
     });
   });
 
+  it("[INS-13] a file the browser gives no type is uploaded declaring the type of its extension", async () => {
+    mockedApiRequest.mockResolvedValueOnce({
+      data: {
+        id: "a-8",
+        filename: "propuesta.docx",
+        size: 1,
+        mime_type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        uploaded_at: "2026-10-05T13:00:00Z",
+      },
+    });
+    const docx = new File(["x"], "propuesta.docx", { type: "" });
+
+    await AttachmentService.uploadAttachment("e-1", "u-1", docx);
+
+    const body = mockedApiRequest.mock.calls[0][1]?.body as FormData;
+    const sent = body.get("file") as File;
+    expect(sent.name).toBe("propuesta.docx");
+    expect(sent.type).toBe("application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+  });
+
   it("TS-16 getParticipants devuelve solo participantes con su fecha de inscripción", async () => {
     mockedApiRequest.mockResolvedValueOnce({
       data: {

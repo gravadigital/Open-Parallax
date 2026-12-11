@@ -962,6 +962,7 @@ export const es = {
       replace: 'Reemplazar archivo',
       tooLarge: 'El archivo supera los 10 MB.',
       invalidType: 'Ese formato no está permitido. Usa JPG, PNG, GIF, WebP, PDF, TXT, DOC o DOCX.',
+      nameTooLong: 'El nombre del archivo es demasiado largo. Usa uno de hasta 255 caracteres.',
       multiple: 'Elige un solo archivo.',
     },
     comment: {
@@ -1060,10 +1061,6 @@ export const es = {
     instagramNotifyTitle: 'Enlace copiado',
     instagramNotifyBody: 'Pégalo en el chat de Instagram para mandarlo.',
     more: 'Más opciones',
-  },
-  participants: {
-    name: 'Nombre',
-    registeredAt: 'Inscripción',
   },
   results: {
     podium: 'Podio',
@@ -1171,6 +1168,7 @@ export const es = {
     FORBIDDEN: 'No tienes permiso para hacer esto.',
     GENERATION_FAILED: 'No pudimos generar las asignaciones. Inténtalo de nuevo.',
     GOOGLE_API_ERROR: 'No pudimos conectar con Google. Inténtalo de nuevo en unos minutos.',
+    GOOGLE_IDENTITY_ALREADY_EXISTS: 'Inicia sesión para continuar.',
     GOOGLE_IDENTITY_MISMATCH: 'Este email ya tiene cuenta con otra cuenta de Google. Ingresa con esa cuenta o con tu contraseña.',
     INSUFFICIENT_ATTACHMENTS: 'Se necesitan al menos 3 propuestas para abrir la votación.',
     INSUFFICIENT_PARTICIPANTS: 'Faltan participantes para continuar.',
@@ -1210,7 +1208,6 @@ export const es = {
     MAX_PARTICIPANTS_REACHED: 'El cupo está completo. No quedan lugares en este evento.',
     MISSING_ESTIMATED_DATE: 'Indica la fecha estimada de cierre de la etapa.',
     MISSING_EVENT_ID: 'Falta el identificador del evento.',
-    MISSING_PARAMETERS: 'Faltan datos para completar la acción.',
     MISSING_VOTING_CONFIG: 'Configura la votación antes de continuar.',
     M_EXCEEDS_EVALUABLE: 'La cantidad de propuestas a evaluar supera las que hay disponibles. Reduce ese número.',
     NOTIFICATION_NOT_FOUND: 'No encontramos esta notificación.',

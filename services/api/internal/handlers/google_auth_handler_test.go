@@ -326,3 +326,64 @@ func TestRegisterGoogleUser_RejectsDuplicateUsername(t *testing.T) {
 	assert.Equal(t, http.StatusConflict, w.Code)
 	assert.Equal(t, "USERNAME_ALREADY_EXISTS", jsonBody(t, w)["code"])
 }
+
+func TestRegisterGoogleUser_RefusesAnExistingAccount(t *testing.T) {
+	register := func(t *testing.T, s *testGoogleAuthHandlerSet, profile GoogleProfile) map[string]interface{} {
+		t.Helper()
+		s.handler.verifyToken = func(string) (*GoogleProfile, error) { return &profile, nil }
+		body := map[string]interface{}{"token": "valid-token", "username": "Nueva Persona"}
+		w := performRequest(t, http.MethodPost, s.handler.RegisterGoogleUser, nil, "", body)
+		require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+		out := jsonBody(t, w)
+		assert.Nil(t, out["token"], "no session is issued")
+		return out
+	}
+
+	t.Run("[ACC-E15] the email already has an account with a password: 409 EMAIL_ALREADY_EXISTS, as the password register, and nothing is created", func(t *testing.T) {
+		s := newTestGoogleAuthHandlerSet()
+		owner := participant.NewParticipant("Owner", "", "taken@example.com")
+		require.NoError(t, owner.SetPassword("password-123"))
+		s.userRepo.addUser(owner)
+
+		out := register(t, s, GoogleProfile{GoogleID: "g-new", Email: "taken@example.com", Name: "Someone"})
+		assert.Equal(t, "EMAIL_ALREADY_EXISTS", out["code"])
+		assert.Len(t, s.userRepo.users, 1)
+		assert.Nil(t, owner.GoogleID, "the existing account is not linked by the register")
+	})
+
+	t.Run("[ACC-E15] the email and the identity both have an account: the email goes first", func(t *testing.T) {
+		s := newTestGoogleAuthHandlerSet()
+		googleID := "g-1"
+		s.userRepo.addUser(&participant.User{ID: uuid.New(), Name: "Owner", Email: "taken@example.com", GoogleID: &googleID})
+
+		out := register(t, s, GoogleProfile{GoogleID: googleID, Email: "taken@example.com", Name: "Someone"})
+		assert.Equal(t, "EMAIL_ALREADY_EXISTS", out["code"])
+	})
+
+	t.Run("[ACC-E29] the email has no account but the Google identity has one with another email: 409 GOOGLE_IDENTITY_ALREADY_EXISTS, and nothing is created", func(t *testing.T) {
+		s := newTestGoogleAuthHandlerSet()
+		googleID := "g-1"
+		s.userRepo.addUser(&participant.User{ID: uuid.New(), Name: "Owner", Email: "old@example.com", GoogleID: &googleID})
+
+		out := register(t, s, GoogleProfile{GoogleID: googleID, Email: "new@example.com", Name: "Someone"})
+		assert.Equal(t, "GOOGLE_IDENTITY_ALREADY_EXISTS", out["code"])
+		assert.Len(t, s.userRepo.users, 1)
+		_, err := s.userRepo.GetByEmail("new@example.com")
+		assert.Error(t, err)
+	})
+}
+
+func TestRegisterGoogleUser_InternalFailureOnCreate(t *testing.T) {
+	t.Run("[ACC-E14] a failure saving the account answers 500 INTERNAL_ERROR without the error's text", func(t *testing.T) {
+		s := newTestGoogleAuthHandlerSet()
+		s.userRepo.createErr = errors.New("connection refused to 10.0.0.5")
+		s.handler.verifyToken = func(string) (*GoogleProfile, error) {
+			return &GoogleProfile{GoogleID: "g-1", Email: "new@example.com", Name: "New"}, nil
+		}
+		body := map[string]interface{}{"token": "valid-token", "username": "Nueva Persona"}
+		w := performRequest(t, http.MethodPost, s.handler.RegisterGoogleUser, nil, "", body)
+		assert.Equal(t, http.StatusInternalServerError, w.Code)
+		assert.Equal(t, "INTERNAL_ERROR", jsonBody(t, w)["code"])
+		assert.NotContains(t, w.Body.String(), "10.0.0.5")
+	})
+}

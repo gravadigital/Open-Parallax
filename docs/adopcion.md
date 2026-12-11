@@ -7,6 +7,9 @@
 > Actualizado el 2026-12-10: las notas con esa fecha dicen qué se corrigió después de la adopción en
 > los puntos revisados ese día. Un punto sin nota puede haberse corregido igual: lo vigente está en la
 > definición del producto (`_jflow/`) y en Jiku.
+>
+> Actualizado el 2026-12-11: se revisaron de nuevo todos los puntos contra Jiku y el historial de
+> cambios, y se agregaron las notas que faltaban en los puntos ya corregidos.
 
 ## Resumen
 
@@ -67,21 +70,21 @@ lo pide.
 
 | # | Título | Por qué |
 |---|---|---|
-| #639 | Inscripción en eventos sin identificarse, a nombre de cualquier email | Cualquiera puede inscribir a terceros: crea cuentas, inscribe cuentas existentes sin su consentimiento, llena el cupo, les hace llegar los emails del evento y obtiene el identificador del usuario y, si el email ya tenía cuenta, el nombre real de su dueño (INS-01). La cuenta se crea antes de controlar el cupo: aun con el evento lleno, cada email nuevo deja una cuenta creada (INS-03). Confirmado como error |
-| #640 | Emails de los inscritos visibles para cualquier usuario | Cualquier cuenta lista nombre y email de los inscritos de cualquier evento (INS-04). Confirmado como error |
-| #641 | El organizador puede votar en nombre de los participantes | El autor y los administradores envían rankings, borradores y propuestas por cualquier inscrito: pueden fabricar el resultado (VOT-09, INS-06). Confirmado como error |
-| #642 | El rol global organizer actúa sobre cualquier evento | Configura la votación, genera asignaciones y recalcula resultados de eventos ajenos, y ve la calidad de los evaluadores (VOT-13, RES-06). Confirmado como error |
-| #643 | Enumeración de cuentas en el registro, el login y la recuperación | Las respuestas distintas revelan si un email tiene cuenta y de qué tipo (ACC-E3, ACC-E4 a ACC-E6); en la recuperación, la respuesta es igual pero tarda más si la cuenta existe, porque espera el envío del email (ACC-05). Confirmado como error. _Actualizado el 2026-12-10: corregido en el login y la recuperación: el login responde el mismo rechazo en los tres casos y la recuperación responde sin esperar el envío del email; el registro sigue avisando que el email ya tiene cuenta, por decisión (DEC-24) (#643)._ |
-| #644 | Cualquier usuario lee los datos de cualquier otro | `GET /api/v1/users/{id}` devuelve nombre, email y rol de cualquier cuenta a cualquier sesión (ACC-08); ya figuraba como defecto conocido |
-| #645 | Apropiación de cuentas por la vinculación con Google | Una cuenta creada con un email ajeno, sin verificarlo, queda vinculada al Google de su dueño cuando este entra, y el atacante conserva su contraseña (ACC-04) |
+| #639 | Inscripción en eventos sin identificarse, a nombre de cualquier email | Cualquiera puede inscribir a terceros: crea cuentas, inscribe cuentas existentes sin su consentimiento, llena el cupo, les hace llegar los emails del evento y obtiene el identificador del usuario y, si el email ya tenía cuenta, el nombre real de su dueño (INS-01). La cuenta se crea antes de controlar el cupo: aun con el evento lleno, cada email nuevo deja una cuenta creada (INS-03). Confirmado como error. _Actualizado el 2026-12-11: corregido: inscribirse pide sesión e inscribe a la cuenta de la sesión, con el email verificado; la inscripción ya no crea cuentas ni devuelve datos de otra persona (#639)._ |
+| #640 | Emails de los inscritos visibles para cualquier usuario | Cualquier cuenta lista nombre y email de los inscritos de cualquier evento (INS-04). Confirmado como error. _Actualizado el 2026-12-11: corregido en #639: la lista de inscritos con sus emails la ven solo el autor del evento y los administradores (DEC-20)._ |
+| #641 | El organizador puede votar en nombre de los participantes | El autor y los administradores envían rankings, borradores y propuestas por cualquier inscrito: pueden fabricar el resultado (VOT-09, INS-06). Confirmado como error. _Actualizado el 2026-12-11: corregido: solo el propio inscrito sube su propuesta, ve su asignación, guarda su borrador y envía su ranking, tampoco el autor ni los administradores; lo guardado antes queda como estaba (DEC-11, #641)._ |
+| #642 | El rol global organizer actúa sobre cualquier evento | Configura la votación, genera asignaciones y recalcula resultados de eventos ajenos, y ve la calidad de los evaluadores (VOT-13, RES-06). Confirmado como error. _Actualizado el 2026-12-11: corregido: el rol global organizer ya no existe y esas operaciones las hacen solo el autor del evento y los administradores (DEC-21, #642)._ |
+| #643 | Enumeración de cuentas en el registro, el login y la recuperación | Las respuestas distintas revelan si un email tiene cuenta y de qué tipo (ACC-E3, ACC-E4 a ACC-E6); en la recuperación, la respuesta es igual pero tarda más si la cuenta existe, porque espera el envío del email (ACC-05). Confirmado como error. _Actualizado el 2026-12-10: corregido en el login y la recuperación: el login responde el mismo rechazo en los tres casos y la recuperación responde sin esperar el envío del email; el registro sigue avisando que el email ya tiene cuenta, por decisión (DEC-24) (#643)._ _Actualizado el 2026-12-11: la recuperación tampoco busca la cuenta ni guarda el enlace dentro del pedido: todo sale en segundo plano y tarda lo mismo exista o no la cuenta (DEC-31, #740)._ |
+| #644 | Cualquier usuario lee los datos de cualquier otro | `GET /api/v1/users/{id}` devuelve nombre, email y rol de cualquier cuenta a cualquier sesión (ACC-08); ya figuraba como defecto conocido. _Actualizado el 2026-12-11: corregido en #639: los datos de una cuenta los consulta solo ella misma o un administrador (DEC-20)._ |
+| #645 | Apropiación de cuentas por la vinculación con Google | Una cuenta creada con un email ajeno, sin verificarlo, queda vinculada al Google de su dueño cuando este entra, y el atacante conserva su contraseña (ACC-04). _Actualizado el 2026-12-11: corregido: al vincular Google por el email se borra la contraseña de la cuenta (DEC-13, #645) y dejan de valer las sesiones emitidas antes (DEC-18, #639); las cuentas que ya tenían Google y contraseña la conservan (DEC-14)._ |
 | #646 | Credenciales y datos personales en los logs | En modo debug (el default del código y de `make dev`) se registra la cadena de conexión con la contraseña y el SQL con hashes y tokens de recuperación; los emails se registran siempre. La web escribe en la consola del navegador el email del usuario al restaurar la sesión y el nombre elegido con Google. _Actualizado el 2026-12-10: corregido: los logs ya no llevan la contraseña de la base, credenciales ni emails, y la web ya no escribe en la consola el email ni el nombre (#646)._ |
-| #647 | Inyección de cabeceras en los emails por el nombre del evento | El nombre del evento entra sin filtrar en el asunto: un salto de línea agrega cabeceras o cuerpo a los emails que reciben todos los inscritos |
+| #647 | Inyección de cabeceras en los emails por el nombre del evento | El nombre del evento entra sin filtrar en el asunto: un salto de línea agrega cabeceras o cuerpo a los emails que reciben todos los inscritos. _Actualizado el 2026-12-11: corregido: el asunto es siempre una sola línea y los saltos de línea del nombre del evento se reemplazan por espacios (#647)._ |
 | #648 | Subida de propuestas sin endurecer | El tipo lo declara quien sube y se devuelve tal cual al descargar, sin `nosniff`; el tamaño se controla después de leer todo el cuerpo, sin límite; el nombre original no se escapa en la descarga. _Actualizado el 2026-12-10: corregido: el tipo se reconoce en el contenido, la subida se corta al llegar al tamaño máximo y la descarga es siempre un adjunto, con `nosniff` y el nombre escapado (#648)._ |
-| #649 | Sesiones que no se pueden revocar | Una sesión sigue valiendo 24 horas después de cambiar la contraseña o de quitarle un rol: quien recupera una cuenta comprometida sigue expuesto, y un administrador degradado sigue siéndolo hasta que vence |
+| #649 | Sesiones que no se pueden revocar | Una sesión sigue valiendo 24 horas después de cambiar la contraseña o de quitarle un rol: quien recupera una cuenta comprometida sigue expuesto, y un administrador degradado sigue siéndolo hasta que vence. _Actualizado el 2026-12-11: corregido en parte en #639: definir la contraseña con el enlace de recuperación o vincular Google invalida las sesiones emitidas antes (DEC-18); quitarle un rol a una cuenta sigue sin afectar sus sesiones abiertas hasta que vencen, y #649 se cerró sin más cambios, por decisión._ |
 | #650 | Sin límite de intentos en el login, el registro y la recuperación | Permite probar contraseñas por fuerza bruta y mandar emails de recuperación en masa a cualquier dirección. _Actualizado el 2026-12-10: corregido: hay un límite de intentos por cliente y por minuto en el login, el registro y la recuperación (#650)._ |
 | #651 | Token de recuperación guardado sin hash | Quien lea la base puede cambiar la contraseña de cualquier cuenta con un pedido vigente; ya figuraba como defecto conocido. _Actualizado el 2026-12-10: corregido: se guarda solo el hash del token (#651)._ |
 | #652 | Detalles internos en las respuestas de error | Algunos errores devuelven el mensaje de la base o del parser del token. _Actualizado el 2026-12-10: corregido: las respuestas de error ya no llevan el texto de un error interno (#652)._ |
-| #653 | Los resultados públicos revelan quién no evaluó | Cualquiera, sin sesión, ve qué propuestas quedaron excluidas por no evaluar y de quién son, aunque el detalle de los ajustes está reservado al autor, los administradores y el dueño de cada propuesta (RES-05, DEC-04). _Actualizado el 2026-12-10: corregido: para el público, una propuesta excluida aparece solo «sin posición», igual que una sin evaluaciones, y quién envió su ranking lo ven solo el autor y los administradores (#653)._ |
+| #653 | Los resultados públicos revelan quién no evaluó | Cualquiera, sin sesión, ve qué propuestas quedaron excluidas por no evaluar y de quién son, aunque el detalle de los ajustes está reservado al autor, los administradores y el dueño de cada propuesta (RES-05, DEC-04). _Actualizado el 2026-12-10: corregido: para el público, una propuesta excluida aparece solo «sin posición», igual que una sin evaluaciones, y quién envió su ranking lo ven solo el autor y los administradores (#653)._ _Actualizado el 2026-12-11: el público ya no ve las propuestas sin posición, solo las que tienen posición; las ven el autor, los administradores y el dueño de cada una (DEC-30, #653)._ |
 | #654 | Eventos en Creación detectables | Crear un evento con el nombre de uno oculto responde que ya existe, y subir una propuesta, pedir la asignación, enviar el ranking o pedir los resultados de uno oculto responde `400` o `403` con su etapa en vez de `404`, las operaciones que controlan permisos le responden `403` a quien no es el autor (EVE-E22), y el avance público de la votación responde `404` para un evento oculto pero `200` vacío para uno que no existe: todo eso revela que existe. _Actualizado el 2026-12-10: corregido, salvo el nombre: un evento en Creación ajeno responde en toda operación lo mismo que uno inexistente, y el avance y la lista de propuestas de un evento inexistente responden `404`; el nombre sigue siendo único también entre los eventos ocultos, por decisión (DEC-26) (#654)._ |
 
 ## Bugs sospechados
@@ -129,6 +132,7 @@ No son de seguridad, así que no se cargaron en Jiku. La definición los documen
 - **Por qué parece un error:** el evento queda cerrado sin resultado posible.
 - **Dónde:** RES-01, RES-E2, RES-E5; `services/api/internal/domain/vote/voting_service.go:164-166`.
 - **Gravedad sugerida:** media.
+- **Actualizado el 2026-12-11:** corregido: pasar a Resultados y calcular los resultados ocurren juntos o no ocurren; sin al menos un ranking completo el evento sigue en Votación (DEC-12), y los eventos que habían quedado trabados se repararon al desplegar (#658).
 
 ### B-07 Reglas sin protección ante pedidos simultáneos
 
@@ -136,6 +140,7 @@ No son de seguridad, así que no se cargaron en Jiku. La definición los documen
 - **Por qué parece un error:** las garantías GAR-12 y GAR-13 no resisten concurrencia.
 - **Dónde:** INV-10, INV-11; `event_handler.go:1150-1181`.
 - **Gravedad sugerida:** media.
+- **Actualizado el 2026-12-11:** corregido en parte: el cupo ya resiste inscripciones y ediciones simultáneas (GAR-12, #752) y dos registros simultáneos con el mismo email responden `409` (#639, #741); el nombre único sigue controlándose solo en Go (GAR-13).
 
 ### B-08 Los emails pueden fallar en silencio
 
@@ -144,6 +149,7 @@ No son de seguridad, así que no se cargaron en Jiku. La definición los documen
 - **Dónde:** NOT-11; `services/api/internal/email/email_service.go:147-166,209-219`.
 - **Gravedad sugerida:** media.
 - **Actualizado el 2026-12-10:** el email de recuperación ya no se manda dentro del pedido: la respuesta no espera el envío, que sale en segundo plano y, si falla, queda registrado (#643). Esta nota no cubre el resto del punto.
+- **Actualizado el 2026-12-11:** corregido también el asunto, que ya viaja codificado (RFC 2047), y los emails llevan fecha e identificador propios (#716); siguen sin corregir la falta de un tiempo límite con el servidor SMTP (el email de verificación todavía se manda dentro del pedido), el éxito informado aunque fallen todos los destinatarios, el servidor sin STARTTLS y los avisos sin reintento.
 
 ### B-09 Textos con voseo
 
@@ -151,6 +157,7 @@ No son de seguridad, así que no se cargaron en Jiku. La definición los documen
 - **Por qué parece un error:** el producto se escribe en español neutro (DEC-08); el test de la web no detecta «pegalo».
 - **Dónde:** NOT-01 a NOT-10; `services/api/internal/email/templates.go`, `services/web/src/i18n/catalogs/es.ts:1038`.
 - **Gravedad sugerida:** baja.
+- **Actualizado el 2026-12-11:** corregido: los emails y la web están en español neutro, y un control automático revisa esas formas en los dos (#663).
 
 ### B-10 Cuenta regresiva con zona fija y cierre anticipado
 
@@ -180,6 +187,7 @@ No son de seguridad, así que no se cargaron en Jiku. La definición los documen
 - **Por qué parece un error:** el error no dice qué pasa.
 - **Dónde:** ACC-E10, ACC-E14; `google_auth_handler.go:162-195`.
 - **Gravedad sugerida:** baja.
+- **Actualizado el 2026-12-11:** corregido el registro de una cuenta existente: si el email ya tiene cuenta responde `409 EMAIL_ALREADY_EXISTS`, como el registro con contraseña, y si la identidad de Google ya tiene cuenta con otro email, `409 GOOGLE_IDENTITY_ALREADY_EXISTS`; también cuando la otra cuenta se crea al mismo tiempo (ACC-E15, ACC-E29, #741). El `GOOGLE_CLIENT_ID` vacío sigue informándose como antes.
 
 ### B-14 El paginado de notificaciones puede saltear avisos
 
@@ -254,6 +262,7 @@ No son de seguridad, así que no se cargaron en Jiku. La definición los documen
 - **Por qué parece un error:** el mensaje no dice qué falló, y con la base intermitente puede intentar crear cuentas que ya existen.
 - **Dónde:** INS-01, INS-E19; `services/api/internal/handlers/event_handler.go:1095-1114`, `services/api/internal/storage/postgres/user_repository.go:89-95`.
 - **Gravedad sugerida:** baja.
+- **Actualizado el 2026-12-11:** ya no ocurre desde #639: la inscripción usa la cuenta de la sesión y no busca ni crea una cuenta por email.
 
 ### B-26 Los datos para compartir apuntan a una imagen que no existe
 
@@ -268,6 +277,7 @@ No son de seguridad, así que no se cargaron en Jiku. La definición los documen
 - **Por qué parece un error:** un dato inválido debería rechazarse con un `400` que lo explique.
 - **Dónde:** ACC-E14, INS-E19; `services/api/internal/storage/migrations/004_constraints_and_triggers.go:218`.
 - **Gravedad sugerida:** baja.
+- **Actualizado el 2026-12-11:** corregido en parte: inscribirse ya no recibe un email (#639); crear la cuenta o entrar con Google con un email así sigue terminando en `500` (ACC-E14).
 
 ### B-28 Un archivo vacío termina en error interno
 
@@ -315,6 +325,7 @@ No son de seguridad, así que no se cargaron en Jiku. La definición los documen
 - **Por qué parece un error:** la regla de una propuesta por inscrito existe (INS-E15) y no se cumple; el único test de esa regla usa un repositorio simulado.
 - **Dónde:** INS-05, INS-E15; `services/api/internal/storage/postgres/attachment_repository.go:170`, `services/api/internal/handlers/attachment_handler.go:189-190,281`.
 - **Gravedad sugerida:** alta: un participante puede impedir que su evento abra la votación.
+- **Actualizado el 2026-12-11:** corregido: un inscrito tiene a lo sumo una propuesta por evento, también con subidas simultáneas, porque la base lo garantiza; cada subida guarda su archivo con un nombre propio, y al desplegar se conservó la propuesta más reciente de cada inscrito (#662).
 
 ## Comportamientos a confirmar
 
@@ -356,7 +367,7 @@ existente es opcional: si se decide mantener uno a propósito, queda como decisi
 
 | Mejora | Por qué | Esfuerzo |
 |---|---|---|
-| Quitar código muerto de la api: handlers sin ruta (`DeleteEvent`, `RemoveParticipant`, `GetAttachment`, `UpdateVotingConfiguration`, `DeleteVotingConfiguration`), `RequireRole`, el presigner, `optimizer.go`, las vistas de la migración 005 y las columnas sin uso. _Actualizado el 2026-12-10: el handler `RemoveParticipant` ya se quitó (#715)._ | Confunde al leer y al cambiar el esquema | Medio |
+| Quitar código muerto de la api: handlers sin ruta (`DeleteEvent`, `RemoveParticipant`, `GetAttachment`, `UpdateVotingConfiguration`, `DeleteVotingConfiguration`), `RequireRole`, el presigner, `optimizer.go`, las vistas de la migración 005 y las columnas sin uso. _Actualizado el 2026-12-10: el handler `RemoveParticipant` ya se quitó (#715)._ _Actualizado el 2026-12-11: también se quitó el método del repositorio de eventos que sostenía esa operación (#746)._ | Confunde al leer y al cambiar el esquema | Medio |
 | Quitar código muerto de la web: `Podium`, `RankingList`, `ParticipantsDialog`, `useFetch`, `ApiHealthService`, `getUserById`, `uploadFile`, constantes y claves de catálogo sin uso. _Actualizado el 2026-12-10: `ParticipantsDialog` ya se quitó, con sus textos (#720)._ | Igual | Bajo |
 | Retirar las operaciones de configurar la votación y generar asignaciones por separado | La apertura atómica las reemplazó: generar asignaciones ya no puede terminar bien (VOT-12) y no es transaccional, y una configuración creada aparte se reemplaza sin aviso | Bajo |
 | `GET /api/v1/events` carga todos los eventos y consulta los inscritos de a uno | No escala con muchos eventos | Medio |

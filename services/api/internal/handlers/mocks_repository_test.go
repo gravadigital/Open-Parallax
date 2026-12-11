@@ -38,7 +38,6 @@ type mockEventRepository struct {
 	getByIDErr        error
 	updateStageErr    error
 	addParticipantErr error
-	removeErr         error
 	cancelErr         error
 	pauseErr          error
 	stageUpdates      int // calls to UpdateStageWithEstimatedDate
@@ -48,8 +47,13 @@ type mockEventRepository struct {
 	countCalls        [][]string     // arguments of each CountParticipantsByEventIDs call
 	countErr          error
 	listCalls         int // calls to GetByAuthor or GetUserParticipatingEvents
-	// added records the registrations saved by AddParticipantWithRole, per event.
+	// added records the registrations saved by AddParticipantWithRole or RegisterParticipant, per event.
 	added map[string][]string
+	// registerErr is what RegisterParticipant answers instead of registering: the refusals it finds
+	// under the event row's lock (GAR-12) or a failure.
+	registerErr error
+	// detailsErr is what UpdateDetails answers after the stage rule, instead of writing.
+	detailsErr error
 }
 
 func newMockEventRepository() *mockEventRepository {
@@ -137,6 +141,9 @@ func (m *mockEventRepository) UpdateDetails(eventID string, changes postgres.Eve
 	if changes.EditsEventData() && e.Stage != event.StageCreation && e.Stage != event.StageParticipation {
 		return nil, &postgres.EventDataNotEditableError{Stage: e.Stage}
 	}
+	if m.detailsErr != nil {
+		return nil, m.detailsErr
+	}
 	if changes.Name != nil {
 		e.Name = *changes.Name
 	}
@@ -209,13 +216,21 @@ func (m *mockEventRepository) AddParticipantWithRole(eventID, userID string, rol
 	return nil
 }
 
+// RegisterParticipant records the registration, or answers registerErr.
+func (m *mockEventRepository) RegisterParticipant(eventID, userID string) error {
+	if m.registerErr != nil {
+		return m.registerErr
+	}
+	if m.added == nil {
+		m.added = map[string][]string{}
+	}
+	m.added[eventID] = append(m.added[eventID], userID)
+	return nil
+}
+
 // addedParticipants lists the users AddParticipantWithRole registered in eventID, in order.
 func (m *mockEventRepository) addedParticipants(eventID string) []string {
 	return m.added[eventID]
-}
-
-func (m *mockEventRepository) RemoveParticipant(eventID, userID string) error {
-	return m.removeErr
 }
 
 func (m *mockEventRepository) GetParticipantRole(eventID, userID string) (*event.EventParticipantRole, error) {
@@ -268,11 +283,17 @@ type mockUserRepository struct {
 	byEmail            map[string]*participant.User
 	eventParticipants  map[string][]*participant.UserWithEventRole
 	resetTokenIndex    map[string]*participant.User
+	resetTokenLookups  int // calls to GetByResetTokenHash
 	getParticipantsErr error
 	getByIDErr         error
 	usernameExistsFn   func(username string) (bool, error)
+	createErr          error
 	// linkGoogleIdentityFn replaces LinkGoogleIdentity, to simulate a concurrent link.
 	linkGoogleIdentityFn func(u *participant.User, googleID string) (bool, error)
+	// getByEmailFn replaces GetByEmail (getByEmail is the default), to hold or fail the lookup.
+	getByEmailFn func(email string) (*participant.User, error)
+	// saveResetTokenErr fails every SavePasswordResetToken.
+	saveResetTokenErr error
 }
 
 func newMockUserRepository() *mockUserRepository {
@@ -295,8 +316,23 @@ func (m *mockUserRepository) setEventParticipants(eventID string, users []*parti
 
 // Create mimics GORM's BeforeCreate hook (participant.User.BeforeCreate),
 // which assigns a UUID when one hasn't been set. The real handler relies on
-// that hook rather than generating the ID itself.
+// that hook rather than generating the ID itself. Like the real repository, it
+// refuses an email that has an account first (ACC-E15), then a Google identity
+// that has one (ACC-E29); createErr replaces it with an internal failure.
 func (m *mockUserRepository) Create(u *participant.User) error {
+	if m.createErr != nil {
+		return m.createErr
+	}
+	if _, ok := m.byEmail[u.Email]; ok {
+		return postgres.ErrEmailAlreadyExists
+	}
+	if u.GoogleID != nil {
+		for _, other := range m.users {
+			if other.GoogleID != nil && *other.GoogleID == *u.GoogleID {
+				return postgres.ErrGoogleIdentityAlreadyExists
+			}
+		}
+	}
 	if u.ID == uuid.Nil {
 		u.ID = uuid.New()
 	}
@@ -320,10 +356,18 @@ func (m *mockUserRepository) GetByID(id string) (*participant.User, error) {
 // like google_auth_service.go's resolveUser depends on via err.Error()
 // string comparison rather than errors.Is - a mismatched mock message here
 // would silently hide that fragility instead of exercising it.
+// It is postgres.ErrUserNotFound, as the real repository returns.
 func (m *mockUserRepository) GetByEmail(email string) (*participant.User, error) {
+	if m.getByEmailFn != nil {
+		return m.getByEmailFn(email)
+	}
+	return m.getByEmail(email)
+}
+
+func (m *mockUserRepository) getByEmail(email string) (*participant.User, error) {
 	u, ok := m.byEmail[email]
 	if !ok {
-		return nil, errors.New("user not found")
+		return nil, postgres.ErrUserNotFound
 	}
 	return u, nil
 }
@@ -398,6 +442,7 @@ func (m *mockUserRepository) UsernameExists(username string) (bool, error) {
 // GetByResetTokenHash mirrors the real repository: the index is keyed by the hash of the token,
 // never by the token (GAR-22).
 func (m *mockUserRepository) GetByResetTokenHash(tokenHash string) (*participant.User, error) {
+	m.resetTokenLookups++
 	u, ok := m.resetTokenIndex[tokenHash]
 	if !ok {
 		return nil, fmt.Errorf("no user with reset token hash: %s", tokenHash)
@@ -405,12 +450,28 @@ func (m *mockUserRepository) GetByResetTokenHash(tokenHash string) (*participant
 	return u, nil
 }
 
-func (m *mockUserRepository) SavePasswordResetToken(u *participant.User) error {
-	m.addUser(u)
-	if u.PasswordResetTokenHash != nil {
-		m.resetTokenIndex[*u.PasswordResetTokenHash] = u
+// SavePasswordResetToken mirrors the real repository: the link replaces the account's previous one
+// unless that one expires later (GAR-24); the previous token stops finding the account.
+func (m *mockUserRepository) SavePasswordResetToken(userID uuid.UUID, tokenHash string, expiresAt time.Time) (bool, error) {
+	if m.saveResetTokenErr != nil {
+		return false, m.saveResetTokenErr
 	}
-	return nil
+	u, ok := m.users[userID.String()]
+	if !ok {
+		return false, nil
+	}
+	if u.PasswordResetExpiresAt != nil && !u.PasswordResetExpiresAt.Before(expiresAt) {
+		return false, nil
+	}
+	for hash, indexed := range m.resetTokenIndex {
+		if indexed == u {
+			delete(m.resetTokenIndex, hash)
+		}
+	}
+	u.PasswordResetTokenHash = &tokenHash
+	u.PasswordResetExpiresAt = &expiresAt
+	m.resetTokenIndex[tokenHash] = u
+	return true, nil
 }
 
 // ClearPasswordResetToken mirrors the real repository: despite the name, it

@@ -116,7 +116,7 @@ func (u *User) SetPassword(password string) error {
 }
 
 // absentPasswordHash is what an account without a password is compared against, so a sign-in
-// attempt costs the same whether the account has a password or not (ACC-E4, DEC-24).
+// attempt costs the same whether the account has a password or not (ACC-E4, DEC-31).
 var absentPasswordHash, _ = bcrypt.GenerateFromPassword([]byte("no password"), bcrypt.DefaultCost)
 
 // CheckPassword verifies if the provided password matches the hash
@@ -133,16 +133,29 @@ func (u *User) CheckPassword(password string) bool {
 // valid for 1 hour (CRED-03), and keeps on the account only its hash: the token itself is never
 // stored (GAR-22).
 func (u *User) GeneratePasswordResetToken() (string, error) {
-	b := make([]byte, 32)
-	if _, err := rand.Read(b); err != nil {
-		return "", fmt.Errorf("failed to generate reset token: %w", err)
+	token, hash, expires, err := NewPasswordResetToken(time.Now())
+	if err != nil {
+		return "", err
 	}
-	token := hex.EncodeToString(b)
-	hash := HashPasswordResetToken(token)
-	expires := time.Now().Add(1 * time.Hour)
 	u.PasswordResetTokenHash = &hash
 	u.PasswordResetExpiresAt = &expires
 	return token, nil
+}
+
+// PasswordResetTTL is how long a recovery link lasts (CRED-03).
+const PasswordResetTTL = time.Hour
+
+// NewPasswordResetToken returns a new random token for the recovery link (32 bytes, hex), the
+// hash under which it is stored (GAR-22), and its expiry, counted from requestedAt: the moment the
+// request arrived, so the link of a later request always expires later (GAR-24). The expiry is
+// truncated to microseconds, the precision the database keeps, so it compares exactly once saved.
+func NewPasswordResetToken(requestedAt time.Time) (token, hash string, expiresAt time.Time, err error) {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", "", time.Time{}, fmt.Errorf("failed to generate reset token: %w", err)
+	}
+	token = hex.EncodeToString(b)
+	return token, HashPasswordResetToken(token), requestedAt.Add(PasswordResetTTL).Truncate(time.Microsecond), nil
 }
 
 // HashPasswordResetToken is the SHA-256 hash, in hex, under which a reset token is stored and

@@ -32,9 +32,9 @@ services:
       CORS_ALLOW_HEADERS: Origin,Content-Length,Content-Type,Authorization,X-Forwarded-For
       # A few seconds, so a test can ask for another link without waiting a minute (ACC-14).
       EMAIL_VERIFICATION_RESEND_INTERVAL_SECONDS: 3
-      # The suites sign up, sign in and recover many times per minute from one address (the
-      # browser, and the requests without X-Forwarded-For): room for them, and a value the
-      # tests of the limits (ACC-E25 to ACC-E27) use up on purpose.
+      # Every test of both suites is a client of its own, and some sign up, sign in or recover
+      # several times in a minute: room for them, and a value the tests of the limits (ACC-E25
+      # to ACC-E27) use up on purpose.
       LOGIN_RATE_LIMIT_PER_MINUTE: 100
       REGISTRATION_RATE_LIMIT_PER_MINUTE: 100
       PASSWORD_RECOVERY_RATE_LIMIT_PER_MINUTE: 100

@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/charmbracelet/log"
@@ -43,8 +44,10 @@ type UserHandler struct {
 	emailService   userMailer
 	config         *config.Config
 	log            *log.Logger
-	// now is the clock of the verification links and the credential changes.
+	// now is the clock of the verification links, the recovery links and the credential changes.
 	now func() time.Time
+	// recoveries counts the recovery requests still being processed after their answer (ACC-05).
+	recoveries sync.WaitGroup
 }
 
 func NewUserHandler(userRepo postgres.UserRepository, eventRepo postgres.EventRepository, attachmentRepo postgres.AttachmentRepository, voteRepo postgres.VoteRepository, resultsRepo postgres.VotingResultsRepository, emailService *email.EmailService, cfg *config.Config) *UserHandler {
@@ -225,7 +228,7 @@ func (h *UserHandler) AuthenticateUser(c *gin.Context) {
 
 	// ACC-E4: a missing account, an account without a password (Google, or created by an event
 	// sign-up) and a wrong password get one and the same answer, so nobody learns which emails have
-	// an account or of which kind (DEC-24). The password is checked in every case, at the same cost.
+	// an account or of which kind (DEC-31). The password is checked in every case, at the same cost.
 	existingUser, err := h.userRepo.GetByEmail(req.Email)
 	if err != nil || existingUser == nil {
 		existingUser = &participant.User{}
@@ -547,9 +550,15 @@ type ForgotPasswordRequest struct {
 	Email string `json:"email" binding:"required,email"`
 }
 
+// forgotPasswordMessage is the only answer of a valid recovery request, whether the account exists
+// or not (ACC-05).
+const forgotPasswordMessage = "If that email is registered, a reset link has been sent."
+
 // ForgotPassword handles POST /api/v1/users/forgot-password
-// Generates a reset token, saves it to the user, and sends a reset email.
-// Always returns 200 to avoid leaking whether an email is registered.
+// It answers right away, always the same, and does nothing that depends on the account inside the
+// request: looking it up, generating and saving the link and sending the email happen afterwards,
+// in the background, so the request takes the same whether the account exists or not (ACC-05,
+// DEC-31). A failure there cannot reach the user: it is logged (ACC-E28).
 func (h *UserHandler) ForgotPassword(c *gin.Context) {
 	var req ForgotPasswordRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -560,52 +569,67 @@ func (h *UserHandler) ForgotPassword(c *gin.Context) {
 		return
 	}
 
-	user, err := h.userRepo.GetByEmail(req.Email)
-	if err != nil || user == nil {
-		// Don't reveal whether the email exists; nothing of the attempted email reaches the log either
-		c.JSON(http.StatusOK, gin.H{"message": "If that email is registered, a reset link has been sent."})
-		return
-	}
-
-	token, err := user.GeneratePasswordResetToken()
-	if err != nil {
-		h.log.Error("failed to generate password reset token", "error", err)
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"error": "Failed to generate reset token",
-			"code":  "TOKEN_GENERATION_ERROR",
-		})
-		return
-	}
-
-	if err := h.userRepo.SavePasswordResetToken(user); err != nil {
-		h.log.Error("failed to save password reset token", "error", err)
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"error": "Failed to save reset token",
-			"code":  "DB_ERROR",
-		})
-		return
-	}
-
-	// ACC-05: the email goes out after the answer, so the request takes the same whether the
-	// account exists or not (DEC-24). If it cannot be sent, nobody can be told: it is logged (ACC-E28).
-	resetURL := h.config.Server.FrontendURL + "/reset-password?token=" + token
-	if !h.emailService.Enabled() {
-		h.log.Warn("password reset email not sent: emails are disabled", "user_id", user.ID)
-	} else {
-		userID, toEmail := user.ID, user.Email
-		go func() {
-			if err := h.emailService.SendPasswordResetEmail(toEmail, resetURL); err != nil {
-				h.log.Error("failed to send password reset email", "user_id", userID, "error", err)
-			} else {
-				h.log.Info("password reset email sent", "user_id", userID)
-			}
-		}()
-	}
-	c.JSON(http.StatusOK, gin.H{"message": "If that email is registered, a reset link has been sent."})
+	// The link expires counting from now, when the request arrived, not from when the background
+	// saves it: that keeps the link of the last request when two are saved out of order (GAR-24).
+	requestedAt := h.now()
+	email := req.Email
+	h.recoveries.Add(1)
+	go func() {
+		defer h.recoveries.Done()
+		h.sendPasswordReset(email, requestedAt)
+	}()
+	c.JSON(http.StatusOK, gin.H{"message": forgotPasswordMessage})
 }
 
+// sendPasswordReset does, after the answer, everything a recovery request needs from the account
+// (ACC-05). Nothing of the attempted email reaches the log (NFR-04): only the account id, once found.
+func (h *UserHandler) sendPasswordReset(email string, requestedAt time.Time) {
+	user, err := h.userRepo.GetByEmail(email)
+	if err != nil || user == nil {
+		if err != nil && !errors.Is(err, postgres.ErrUserNotFound) {
+			h.log.Error("failed to look up the account of a password reset request", "error", err)
+		}
+		return
+	}
+
+	token, tokenHash, expiresAt, err := participant.NewPasswordResetToken(requestedAt)
+	if err != nil {
+		h.log.Error("failed to generate password reset token", "user_id", user.ID, "error", err)
+		return
+	}
+	saved, err := h.userRepo.SavePasswordResetToken(user.ID, tokenHash, expiresAt)
+	if err != nil {
+		h.log.Error("failed to save password reset token", "user_id", user.ID, "error", err)
+		return
+	}
+	if !saved {
+		// The account already has the link of a later request: this one is not sent (GAR-24).
+		h.log.Info("password reset link discarded: a later request already saved one", "user_id", user.ID)
+		return
+	}
+
+	if !h.emailService.Enabled() {
+		h.log.Warn("password reset email not sent: emails are disabled", "user_id", user.ID)
+		return
+	}
+	resetURL := h.config.Server.FrontendURL + "/reset-password?token=" + token
+	if err := h.emailService.SendPasswordResetEmail(user.Email, resetURL); err != nil {
+		h.log.Error("failed to send password reset email", "user_id", user.ID, "error", err)
+		return
+	}
+	h.log.Info("password reset email sent", "user_id", user.ID)
+}
+
+// waitRecoveries waits for the recovery requests still being processed in the background.
+func (h *UserHandler) waitRecoveries() {
+	h.recoveries.Wait()
+}
+
+// ResetPasswordRequest carries the token of the recovery link: 64 hexadecimal characters, as the
+// api issues them; anything else is refused before looking it up (ACC-E1). The validator's
+// hexadecimal also takes a 0x/0X prefix, which no link has: excludesall=xX refuses it.
 type ResetPasswordRequest struct {
-	Token    string `json:"token" binding:"required"`
+	Token    string `json:"token" binding:"required,len=64,hexadecimal,excludesall=xX"`
 	Password string `json:"password" binding:"required,min=8"`
 }
 
@@ -666,9 +690,10 @@ func (h *UserHandler) ResetPassword(c *gin.Context) {
 }
 
 // VerifyEmailRequest carries the token of the link: 64 hexadecimal characters, as the api issues
-// them; anything else is refused before looking it up.
+// them; anything else is refused before looking it up (ACC-E1). As in ResetPasswordRequest,
+// excludesall=xX refuses the 0x/0X prefix the validator's hexadecimal takes.
 type VerifyEmailRequest struct {
-	Token string `json:"token" binding:"required,len=64,hexadecimal"`
+	Token string `json:"token" binding:"required,len=64,hexadecimal,excludesall=xX"`
 }
 
 // VerifyEmail handles POST /api/v1/users/verify-email: whoever opens the verification link, with

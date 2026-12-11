@@ -59,6 +59,7 @@ func testOneProposalPerParticipant(t *testing.T) {
 	for i := 0; i < uploads; i++ {
 		req := uploadRequest(t, eventID, second, fmt.Sprintf("simultanea-%d.txt", i), fmt.Sprintf("Simultánea %d", i))
 		req.Header.Set("Authorization", "Bearer "+second.Token)
+		req.Header.Set("X-Forwarded-For", clientOf(t))
 		done.Add(1)
 		go func(i int, req *http.Request) {
 			defer done.Done()

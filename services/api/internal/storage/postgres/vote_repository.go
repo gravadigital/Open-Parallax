@@ -761,6 +761,8 @@ var ErrAssignmentNotFound = errors.New("assignment not found")
 // instead of being stored after the results. Rankings of different evaluators do not wait for
 // each other. Then the assignment row is locked, so two submissions of the same ranking run one
 // after the other: the second replaces the first instead of adding its votes next to them (GAR-08).
+// Last, the rows of the proposals whose vote counters change are locked in id order, so rankings
+// of different evaluators that share proposals never deadlock on those counters.
 func (r *PostgresVoteRepository) ReplaceAssignmentVotes(assignmentID string, votes []*vote.Vote) (bool, error) {
 	id, err := uuid.Parse(assignmentID)
 	if err != nil {
@@ -795,6 +797,22 @@ func (r *PostgresVoteRepository) ReplaceAssignmentVotes(assignmentID string, vot
 		}
 		if lock.RowsAffected == 0 {
 			return ErrAssignmentNotFound
+		}
+
+		// Every vote deleted or inserted updates its proposal's vote counter (GAR-14), which locks
+		// the proposal's row. Rankings of different evaluators share proposals in any order, so the
+		// rows of every proposal this replacement touches (the previous votes' and the new ones')
+		// are locked here first, all in id order: two submissions then wait for each other instead
+		// of each holding a proposal the other needs (a deadlock, which aborts one of them).
+		newProposals := make([]uuid.UUID, 0, len(votes))
+		for _, v := range votes {
+			newProposals = append(newProposals, v.AttachmentID)
+		}
+		var proposals []uuid.UUID
+		if err := tx.Raw(`SELECT id FROM attachments
+			WHERE id IN (SELECT attachment_id FROM votes WHERE assignment_id = ?) OR id IN ?
+			ORDER BY id FOR NO KEY UPDATE`, id, newProposals).Scan(&proposals).Error; err != nil {
+			return fmt.Errorf("replace votes: lock proposals: %w", err)
 		}
 
 		res := tx.Where("assignment_id = ?", id).Delete(&vote.Vote{})

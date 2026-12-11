@@ -62,6 +62,18 @@ func NewEvent(name, description string, authorID uuid.UUID, startDate, endDate t
 	}
 }
 
+// DefaultMaxParticipants is the capacity of an event that does not define one (EVE-01).
+const DefaultMaxParticipants = 20
+
+// CapacityOf is the capacity of an event whose stored max_participants is maxParticipants: that
+// value, or DefaultMaxParticipants when it is unset or not positive (INS-E6).
+func CapacityOf(maxParticipants *int) int {
+	if maxParticipants != nil && *maxParticipants > 0 {
+		return *maxParticipants
+	}
+	return DefaultMaxParticipants
+}
+
 // IsAuthor checks if the given user ID is the author of this event
 func (e *Event) IsAuthor(userID uuid.UUID) bool {
 	return e.AuthorID == userID

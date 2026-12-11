@@ -18,6 +18,10 @@ import (
 // Google identity, linked before or by a simultaneous sign-in (GAR-18).
 var ErrGoogleIdentityAlreadyLinked = errors.New("account already has a google identity linked")
 
+// ErrGoogleIdentityAlreadyExists is returned by Create when the email has no account but the Google
+// identity already has one, with another email (ACC-E29).
+var ErrGoogleIdentityAlreadyExists = errors.New("an account with this google identity already exists")
+
 // PostgresUserRepository implements UserRepository using GORM
 type PostgresUserRepository struct {
 	db  *gorm.DB
@@ -44,7 +48,7 @@ func (r *PostgresUserRepository) Create(user *participant.User) error {
 	// Check if user with email already exists
 	var existingUser participant.User
 	if err := r.db.Where("email = ?", user.Email).First(&existingUser).Error; err == nil {
-		r.log.Error("User with email already exists")
+		r.log.Warn("User with email already exists")
 		return ErrEmailAlreadyExists
 	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 		r.log.Error("Failed to check existing user", "error", err)
@@ -52,12 +56,44 @@ func (r *PostgresUserRepository) Create(user *participant.User) error {
 	}
 
 	if err := r.db.Create(user).Error; err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == uniqueViolation {
+			// A simultaneous registration committed first: the unique indexes refused it (GAR-10).
+			return r.existingAccountError(user, err)
+		}
 		r.log.Error("Failed to create user", "error", err)
 		return fmt.Errorf("failed to create user: %w", err)
 	}
 
 	r.log.Info("User created successfully", "id", user.ID)
 	return nil
+}
+
+// existingAccountError tells which account the unique indexes found when a create was refused:
+// the email is checked first (ACC-E15), then the Google identity (ACC-E29). Whichever index the
+// database checked first, the answer is the same.
+func (r *PostgresUserRepository) existingAccountError(user *participant.User, createErr error) error {
+	var count int64
+	if err := r.db.Model(&participant.User{}).Where("email = ?", user.Email).Count(&count).Error; err != nil {
+		r.log.Error("Failed to check existing user", "error", err)
+		return fmt.Errorf("failed to check existing user: %w", err)
+	}
+	if count > 0 {
+		r.log.Warn("User with email already exists")
+		return ErrEmailAlreadyExists
+	}
+	if user.GoogleID != nil {
+		if err := r.db.Model(&participant.User{}).Where("google_id = ?", *user.GoogleID).Count(&count).Error; err != nil {
+			r.log.Error("Failed to check existing google identity", "error", err)
+			return fmt.Errorf("failed to check existing google identity: %w", err)
+		}
+		if count > 0 {
+			r.log.Warn("User with google identity already exists")
+			return ErrGoogleIdentityAlreadyExists
+		}
+	}
+	r.log.Error("Failed to create user", "error", createErr)
+	return fmt.Errorf("failed to create user: %w", createErr)
 }
 
 func (r *PostgresUserRepository) GetByID(id string) (*participant.User, error) {
@@ -95,7 +131,7 @@ func (r *PostgresUserRepository) GetByEmail(email string) (*participant.User, er
 	if err := r.db.Where("email = ?", email).First(&user).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			r.log.Debug("User not found")
-			return nil, errors.New("user not found")
+			return nil, ErrUserNotFound
 		}
 		r.log.Error("Failed to get user by email", "error", err)
 		return nil, fmt.Errorf("failed to get user by email: %w", err)
@@ -420,14 +456,23 @@ func (r *PostgresUserRepository) UsernameExists(username string) (bool, error) {
 	return exists, nil
 }
 
-// SavePasswordResetToken persists only the reset link fields of a user (the hash of its token
-// and its expiry; never the token, GAR-22), bypassing full-model validation that requires all
-// fields to be loaded. A new link replaces the previous one (ACC-05).
-func (r *PostgresUserRepository) SavePasswordResetToken(user *participant.User) error {
-	return r.db.Model(user).Updates(map[string]interface{}{
-		"password_reset_token_hash": user.PasswordResetTokenHash,
-		"password_reset_expires_at": user.PasswordResetExpiresAt,
-	}).Error
+// SavePasswordResetToken saves the reset link of the account: the hash of its token and its
+// expiry, never the token (GAR-22). A new link replaces the previous one (ACC-05), but only if the
+// previous one expires before it: the links are saved after the answer, possibly out of order, and the
+// expiry counts from the moment the request arrived, so the link of the last request is the one
+// that stays (GAR-24). The condition is in the same UPDATE, so two concurrent saves are decided by
+// the database. saved is false when the account already has a link of a later request (or no
+// longer exists): this one was discarded.
+func (r *PostgresUserRepository) SavePasswordResetToken(userID uuid.UUID, tokenHash string, expiresAt time.Time) (saved bool, err error) {
+	res := r.db.Exec(`
+		UPDATE users
+		SET password_reset_token_hash = ?, password_reset_expires_at = ?, updated_at = NOW()
+		WHERE id = ? AND (password_reset_expires_at IS NULL OR password_reset_expires_at < ?)`,
+		tokenHash, expiresAt, userID, expiresAt)
+	if res.Error != nil {
+		return false, res.Error
+	}
+	return res.RowsAffected == 1, nil
 }
 
 // ClearPasswordResetToken clears the token fields and saves the new password hash, and in the same

@@ -13,6 +13,7 @@ import (
 	"github.com/gravadigital/openparallax/api/internal/domain/event"
 	"github.com/gravadigital/openparallax/api/internal/domain/participant"
 	"github.com/gravadigital/openparallax/api/internal/middleware/auth"
+	"github.com/gravadigital/openparallax/api/internal/storage/postgres"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -230,6 +231,22 @@ func TestUpdateEvent_MaxParticipantsAgainstRegistered(t *testing.T) {
 	w = f.patch(t, map[string]interface{}{"max_participants": 12})
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	assert.Equal(t, float64(12), jsonBody(t, w)["data"].(map[string]interface{})["max_participants"])
+}
+
+func TestUpdateEvent_CapacityBelowTheRegisteredFoundUnderTheLock(t *testing.T) {
+	t.Run("[EVE-E10][GAR-12] a registration counted only under the event lock answers 400 MAX_PARTICIPANTS_BELOW_REGISTERED with that count", func(t *testing.T) {
+		f := newUpdateFixture(event.StageParticipation, 2)
+		f.s.eventRepo.detailsErr = &postgres.CapacityBelowRegisteredError{Count: 3}
+
+		w := f.patch(t, map[string]interface{}{"max_participants": 2})
+
+		require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+		resp := jsonBody(t, w)
+		assert.Equal(t, "MAX_PARTICIPANTS_BELOW_REGISTERED", resp["code"])
+		assert.Equal(t, "max_participants cannot be lower than the registered participants", resp["error"])
+		assert.Equal(t, float64(3), resp["current_count"])
+		assert.Empty(t, f.s.eventRepo.updated)
+	})
 }
 
 func TestUpdateEvent_RejectsVotingAndResults(t *testing.T) {

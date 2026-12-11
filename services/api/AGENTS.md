@@ -51,14 +51,14 @@ the official documentation for the stable version and its recommended practices.
 - `internal/storage/migrations/`: numbered migrations, registered in order in `migrations.go`; `004_constraints_and_triggers.go` holds the triggers. A migration that deletes records with a stored file sets `UpRemovingFiles` instead of `Up` and returns their storage keys; the runner deletes the files after the commit and only logs the ones it cannot delete (029, DEC-10). That is why `cmd/api` opens the file storage before migrating.
 - `internal/storage/`: file storage (S3 and local).
 - `internal/email/`: SMTP service and the email templates.
-- `e2e/`: end-to-end tests (build tag `e2e`) and `e2e/fakegoogle/`, the fake Google of the tests. `participantSignUp` verifies the email with the link read from Mailpit, and `registerIn` registers with the participant's session (#639).
+- `e2e/`: end-to-end tests (build tag `e2e`) and `e2e/fakegoogle/`, the fake Google of the tests. `participantSignUp` verifies the email with the link read from Mailpit, and `registerIn` registers with the participant's session (#639). Every request goes through `send` in `e2e/client_test.go`, which makes it as the test's own client (`clientOf(t)`: a random `X-Forwarded-For`, which the test stack trusts), so the suite runs again against the same stack (`make -C services/api test-e2e E2E_UP=1` once `make test-e2e` brought it up).
 
 ## Canonical examples
 
 | Kind | File |
 |---|---|
 | Endpoint with validation and error mapping | `internal/handlers/event_handler.go` (`CreateEvent`) |
-| Transaction with a guarantee | `internal/storage/postgres/voting_setup_repository.go` (`OpenVoting`, GAR-07; `PublishResults`, GAR-17, with the event row under `FOR UPDATE` and the calculation passed in as a `ResultsCalculator`); `vote_repository.go` (ranking replacement with the event row under `FOR SHARE` and the stage checked again, GAR-23, then the assignment under `FOR UPDATE`, GAR-08); `user_verification_repository.go` (an SMTP send inside the transaction that commits only if it was sent, GAR-21) |
+| Transaction with a guarantee | `internal/storage/postgres/voting_setup_repository.go` (`OpenVoting`, GAR-07; `PublishResults`, GAR-17, with the event row under `FOR UPDATE` and the calculation passed in as a `ResultsCalculator`); `event_repository.go` (`RegisterParticipant` and `UpdateDetails`, with the event row under `FOR UPDATE` and the registered participants counted again there, GAR-12); `vote_repository.go` (ranking replacement with the event row under `FOR SHARE` and the stage checked again, GAR-23, then the assignment under `FOR UPDATE`, GAR-08, then the touched proposals in id order so their vote counters never deadlock, GAR-14); `user_verification_repository.go` (an SMTP send inside the transaction that commits only if it was sent, GAR-21) |
 | Rule in the database | `internal/storage/migrations/004_constraints_and_triggers.go` |
 | Unit test of a handler | `internal/handlers/event_handler_test.go` |
 | Integration test | `internal/storage/postgres/vote_triggers_integration_test.go` |
@@ -70,4 +70,5 @@ One line per mistake that showed up twice (in verification, in CI or in review).
 
 - A rule enforced both in Go and in a trigger (conflict of interest, assignment size) must change in both places in the same change; a trigger violation reaches the client as a generic 500.
 - Adding a method to a repository interface means adding it to the mock in `mocks_repository_test.go`, or the package stops compiling.
+- An e2e request to the api goes through `do`, `doFrom` or `send` (`e2e/client_test.go`), never `httpClient` alone: there every test is a client of its own for the per-client limits on verifying the email, signing in, signing up and recovering (ACC-E24 to ACC-E27). A request without its `X-Forwarded-For` shares one client with the rest of the suite, and running the suite again within a minute fails its sign-ups with 429.
 - An error response never carries `err.Error()` of an internal error (database, storage, email, token parsing, a library): log it with `"error", err` and answer the code and a fixed message (NFR-04). Only the validation detail of the request (Gin binding, domain `Validate`) goes in `details`.

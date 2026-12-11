@@ -12,7 +12,7 @@ describes: Archivo que un inscrito presenta al evento y que otros evalúan
 |---|---|---|---|---|---|
 | evento | referencia | sí | — | no | initial |
 | participante | referencia | sí | una por participante y evento (INV-13) | no | #662 |
-| nombre original | texto | sí | el del archivo subido | no | initial |
+| nombre original | texto | sí | el del archivo subido, sin los espacios de los extremos y de hasta 255 caracteres (INS-05); las propuestas guardadas antes conservan el nombre con que se subieron | no | #742 |
 | nombre guardado | texto | sí | `{evento}_{participante}_{identificador único}{extensión}`: no se repite entre subidas | no | #662 |
 | ubicación | texto | sí | clave del archivo en el almacenamiento | no | initial |
 | tamaño | número | sí | hasta el **tamaño máximo de propuesta**; mayor que 0 solo en la base (la api no lo controla) | no | initial |

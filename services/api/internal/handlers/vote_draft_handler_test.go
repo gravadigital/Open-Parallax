@@ -281,3 +281,41 @@ func TestSaveDraft_AcceptsAnyPosition(t *testing.T) {
 		}
 	})
 }
+
+func TestSaveDraft_PositionOmittedIsSavedAsZero(t *testing.T) {
+	t.Run("[VOT-07] the draft is not validated: an item without a position is saved with position 0", func(t *testing.T) {
+		s := newTestVoteDraftHandlerSet()
+		eventID := uuid.New()
+		participantID := uuid.New()
+		assignment := vote.NewAssignment(eventID, participantID, []uuid.UUID{uuid.New()})
+		s.voteRepo.assignments[assignment.ID.String()] = assignment
+		body := map[string]interface{}{
+			"rankings": []map[string]interface{}{{"attachment_id": assignment.GetAttachmentUUIDs()[0].String()}},
+		}
+		w := performAuthedRequest(t, http.MethodPut, s.handler.SaveDraft,
+			gin.Params{{Key: "event_id", Value: eventID.String()}, {Key: "participant_id", Value: participantID.String()}},
+			participantID.String(), body)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		saved, err := s.draftRepo.GetByAssignmentAndParticipant(assignment.ID, participantID)
+		require.NoError(t, err)
+		assert.Equal(t, 0, saved.Rankings[0].Rank)
+	})
+}
+
+func TestSaveDraft_RejectsMissingAttachmentID(t *testing.T) {
+	t.Run("[VOT-E14] an item with a missing or empty attachment_id answers 400 INVALID_ATTACHMENT_ID", func(t *testing.T) {
+		s := newTestVoteDraftHandlerSet()
+		eventID := uuid.New()
+		participantID := uuid.New()
+		assignment := vote.NewAssignment(eventID, participantID, []uuid.UUID{uuid.New()})
+		s.voteRepo.assignments[assignment.ID.String()] = assignment
+		for _, item := range []map[string]interface{}{{"rank": 1}, {"attachment_id": "", "rank": 1}} {
+			body := map[string]interface{}{"rankings": []map[string]interface{}{item}}
+			w := performAuthedRequest(t, http.MethodPut, s.handler.SaveDraft,
+				gin.Params{{Key: "event_id", Value: eventID.String()}, {Key: "participant_id", Value: participantID.String()}},
+				participantID.String(), body)
+			assert.Equal(t, http.StatusBadRequest, w.Code, "item %v", item)
+			assert.Equal(t, "INVALID_ATTACHMENT_ID", jsonBody(t, w)["code"], "item %v", item)
+		}
+	})
+}

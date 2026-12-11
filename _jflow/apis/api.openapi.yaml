@@ -2,7 +2,7 @@ openapi: 3.0.3
 
 info:
   title: OpenParallax API
-  version: 1.18.1
+  version: 1.18.2
   description: |
     API de OpenParallax, plataforma de asignación de recursos escasos por revisión distribuida entre pares.
 
@@ -284,7 +284,7 @@ paths:
     post:
       operationId: resetPassword
       x-requirements: [ACC-06, ACC-09, ACC-15, INV-15, GAR-20, GAR-22]
-      x-origin: '#652'
+      x-origin: '#738'
       tags: [participant]
       summary: Definir nueva password con token
       description: |
@@ -300,7 +300,7 @@ paths:
               type: object
               required: [token, password]
               properties:
-                token: { type: string, description: Token de 64 caracteres hex, válido 1 hora }
+                token: { type: string, minLength: 64, maxLength: 64, pattern: '^[0-9a-fA-F]{64}$', description: 'El del enlace: 64 caracteres hex, válido 1 hora (otro largo o formato, `INVALID_PAYLOAD`)' }
                 password: { type: string, minLength: 8, format: password, description: 'Al menos 8 caracteres (si no, `INVALID_PAYLOAD`) y hasta 72 bytes (si no, `INVALID_PASSWORD`)' }
       responses:
         '200':

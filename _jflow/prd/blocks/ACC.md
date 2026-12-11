@@ -55,7 +55,7 @@ last_failure: ACC-E29
 | ACC-E21 | Con el envío de emails habilitado, el email de verificación no se puede enviar al crear la cuenta o al pedir otro | `500 EMAIL_SEND_ERROR`; al crearla, la cuenta no se crea; la web: «No pudimos enviarte el email. Intenta de nuevo en unos minutos.» | #639 |
 | ACC-E22 | Se pide otro enlace con el envío de emails deshabilitado | `503 EMAIL_DISABLED`; no se envía nada; la web: «No pudimos enviarte el email. Intenta de nuevo en unos minutos.» | #639 |
 | ACC-E23 | Un usuario que no es administrador consulta los datos de otro usuario | `403 FORBIDDEN` | #639 |
-| ACC-E24 | Un mismo cliente supera el **límite de intentos de verificación** al verificar el email o pedir otro enlace | `429 TOO_MANY_REQUESTS`; no se verifica ni se envía nada | #639 |
+| ACC-E24 | Un mismo cliente supera el **límite de intentos de verificación** al verificar el email o pedir otro enlace | `429 TOO_MANY_REQUESTS`, con `Retry-After`; no se verifica ni se envía nada; la web: «Demasiados intentos. Espera un minuto.» | #739 |
 | ACC-E25 | Un mismo cliente supera el **límite de intentos de inicio de sesión** | `429 TOO_MANY_REQUESTS`, con `Retry-After`; no se inicia sesión; la web: «Demasiados intentos. Espera un minuto.» | #650 |
 | ACC-E26 | Un mismo cliente supera el **límite de intentos de registro** | `429 TOO_MANY_REQUESTS`, con `Retry-After`; no se crea la cuenta ni se envía nada; la web: «Demasiados intentos. Espera un minuto.» | #650 |
 | ACC-E27 | Un mismo cliente supera el **límite de intentos de recuperación** | `429 TOO_MANY_REQUESTS`, con `Retry-After`; no se envía nada; la web: «Demasiados intentos. Espera un minuto.» | #650 |

@@ -98,7 +98,7 @@ func TestProposalFile(t *testing.T) {
 	})
 
 	t.Run("[INS-05] a name of 255 characters is stored without its surrounding spaces, and listed and downloaded with it", func(t *testing.T) {
-		other := participantSignUp(t, "Otra participante")
+		other := participantSignUp(t, "OtraParticipante")
 		registerIn(t, eventID, other)
 		trimmed := strings.Repeat("ñ", 251) + ".png"
 		r := send(t, fileUploadRequest(t, eventID, other, "  "+trimmed+" ", "image/png", bytes.NewReader(pngProposal)), other.Token)

@@ -274,6 +274,10 @@ type mockUserRepository struct {
 	usernameExistsFn   func(username string) (bool, error)
 	// linkGoogleIdentityFn replaces LinkGoogleIdentity, to simulate a concurrent link.
 	linkGoogleIdentityFn func(u *participant.User, googleID string) (bool, error)
+	// getByEmailFn replaces GetByEmail (getByEmail is the default), to hold or fail the lookup.
+	getByEmailFn func(email string) (*participant.User, error)
+	// saveResetTokenErr fails every SavePasswordResetToken.
+	saveResetTokenErr error
 }
 
 func newMockUserRepository() *mockUserRepository {
@@ -321,10 +325,18 @@ func (m *mockUserRepository) GetByID(id string) (*participant.User, error) {
 // like google_auth_service.go's resolveUser depends on via err.Error()
 // string comparison rather than errors.Is - a mismatched mock message here
 // would silently hide that fragility instead of exercising it.
+// It is postgres.ErrUserNotFound, as the real repository returns.
 func (m *mockUserRepository) GetByEmail(email string) (*participant.User, error) {
+	if m.getByEmailFn != nil {
+		return m.getByEmailFn(email)
+	}
+	return m.getByEmail(email)
+}
+
+func (m *mockUserRepository) getByEmail(email string) (*participant.User, error) {
 	u, ok := m.byEmail[email]
 	if !ok {
-		return nil, errors.New("user not found")
+		return nil, postgres.ErrUserNotFound
 	}
 	return u, nil
 }
@@ -407,12 +419,28 @@ func (m *mockUserRepository) GetByResetTokenHash(tokenHash string) (*participant
 	return u, nil
 }
 
-func (m *mockUserRepository) SavePasswordResetToken(u *participant.User) error {
-	m.addUser(u)
-	if u.PasswordResetTokenHash != nil {
-		m.resetTokenIndex[*u.PasswordResetTokenHash] = u
+// SavePasswordResetToken mirrors the real repository: the link replaces the account's previous one
+// unless that one expires later (GAR-24); the previous token stops finding the account.
+func (m *mockUserRepository) SavePasswordResetToken(userID uuid.UUID, tokenHash string, expiresAt time.Time) (bool, error) {
+	if m.saveResetTokenErr != nil {
+		return false, m.saveResetTokenErr
 	}
-	return nil
+	u, ok := m.users[userID.String()]
+	if !ok {
+		return false, nil
+	}
+	if u.PasswordResetExpiresAt != nil && !u.PasswordResetExpiresAt.Before(expiresAt) {
+		return false, nil
+	}
+	for hash, indexed := range m.resetTokenIndex {
+		if indexed == u {
+			delete(m.resetTokenIndex, hash)
+		}
+	}
+	u.PasswordResetTokenHash = &tokenHash
+	u.PasswordResetExpiresAt = &expiresAt
+	m.resetTokenIndex[tokenHash] = u
+	return true, nil
 }
 
 // ClearPasswordResetToken mirrors the real repository: despite the name, it

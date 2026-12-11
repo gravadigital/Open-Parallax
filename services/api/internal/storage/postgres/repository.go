@@ -107,7 +107,9 @@ type UserRepository interface {
 	UsernameExists(username string) (bool, error)
 	// GetByResetTokenHash finds the account with the pending reset link whose token has the hash (GAR-22).
 	GetByResetTokenHash(tokenHash string) (*participant.User, error)
-	SavePasswordResetToken(user *participant.User) error
+	// SavePasswordResetToken saves the reset link unless the account has one of a later request
+	// (GAR-24); saved says whether it did.
+	SavePasswordResetToken(userID uuid.UUID, tokenHash string, expiresAt time.Time) (saved bool, err error)
 	// ClearPasswordResetToken saves the new password, consumes the reset link, marks the email
 	// verified and invalidates the sessions issued before now, in one write (ACC-06, INV-15).
 	ClearPasswordResetToken(user *participant.User, now time.Time) error

@@ -72,6 +72,7 @@ func TestAccountOperations_LogNoEmail(t *testing.T) {
 
 		w := performRequest(t, http.MethodPost, s.handler.ForgotPassword, nil, "",
 			map[string]interface{}{"email": "ghost@example.com"})
+		s.handler.waitRecoveries()
 		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 		assert.NotContains(t, logs.String(), "ghost@example.com")
 	})
@@ -89,6 +90,7 @@ func TestAccountOperations_LogNoEmail(t *testing.T) {
 		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 		assert.Eventually(t, func() bool { return strings.Contains(logs.String(), "failed to send password reset email") },
 			5*time.Second, 10*time.Millisecond)
+		s.handler.waitRecoveries()
 		assert.Contains(t, logs.String(), u.ID.String())
 		assert.NotContains(t, logs.String(), email)
 	})

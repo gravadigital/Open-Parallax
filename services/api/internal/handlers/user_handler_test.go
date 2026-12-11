@@ -292,6 +292,7 @@ func TestForgotPassword_ReturnsOKForUnknownEmail(t *testing.T) {
 	s := newTestUserHandlerSet()
 	body := map[string]interface{}{"email": "ghost@example.com"}
 	w := performRequest(t, http.MethodPost, s.handler.ForgotPassword, nil, "", body)
+	s.handler.waitRecoveries()
 
 	assert.Equal(t, http.StatusOK, w.Code, "must not leak whether the email is registered via a different status code")
 }
@@ -303,6 +304,7 @@ func TestForgotPassword_GeneratesAndSavesTokenForKnownEmail(t *testing.T) {
 
 	body := map[string]interface{}{"email": "ana@example.com"}
 	w := performRequest(t, http.MethodPost, s.handler.ForgotPassword, nil, "", body)
+	s.handler.waitRecoveries()
 
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	updated, err := s.userRepo.GetByEmail("ana@example.com")
@@ -321,6 +323,7 @@ func TestForgotPassword_ResponseIsIdenticalForKnownAndUnknownEmail(t *testing.T)
 
 	unknownBody := map[string]interface{}{"email": "ghost@example.com"}
 	wUnknown := performRequest(t, http.MethodPost, s.handler.ForgotPassword, nil, "", unknownBody)
+	s.handler.waitRecoveries()
 
 	assert.Equal(t, wKnown.Code, wUnknown.Code)
 	assert.Equal(t, jsonBody(t, wKnown)["message"], jsonBody(t, wUnknown)["message"],
@@ -345,34 +348,67 @@ func (c *logCapture) String() string {
 	return c.buf.String()
 }
 
-// The reset email goes out after the answer, so the request takes the same whether the account
-// exists or not (ACC-05, DEC-24); a failed or disabled send changes nothing the user sees (ACC-E28).
+// answersWithin runs the request and fails the test if it does not answer within 5 seconds.
+func answersWithin(t *testing.T, handler gin.HandlerFunc, body map[string]interface{}) *httptest.ResponseRecorder {
+	t.Helper()
+	done := make(chan *httptest.ResponseRecorder, 1)
+	go func() { done <- performRequest(t, http.MethodPost, handler, nil, "", body) }()
+	select {
+	case w := <-done:
+		return w
+	case <-time.After(5 * time.Second):
+		t.Fatal("the request waited for the work that depends on the account")
+		return nil
+	}
+}
+
+// Everything that depends on the account happens after the answer, so the request does the same
+// work and takes the same whether the account exists or not (ACC-05, DEC-31); a failure there
+// changes nothing the user sees and stays in the log (ACC-E28).
 func TestForgotPassword_SendsTheEmailOutsideTheRequest(t *testing.T) {
 	t.Run("[ACC-05] the answer does not wait for the email, which is sent afterwards", func(t *testing.T) {
 		s := newVerificationSet(true)
 		s.mailer.resetGate = make(chan struct{})
 		s.userRepo.addUser(participant.NewParticipant("Ana", "User", "ana@example.com"))
 
-		done := make(chan *httptest.ResponseRecorder, 1)
-		go func() {
-			done <- performRequest(t, http.MethodPost, s.handler.ForgotPassword, nil, "", map[string]interface{}{"email": "ana@example.com"})
-		}()
-		var w *httptest.ResponseRecorder
-		select {
-		case w = <-done:
-		case <-time.After(5 * time.Second):
-			t.Fatal("the request waited for the email")
-		}
+		w := answersWithin(t, s.handler.ForgotPassword, map[string]interface{}{"email": "ana@example.com"})
 		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 		unknown := performRequest(t, http.MethodPost, s.handler.ForgotPassword, nil, "", map[string]interface{}{"email": "ghost@example.com"})
 		assert.Equal(t, w.Body.String(), unknown.Body.String(), "the same answer whether the account exists or not")
 
 		close(s.mailer.resetGate)
 		resetURLs := s.mailer.waitResetEmail(t)
+		s.handler.waitRecoveries()
 		require.Len(t, resetURLs, 1, "the email is sent after the answer")
 		updated, err := s.userRepo.GetByEmail("ana@example.com")
 		require.NoError(t, err)
 		assert.Equal(t, participant.HashPasswordResetToken(strings.TrimPrefix(resetURLs[0], "https://web.example/reset-password?token=")), *updated.PasswordResetTokenHash)
+	})
+
+	t.Run("[ACC-05] nothing that depends on the account happens in the request: it answers while the account lookup is held, with or without an account", func(t *testing.T) {
+		s := newVerificationSet(true)
+		s.clock = time.Now()
+		s.userRepo.addUser(participant.NewParticipant("Ana", "User", "ana@example.com"))
+		lookupGate := make(chan struct{})
+		s.userRepo.getByEmailFn = func(email string) (*participant.User, error) {
+			<-lookupGate
+			return s.userRepo.getByEmail(email)
+		}
+
+		known := answersWithin(t, s.handler.ForgotPassword, map[string]interface{}{"email": "ana@example.com"})
+		unknown := answersWithin(t, s.handler.ForgotPassword, map[string]interface{}{"email": "ghost@example.com"})
+		require.Equal(t, http.StatusOK, known.Code, known.Body.String())
+		assert.Equal(t, known.Code, unknown.Code)
+		assert.Equal(t, known.Body.String(), unknown.Body.String(), "the same answer whether the account exists or not")
+		assert.Equal(t, map[string]interface{}{"message": "If that email is registered, a reset link has been sent."}, jsonBody(t, known))
+
+		close(lookupGate)
+		resetURLs := s.mailer.waitResetEmail(t)
+		s.handler.waitRecoveries()
+		require.Len(t, resetURLs, 1, "the account is looked up, its link saved and its email sent after the answer")
+		updated, err := s.userRepo.getByEmail("ana@example.com")
+		require.NoError(t, err)
+		assert.True(t, updated.IsPasswordResetTokenValid())
 	})
 
 	t.Run("[ACC-E28] a failed send keeps the answer and the saved link; the user is not told, the log is", func(t *testing.T) {
@@ -387,12 +423,12 @@ func TestForgotPassword_SendsTheEmailOutsideTheRequest(t *testing.T) {
 		unknown := performRequest(t, http.MethodPost, s.handler.ForgotPassword, nil, "", map[string]interface{}{"email": "ghost@example.com"})
 		assert.Equal(t, w.Body.String(), unknown.Body.String())
 		assert.Empty(t, s.mailer.waitResetEmail(t), "nothing was sent")
+		s.handler.waitRecoveries()
 		updated, err := s.userRepo.GetByEmail("ana@example.com")
 		require.NoError(t, err)
 		assert.NotNil(t, updated.PasswordResetTokenHash, "the link stays saved")
 		assert.NotContains(t, w.Body.String(), "smtp down", "the answer says nothing of the failure")
-		assert.Eventually(t, func() bool { return strings.Contains(logs.String(), "failed to send password reset email") },
-			5*time.Second, 10*time.Millisecond, "the failure is logged (the operations guide alerts on this line)")
+		assert.Contains(t, logs.String(), "failed to send password reset email", "the failure is logged (the operations guide alerts on this line)")
 		assert.Contains(t, logs.String(), "smtp down")
 	})
 
@@ -406,10 +442,132 @@ func TestForgotPassword_SendsTheEmailOutsideTheRequest(t *testing.T) {
 		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 		unknown := performRequest(t, http.MethodPost, s.handler.ForgotPassword, nil, "", map[string]interface{}{"email": "ghost@example.com"})
 		assert.Equal(t, w.Body.String(), unknown.Body.String())
+		s.handler.waitRecoveries()
 		s.mailer.mu.Lock()
 		defer s.mailer.mu.Unlock()
 		assert.Empty(t, s.mailer.resetURLs)
 		assert.Contains(t, logs.String(), "password reset email not sent: emails are disabled")
+	})
+
+	t.Run("[ACC-E28][ACC-E14] a link that cannot be saved answers the same 200, not an error; nothing is sent and the log says so", func(t *testing.T) {
+		s := newVerificationSet(true)
+		s.userRepo.saveResetTokenErr = errors.New("connection refused")
+		logs := &logCapture{}
+		s.handler.log = log.New(logs)
+		u := participant.NewParticipant("Ana", "User", "ana@example.com")
+		u.ID = uuid.New()
+		s.userRepo.addUser(u)
+
+		w := performRequest(t, http.MethodPost, s.handler.ForgotPassword, nil, "", map[string]interface{}{"email": "ana@example.com"})
+		unknown := performRequest(t, http.MethodPost, s.handler.ForgotPassword, nil, "", map[string]interface{}{"email": "ghost@example.com"})
+		s.handler.waitRecoveries()
+
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		assert.Equal(t, unknown.Body.String(), w.Body.String(), "the same answer as for an email without an account")
+		s.mailer.mu.Lock()
+		assert.Empty(t, s.mailer.resetURLs, "a link that was not saved is not sent")
+		s.mailer.mu.Unlock()
+		assert.Nil(t, u.PasswordResetTokenHash)
+		assert.Contains(t, logs.String(), "failed to save password reset token")
+		assert.Contains(t, logs.String(), u.ID.String())
+		assert.Contains(t, logs.String(), "connection refused")
+		assert.NotContains(t, logs.String(), "ana@example.com")
+	})
+
+	t.Run("[ACC-E28] an account lookup that fails answers the same 200; nothing is sent and the log says so, without the email", func(t *testing.T) {
+		s := newVerificationSet(true)
+		logs := &logCapture{}
+		s.handler.log = log.New(logs)
+		s.userRepo.addUser(participant.NewParticipant("Ana", "User", "ana@example.com"))
+		s.userRepo.getByEmailFn = func(string) (*participant.User, error) {
+			return nil, errors.New("failed to get user by email: connection refused")
+		}
+
+		w := performRequest(t, http.MethodPost, s.handler.ForgotPassword, nil, "", map[string]interface{}{"email": "ana@example.com"})
+		s.handler.waitRecoveries()
+
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		assert.Equal(t, map[string]interface{}{"message": "If that email is registered, a reset link has been sent."}, jsonBody(t, w))
+		s.mailer.mu.Lock()
+		assert.Empty(t, s.mailer.resetURLs)
+		s.mailer.mu.Unlock()
+		assert.Contains(t, logs.String(), "failed to look up the account of a password reset request")
+		assert.NotContains(t, logs.String(), "ana@example.com")
+	})
+}
+
+// Asking for a new link leaves the previous one without effect, also when two requests in a row
+// are processed in the background in another order (ACC-05, GAR-24).
+func TestForgotPassword_TheLastRequestKeepsItsLink(t *testing.T) {
+	resetToken := func(s *verificationSet, link string) string {
+		return strings.TrimPrefix(link, s.handler.config.Server.FrontendURL+"/reset-password?token=")
+	}
+
+	t.Run("[GAR-24][ACC-05] two requests in a row, the first one processed last: the link of the second stays, and the first one is discarded without its email", func(t *testing.T) {
+		s := newVerificationSet(true)
+		s.clock = time.Now()
+		logs := &logCapture{}
+		s.handler.log = log.New(logs)
+		u := participant.NewParticipant("Ana", "User", "ana@example.com")
+		u.ID = uuid.New()
+		s.userRepo.addUser(u)
+		firstLookup := make(chan struct{})
+		var mu sync.Mutex
+		lookups := 0
+		s.userRepo.getByEmailFn = func(email string) (*participant.User, error) {
+			mu.Lock()
+			lookups++
+			first := lookups == 1
+			mu.Unlock()
+			if first {
+				<-firstLookup
+			}
+			return s.userRepo.getByEmail(email)
+		}
+
+		first := performRequest(t, http.MethodPost, s.handler.ForgotPassword, nil, "", map[string]interface{}{"email": "ana@example.com"})
+		require.Equal(t, http.StatusOK, first.Code, first.Body.String())
+		require.Eventually(t, func() bool { mu.Lock(); defer mu.Unlock(); return lookups == 1 }, 5*time.Second, time.Millisecond,
+			"the first request is being processed when the second arrives")
+		s.clock = s.clock.Add(time.Second)
+		second := performRequest(t, http.MethodPost, s.handler.ForgotPassword, nil, "", map[string]interface{}{"email": "ana@example.com"})
+		require.Equal(t, http.StatusOK, second.Code, second.Body.String())
+		sent := s.mailer.waitResetEmail(t)
+		require.Len(t, sent, 1, "the second request saved its link and sent its email")
+
+		close(firstLookup)
+		s.handler.waitRecoveries()
+
+		s.mailer.mu.Lock()
+		assert.Equal(t, sent, s.mailer.resetURLs, "the first request, processed last, sends no email")
+		s.mailer.mu.Unlock()
+		require.NotNil(t, u.PasswordResetTokenHash)
+		assert.Equal(t, participant.HashPasswordResetToken(resetToken(s, sent[0])), *u.PasswordResetTokenHash, "the link of the last request stays")
+		assert.Contains(t, logs.String(), "password reset link discarded")
+
+		w := performRequest(t, http.MethodPost, s.handler.ResetPassword, nil, "", map[string]interface{}{"token": resetToken(s, sent[0]), "password": "nueva-clave-456"})
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	})
+
+	t.Run("[ACC-05][GAR-24] two requests processed in order: the second link replaces the first, which is refused", func(t *testing.T) {
+		s := newVerificationSet(true)
+		s.clock = time.Now()
+		s.userRepo.addUser(participant.NewParticipant("Ana", "User", "ana@example.com"))
+
+		performRequest(t, http.MethodPost, s.handler.ForgotPassword, nil, "", map[string]interface{}{"email": "ana@example.com"})
+		s.mailer.waitResetEmail(t)
+		s.handler.waitRecoveries()
+		s.clock = s.clock.Add(time.Second)
+		performRequest(t, http.MethodPost, s.handler.ForgotPassword, nil, "", map[string]interface{}{"email": "ana@example.com"})
+		sent := s.mailer.waitResetEmail(t)
+		s.handler.waitRecoveries()
+		require.Len(t, sent, 2, "each request sent its email")
+
+		w := performRequest(t, http.MethodPost, s.handler.ResetPassword, nil, "", map[string]interface{}{"token": resetToken(s, sent[0]), "password": "nueva-clave-456"})
+		assert.Equal(t, http.StatusBadRequest, w.Code)
+		assert.Equal(t, "INVALID_RESET_TOKEN", jsonBody(t, w)["code"], "the previous link no longer works")
+		w = performRequest(t, http.MethodPost, s.handler.ResetPassword, nil, "", map[string]interface{}{"token": resetToken(s, sent[1]), "password": "nueva-clave-456"})
+		assert.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	})
 }
 
@@ -515,6 +673,7 @@ func TestPasswordResetTokenStoredAsHash(t *testing.T) {
 		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 
 		resetURLs := s.mailer.waitResetEmail(t)
+		s.handler.waitRecoveries()
 		require.Len(t, resetURLs, 1, "the reset email was sent")
 		linkToken := strings.TrimPrefix(resetURLs[0], s.handler.config.Server.FrontendURL+"/reset-password?token=")
 		require.Len(t, linkToken, 64)
@@ -529,11 +688,13 @@ func TestPasswordResetTokenStoredAsHash(t *testing.T) {
 
 	t.Run("[651-AC-02][ACC-06] the token of the link sets the new password, looked up by its hash", func(t *testing.T) {
 		s := newVerificationSet(true)
+		s.clock = time.Now() // the link expires an hour after the request, and is checked against the wall clock
 		u := participant.NewParticipant("Ana", "User", "ana@example.com")
 		s.userRepo.addUser(u)
 		w := performRequest(t, http.MethodPost, s.handler.ForgotPassword, nil, "", map[string]interface{}{"email": "ana@example.com"})
 		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 		linkToken := strings.TrimPrefix(s.mailer.waitResetEmail(t)[0], s.handler.config.Server.FrontendURL+"/reset-password?token=")
+		s.handler.waitRecoveries()
 
 		w = performRequest(t, http.MethodPost, s.handler.ResetPassword, nil, "", map[string]interface{}{"token": linkToken, "password": "nueva-clave-456"})
 		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
@@ -545,9 +706,11 @@ func TestPasswordResetTokenStoredAsHash(t *testing.T) {
 		s := newVerificationSet(true)
 		u := participant.NewParticipant("Ana", "User", "ana@example.com")
 		s.userRepo.addUser(u)
-		linkToken, err := u.GeneratePasswordResetToken()
+		linkToken, hash, expiresAt, err := participant.NewPasswordResetToken(time.Now())
 		require.NoError(t, err)
-		require.NoError(t, s.userRepo.SavePasswordResetToken(u))
+		saved, err := s.userRepo.SavePasswordResetToken(u.ID, hash, expiresAt)
+		require.NoError(t, err)
+		require.True(t, saved)
 
 		w := performRequest(t, http.MethodPost, s.handler.ResetPassword, nil, "", map[string]interface{}{"token": *u.PasswordResetTokenHash, "password": "nueva-clave-456"})
 		assert.Equal(t, http.StatusBadRequest, w.Code)
@@ -564,11 +727,12 @@ func TestPasswordResetTokenStoredAsHash(t *testing.T) {
 		s := newVerificationSet(true)
 		u := participant.NewParticipant("Ana", "User", "ana@example.com")
 		s.userRepo.addUser(u)
-		linkToken, err := u.GeneratePasswordResetToken()
+		// Requested an hour and a minute ago: it expired a minute ago.
+		linkToken, hash, expiresAt, err := participant.NewPasswordResetToken(time.Now().Add(-time.Hour - time.Minute))
 		require.NoError(t, err)
-		expired := time.Now().Add(-time.Minute)
-		u.PasswordResetExpiresAt = &expired
-		require.NoError(t, s.userRepo.SavePasswordResetToken(u))
+		saved, err := s.userRepo.SavePasswordResetToken(u.ID, hash, expiresAt)
+		require.NoError(t, err)
+		require.True(t, saved)
 
 		w := performRequest(t, http.MethodPost, s.handler.ResetPassword, nil, "", map[string]interface{}{"token": linkToken, "password": "nueva-clave-456"})
 		assert.Equal(t, http.StatusBadRequest, w.Code)

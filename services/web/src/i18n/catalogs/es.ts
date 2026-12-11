@@ -962,6 +962,7 @@ export const es = {
       replace: 'Reemplazar archivo',
       tooLarge: 'El archivo supera los 10 MB.',
       invalidType: 'Ese formato no está permitido. Usa JPG, PNG, GIF, WebP, PDF, TXT, DOC o DOCX.',
+      nameTooLong: 'El nombre del archivo es demasiado largo. Usa uno de hasta 255 caracteres.',
       multiple: 'Elige un solo archivo.',
     },
     comment: {

@@ -463,6 +463,19 @@ describe('EventDetailPage', () => {
         );
       });
 
+      it('[INS-E11] a name of more than 255 characters is rejected with its message and nothing is uploaded', async () => {
+        renderPage(signedIn());
+        await screen.findByRole('heading', { level: 2, name: 'Sube tu propuesta' });
+        fireEvent.change(dropzoneInput(), {
+          target: { files: [new File(['x'], `${'a'.repeat(252)}.pdf`, { type: 'application/pdf' })] },
+        });
+        expect(screen.getByRole('alert')).toHaveTextContent(
+          'El nombre del archivo es demasiado largo. Usa uno de hasta 255 caracteres.'
+        );
+        expect(screen.getByRole('button', { name: 'Enviar propuesta' })).toBeDisabled();
+        expect(upload).not.toHaveBeenCalled();
+      });
+
       it('TS-58: falla de subida conserva archivo y comentario', async () => {
         upload.mockRejectedValueOnce(new ApiError({ status: 500, body: { error: 'x', code: 'FILE_SAVE_ERROR' } }));
         renderPage(signedIn());

@@ -63,6 +63,7 @@ const NOT_FOUND_CODES = ['EVENT_NOT_FOUND', 'INVALID_EVENT_ID', 'MISSING_EVENT_I
 const REJECTION_KEYS: Record<FileRejection, TranslationKey> = {
   too_large: 'eventDetail.upload.tooLarge',
   invalid_type: 'eventDetail.upload.invalidType',
+  name_too_long: 'eventDetail.upload.nameTooLong',
   multiple: 'eventDetail.upload.multiple',
 };
 

@@ -1,4 +1,5 @@
 import { apiRequest, checkApiHealth, downloadFile, fetchFile, saveBlob, getErrorCode, API_CONFIG } from "../config/api";
+import { withDeclaredType } from "../domain/files";
 import {
   Event,
   EventCreateInput,
@@ -473,7 +474,7 @@ export const AttachmentService = {
   async uploadAttachment(eventId: string, participantId: string, file: File, description?: string): Promise<Attachment> {
     try {
       const formData = new FormData();
-      formData.append("file", file);
+      formData.append("file", withDeclaredType(file));
       if (description) {
         formData.append("description", description);
       }

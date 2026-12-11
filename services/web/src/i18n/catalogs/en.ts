@@ -962,6 +962,7 @@ export const en: Catalog = {
       replace: 'Replace file',
       tooLarge: 'The file is larger than 10 MB.',
       invalidType: "That format isn't allowed. Use JPG, PNG, GIF, WebP, PDF, TXT, DOC or DOCX.",
+      nameTooLong: 'The file name is too long. Use one of up to 255 characters.',
       multiple: 'Choose a single file.',
     },
     comment: {

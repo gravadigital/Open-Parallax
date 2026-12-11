@@ -111,6 +111,8 @@ services:
       SMTP_USER: ${SMTP_USER:-openparallax}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-local}
       SMTP_SECURE: ${SMTP_SECURE:-false}
+      # Segundos de espera al servidor de correo en cada paso; si no responde, el envío falla.
+      SMTP_TIMEOUT_SECONDS: ${SMTP_TIMEOUT_SECONDS:-10}
       EMAIL_FROM: ${EMAIL_FROM:-no-reply@openparallax.local}
       EMAIL_FROM_NAME: ${EMAIL_FROM_NAME:-OpenParallax}
       # Verificación del email (parámetros de _jflow/prd/parameters.md).

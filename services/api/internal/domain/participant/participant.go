@@ -248,4 +248,6 @@ func (u *User) GetName() string {
 type UserWithEventRole struct {
 	User
 	EventRole string `json:"event_role"` // Role from event_participants table (creator/participant)
+	// JoinedAt is when the account registered in the event (event_participants.joined_at, INS-04).
+	JoinedAt time.Time `json:"joined_at"`
 }

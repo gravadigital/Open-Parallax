@@ -288,7 +288,8 @@ export interface EventParticipant {
   name: string;
   email: string; // el front público nunca lo muestra
   role: 'creator' | 'participant';
-  created_at: string; // fecha de inscripción
+  created_at: string; // fecha de alta de la cuenta
+  registered_at: string; // fecha de inscripción en el evento (INS-04)
 }
 
 export interface Attachment {

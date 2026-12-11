@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -39,11 +40,13 @@ func TestListEventParticipants(t *testing.T) {
 		e, authorID := newRegisterableEvent()
 		s.eventRepo.addEvent(e)
 		luz := verifiedParticipant(s.userRepo, "Luz", "luz@example.com")
-		s.userRepo.setEventParticipants(e.ID.String(), []*participant.UserWithEventRole{{User: *luz, EventRole: "participant"}})
+		luz.CreatedAt = time.Date(2026, 9, 1, 10, 0, 0, 0, time.UTC)
+		joined := time.Date(2026, 10, 2, 15, 30, 0, 0, time.UTC)
+		s.userRepo.setEventParticipants(e.ID.String(), []*participant.UserWithEventRole{{User: *luz, EventRole: "participant", JoinedAt: joined}})
 		return s, e, authorID, luz
 	}
 
-	t.Run("[INS-04] the author lists the registered participants with id, name, email, role and the account's creation date", func(t *testing.T) {
+	t.Run("[INS-04] the author lists the registered participants with id, name, email, role, the date they registered in the event and the account's creation date", func(t *testing.T) {
 		s, e, authorID, luz := setUp()
 		w := listParticipants(participantsRoute(s, authorID, participant.RoleParticipant), e.ID)
 		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
@@ -54,7 +57,8 @@ func TestListEventParticipants(t *testing.T) {
 		assert.Equal(t, "Luz", p["name"])
 		assert.Equal(t, "luz@example.com", p["email"])
 		assert.Equal(t, "participant", p["role"])
-		assert.NotEmpty(t, p["created_at"])
+		assert.Equal(t, "2026-10-02T15:30:00Z", p["registered_at"])
+		assert.Equal(t, "2026-09-01T10:00:00Z", p["created_at"])
 	})
 
 	t.Run("[INS-04] an administrator lists them too, also in an event in creation", func(t *testing.T) {

@@ -16,7 +16,8 @@ const p = (id: string, name: string, day: number): EventParticipant => ({
   name,
   email: `${id}@x.com`,
   role: 'participant',
-  created_at: `2026-10-0${day}T10:00:00Z`,
+  created_at: '2026-09-01T10:00:00Z',
+  registered_at: `2026-10-0${day}T10:00:00Z`,
 });
 
 const setup = (type: ReminderType, recipients: EventParticipant[]) => {

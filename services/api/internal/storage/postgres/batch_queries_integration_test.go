@@ -5,9 +5,11 @@ package postgres
 
 import (
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/gravadigital/openparallax/api/internal/domain/event"
+	"github.com/gravadigital/openparallax/api/internal/domain/participant"
 	"github.com/gravadigital/openparallax/api/internal/domain/vote"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -187,4 +189,29 @@ func TestEventUpdate_OldEventIsEditable(t *testing.T) {
 	assert.Equal(t, event.StageVoting, got.Stage)
 	assert.True(t, got.IsPaused)
 	assert.True(t, got.IsCancelled)
+}
+
+func TestGetEventParticipants_RegistrationDate(t *testing.T) {
+	t.Run("[INS-04] each registered participant comes with the date they registered in the event, apart from the account's creation date", func(t *testing.T) {
+		tx := migratedTx(t)
+		a := seedVoting(t, tx, 1)
+		addEventParticipant(t, tx, a.eventID, a.author, "creator")
+		user := insertUser(t, tx)
+		require.NoError(t, tx.Exec(`UPDATE users SET created_at = '2026-09-01 10:00:00+00' WHERE id = ?`, user).Error)
+		require.NoError(t, tx.Exec(`INSERT INTO event_participants (event_id, user_id, role, joined_at)
+			VALUES (?, ?, 'participant', '2026-10-02 15:30:00+00')`, a.eventID, user).Error)
+
+		list, err := NewPostgresUserRepository(tx).GetEventParticipants(a.eventID.String())
+
+		require.NoError(t, err)
+		var got *participant.UserWithEventRole
+		for _, p := range list {
+			if p.ID == user {
+				got = p
+			}
+		}
+		require.NotNil(t, got)
+		assert.Equal(t, "2026-10-02T15:30:00Z", got.JoinedAt.UTC().Format(time.RFC3339))
+		assert.Equal(t, "2026-09-01T10:00:00Z", got.CreatedAt.UTC().Format(time.RFC3339))
+	})
 }

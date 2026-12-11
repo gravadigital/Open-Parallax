@@ -1350,7 +1350,9 @@ func (h *EventHandler) GetEventParticipants(c *gin.Context) {
 			"name":       p.Name,
 			"email":      p.Email,
 			"role":       p.EventRole, // Use event-specific role (creator/participant)
-			"created_at": p.CreatedAt,
+			"created_at": p.CreatedAt, // when the account was created
+			// When the account registered in the event (INS-04).
+			"registered_at": p.JoinedAt,
 		}
 	}
 

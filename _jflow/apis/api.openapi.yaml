@@ -2,7 +2,7 @@ openapi: 3.0.3
 
 info:
   title: OpenParallax API
-  version: 1.18.2
+  version: 1.19.0
   description: |
     API de OpenParallax, plataforma de asignación de recursos escasos por revisión distribuida entre pares.
 
@@ -1391,7 +1391,7 @@ paths:
     get:
       operationId: listEventParticipants
       x-requirements: [INS-04]
-      x-origin: '#654'
+      x-origin: '#749'
       tags: [event]
       summary: Listar participantes del evento
       description: |
@@ -1426,6 +1426,7 @@ paths:
                             email: { type: string, format: email }
                             role: { type: string, enum: [creator, participant], description: 'Siempre participant: el autor se excluye' }
                             created_at: { type: string, format: date-time, description: 'Fecha de alta de la cuenta, no de la inscripción' }
+                            registered_at: { type: string, format: date-time, description: 'Fecha en que se inscribió en el evento (INS-04)' }
                   count: { type: integer }
         '400':
           x-failure: [EVE-E21]

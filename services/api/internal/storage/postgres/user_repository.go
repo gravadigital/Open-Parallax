@@ -356,13 +356,14 @@ func (r *PostgresUserRepository) GetEventParticipants(eventID string) ([]*partic
 		Email     string
 		Role      string
 		EventRole string `gorm:"column:event_role"`
+		JoinedAt  time.Time
 		CreatedAt time.Time
 		UpdatedAt time.Time
 	}
 
 	var usersWithRoles []userWithRole
 	if err := r.db.Table("users").
-		Select("users.id, users.name, users.lastname, users.email, users.role, event_participants.role as event_role, users.created_at, users.updated_at").
+		Select("users.id, users.name, users.lastname, users.email, users.role, event_participants.role as event_role, event_participants.joined_at, users.created_at, users.updated_at").
 		Joins("JOIN event_participants ON users.id = event_participants.user_id").
 		Joins("JOIN events ON events.id = event_participants.event_id").
 		Where("event_participants.event_id = ?", eventUUID).
@@ -386,6 +387,7 @@ func (r *PostgresUserRepository) GetEventParticipants(eventID string) ([]*partic
 				UpdatedAt: u.UpdatedAt,
 			},
 			EventRole: u.EventRole,
+			JoinedAt:  u.JoinedAt,
 		}
 	}
 

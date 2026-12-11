@@ -293,6 +293,7 @@ export const EventService = {
           email: p.email,
           role: p.role,
           created_at: p.created_at,
+          registered_at: p.registered_at,
         }));
     } catch (error) {
       console.error("❌ Failed to fetch participants:", error);

@@ -22,11 +22,6 @@ import VerifyEmailPage from './pages/verify-email/VerifyEmailPage';
 import { AuthProvider } from './context/AuthContext';
 import { RUNTIME_CONFIG } from './config/runtime';
 
-// Importar utilidades de testing en desarrollo
-if (process.env.NODE_ENV === 'development') {
-  import('./utils/testData.js');
-}
-
 // Rutas de la app (sin router ni providers, para poder probarlas)
 export function AppRoutes(): JSX.Element {
   return (

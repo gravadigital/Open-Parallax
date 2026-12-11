@@ -34,7 +34,7 @@ last_failure: ACC-E29
 
 | ID | Condition | Result | Origin |
 |---|---|---|---|
-| ACC-E1 | Faltan datos o no cumplen su formato (nombre, email, contraseña de menos de 8 caracteres, token) | `400 INVALID_PAYLOAD`, con el detalle de cada campo (en la recuperación, sin detalle) | initial |
+| ACC-E1 | Faltan datos o no cumplen su formato (nombre, email, contraseña de menos de 8 caracteres, token) | `400 INVALID_PAYLOAD`, con el detalle de cada campo; solo al pedir el enlace de recuperación, sin detalle (definir la contraseña con el enlace sí lo trae, también cuando el token falta o tiene otro formato) | initial |
 | ACC-E2 | La contraseña supera los 72 bytes (una de menos de 8 caracteres es ACC-E1) | `400 INVALID_PASSWORD`; la web: «La contraseña no cumple los requisitos. Elige una más segura.» | initial |
 | ACC-E3 | Ya hay una cuenta con ese email (también una creada al inscribirse en un evento, o una creada al mismo tiempo) | `409 EMAIL_ALREADY_EXISTS`, y no se crea la cuenta; la web: «Ya hay una cuenta con este email. Inicia sesión o recupera tu contraseña.» | initial |
 | ACC-E4 | El email no tiene cuenta, la contraseña no es la suya, o la cuenta no tiene contraseña (es de Google o se creó al inscribirse) | `401 INVALID_CREDENTIALS`, el mismo en los tres casos; la web: «El correo o la contraseña no son correctos. Si entras con Google o aún no tienes contraseña, usa Google o «¿La olvidaste?».» | #643 |

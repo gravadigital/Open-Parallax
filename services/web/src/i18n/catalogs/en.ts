@@ -1062,10 +1062,6 @@ export const en: Catalog = {
     instagramNotifyBody: 'Paste it in the Instagram chat to send it.',
     more: 'More options',
   },
-  participants: {
-    name: 'Name',
-    registeredAt: 'Signed up',
-  },
   results: {
     podium: 'Podium',
     place: 'Place {position}',

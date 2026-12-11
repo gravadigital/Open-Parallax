@@ -1062,10 +1062,6 @@ export const es = {
     instagramNotifyBody: 'Pégalo en el chat de Instagram para mandarlo.',
     more: 'Más opciones',
   },
-  participants: {
-    name: 'Nombre',
-    registeredAt: 'Inscripción',
-  },
   results: {
     podium: 'Podio',
     place: 'Puesto {position}',

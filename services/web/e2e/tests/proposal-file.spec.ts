@@ -76,8 +76,18 @@ test('[INS-E11][INS-13][INS-05] the web refuses a name of more than 255 characte
   await page.screenshot({ path: `${screenshotsDir}/742/event-detail-name-too-long-phone.png`, fullPage: true });
   expect(uploads, 'the long name never reached the api').toEqual([]);
 
-  // No type from the browser, as with a DOCX on a system without the type table.
-  await page.getByLabel(/Arrastra tu archivo/).setInputFiles({ name: 'propuesta.pdf', mimeType: '', buffer: pdf });
+  // No type from the browser, as with a DOCX on a system without the type table. Playwright's
+  // setInputFiles guesses a type from the name, so the file is built in the page with an empty type.
+  const typeInInput = await page.getByLabel(/Arrastra tu archivo/).evaluate((input: HTMLInputElement, bytes: number[]) => {
+    const file = new File([new Uint8Array(bytes)], 'propuesta.pdf', { type: '' });
+    const transfer = new DataTransfer();
+    transfer.items.add(file);
+    input.files = transfer.files;
+    const type = input.files[0].type;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    return type;
+  }, Array.from(pdf));
+  expect(typeInInput, 'the browser gives the file no type').toBe('');
   await expect(page.getByText('propuesta.pdf')).toBeVisible();
   const response = page.waitForResponse((r) => r.url().includes('/attachment') && r.request().method() === 'POST');
   await page.getByRole('button', { name: 'Enviar propuesta' }).click();

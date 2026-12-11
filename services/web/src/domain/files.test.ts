@@ -73,6 +73,18 @@ describe('files', () => {
     expect(validateFile({ name: `${'😀'.repeat(251)}.pdf`, type: 'application/pdf', size: 10 })).toEqual({ ok: true });
   });
 
+  it('[INS-E11] the type is checked before the size, and the size before the name', () => {
+    const longName = `${'a'.repeat(252)}.exe`;
+    expect(validateFile({ name: longName, type: 'application/x-msdownload', size: 10 })).toEqual({
+      ok: false,
+      reason: 'invalid_type',
+    });
+    expect(validateFile({ name: `${'a'.repeat(252)}.pdf`, type: 'application/pdf', size: 10485761 })).toEqual({
+      ok: false,
+      reason: 'too_large',
+    });
+  });
+
   it('[INS-13] a file the browser gives no type is declared with the type of its extension', () => {
     const cases: Array<[string, string]> = [
       ['foto.jpg', 'image/jpeg'],

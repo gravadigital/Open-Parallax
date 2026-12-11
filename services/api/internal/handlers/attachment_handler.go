@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/charmbracelet/log"
 	"github.com/gin-gonic/gin"
@@ -25,6 +26,11 @@ import (
 // maxAttachmentDescriptionLength bounds the optional description a participant
 // can attach to their submission, to keep it a caption rather than a document.
 const maxAttachmentDescriptionLength = 1000
+
+// maxOriginalNameLength bounds the original file name of a proposal, in characters (runes) and
+// without its leading and trailing spaces (INS-05, DEC-33): the name is served back in the
+// Content-Disposition header of the download.
+const maxOriginalNameLength = 255
 
 // multipartFormAllowance is what an upload request may carry besides the file: the description
 // (up to 1000 bytes), the file name and the multipart boundaries and headers. A request bigger
@@ -309,10 +315,13 @@ func (h *AttachmentHandler) UploadAttachment(c *gin.Context) {
 		return
 	}
 
-	// Security: Validate filename to prevent path traversal
-	cleanFilename := filepath.Base(header.Filename)
-	if cleanFilename != header.Filename || strings.Contains(cleanFilename, "..") {
-		h.log.Warn("suspicious filename detected", "original", header.Filename, "cleaned", cleanFilename)
+	// The name is stored without its leading and trailing spaces and up to 255 characters
+	// (INS-05, INS-E11); it must not be a path either.
+	trimmedFilename := strings.TrimSpace(header.Filename)
+	cleanFilename := filepath.Base(trimmedFilename)
+	if trimmedFilename == "" || utf8.RuneCountInString(trimmedFilename) > maxOriginalNameLength ||
+		cleanFilename != trimmedFilename || strings.Contains(cleanFilename, "..") {
+		h.log.Warn("invalid filename", "length", utf8.RuneCountInString(header.Filename))
 		c.JSON(http.StatusBadRequest, gin.H{
 			"error": "Invalid filename",
 			"code":  "INVALID_FILENAME",

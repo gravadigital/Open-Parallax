@@ -142,6 +142,41 @@ func TestGetStoredResults_ProposalsWithoutPositionOnlyForWhoeverSeesTheDetail(t 
 		assert.NotContains(t, ranking[0].(map[string]interface{}), "adjustment")
 	})
 
+	t.Run("[RES-05][DEC-30] the owner of a proposal nobody voted on sees the ranked proposals and theirs complete, and no other proposal without position", func(t *testing.T) {
+		s := newTestHandlerSet()
+		e := newResultsEvent()
+		s.eventRepo.addEvent(e)
+		sc := storedWithExclusion(s, e.ID)
+
+		data, raw := storedResultsAs(t, s, e.ID, sc.unv.ParticipantID, participant.RoleParticipant)
+
+		assert.NotContains(t, data, "global_ranking")
+		assert.NotContains(t, data, "total_votes")
+		assert.NotContains(t, raw, sc.excluded.AttachmentID.String())
+		ranking := data["adjusted_ranking"].([]interface{})
+		require.Len(t, ranking, 3)
+		own := ranking[2].(map[string]interface{})
+		assert.Equal(t, sc.unv.AttachmentID.String(), own["attachment_id"])
+		assert.Equal(t, true, own["unevaluated"])
+		assert.EqualValues(t, 0, own["adjusted_rank"])
+		assert.NotContains(t, own, "excluded")
+	})
+
+	t.Run("[RES-05][DEC-30] when no proposal has a position, whoever does not see the detail gets an empty G′, not a missing one", func(t *testing.T) {
+		s := newTestHandlerSet()
+		e := newResultsEvent()
+		s.eventRepo.addEvent(e)
+		sc := storedWithExclusion(s, e.ID)
+		sc.stored.AdjustedRanking = vote.AttachmentResultSlice{sc.unv, sc.excluded}
+
+		data, _ := storedResultsAs(t, s, e.ID, uuid.Nil, "")
+
+		ranking, ok := data["adjusted_ranking"].([]interface{})
+		require.True(t, ok, "adjusted_ranking must be a list: %v", data["adjusted_ranking"])
+		assert.Empty(t, ranking)
+		assert.EqualValues(t, 4, data["total_participants"])
+	})
+
 	t.Run("[RES-05] the event author and the admins see G, the total of evaluations and why each proposal has no position", func(t *testing.T) {
 		for name, viewer := range map[string]struct {
 			author bool

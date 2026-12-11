@@ -1076,6 +1076,7 @@ export const es = {
     rankingFinal: 'Ranking final',
     stats: '{participants} participantes · {evaluations}',
     statsParticipants: '{participants} participantes',
+    noPositions: 'Ninguna propuesta tiene posición en el ranking.',
     you: 'Tú',
     evaluations: plural({ one: '{count} evaluación', other: '{count} evaluaciones' }),
     loading: 'Cargando resultados…',

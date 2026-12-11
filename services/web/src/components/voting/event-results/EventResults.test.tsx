@@ -234,9 +234,18 @@ describe('EventResults', () => {
     expect(screen.queryByRole('alert')).toBeNull();
     unmount();
 
-    getResults.mockResolvedValueOnce({ ...results, adjusted_ranking: [] });
-    renderWithProviders(<EventResults eventId="e-1" currentUserId={null} />);
-    expect(await screen.findByText('Los resultados todavía no están disponibles.')).toBeInTheDocument();
+    expect(recalculate).not.toHaveBeenCalled();
+  });
+
+  it('[RES-05][RES-09] con los resultados publicados y ninguna propuesta con posición, muestra el ranking vacío con la cantidad de participantes', async () => {
+    getResults.mockResolvedValueOnce({ ...results, global_ranking: undefined, total_votes: undefined, adjusted_ranking: [] });
+    const onLoaded = jest.fn();
+    renderWithProviders(<EventResults eventId="e-1" currentUserId="u-7" onLoaded={onLoaded} />);
+    expect(await screen.findByText('Ranking final')).toBeInTheDocument();
+    expect(screen.getByText('5 participantes')).toBeInTheDocument();
+    expect(screen.getByText('Ninguna propuesta tiene posición en el ranking.')).toBeInTheDocument();
+    expect(screen.queryByText('Los resultados todavía no están disponibles.')).not.toBeInTheDocument();
+    expect(onLoaded).toHaveBeenCalled();
     expect(recalculate).not.toHaveBeenCalled();
   });
 

@@ -1076,6 +1076,7 @@ export const en: Catalog = {
     rankingFinal: 'Final ranking',
     stats: '{participants} participants · {evaluations}',
     statsParticipants: '{participants} participants',
+    noPositions: 'No proposal has a position in the ranking.',
     you: 'You',
     evaluations: plural({ one: '{count} review', other: '{count} reviews' }),
     loading: 'Loading results…',

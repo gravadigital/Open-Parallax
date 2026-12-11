@@ -39,7 +39,8 @@ type User struct {
 	PasswordHash           *string    `json:"-" gorm:"column:password_hash"`
 	GoogleID               *string    `json:"google_id,omitempty" gorm:"column:google_id;uniqueIndex"`
 	Role                   Role       `json:"role" gorm:"type:varchar(20);not null;default:'participant'"`
-	PasswordResetToken     *string    `json:"-" gorm:"column:password_reset_token;uniqueIndex"`
+	// The recovery link: only the SHA-256 hash of its token is stored (GAR-22), one per account.
+	PasswordResetTokenHash *string    `json:"-" gorm:"column:password_reset_token_hash;uniqueIndex"`
 	PasswordResetExpiresAt *time.Time `json:"-" gorm:"column:password_reset_expires_at"`
 	// EmailVerifiedAt is when the email was verified: with the verification link, with Google or
 	// with the password reset link (ACC-13, ACC-15). Nil while unverified.
@@ -114,37 +115,51 @@ func (u *User) SetPassword(password string) error {
 	return nil
 }
 
+// absentPasswordHash is what an account without a password is compared against, so a sign-in
+// attempt costs the same whether the account has a password or not (ACC-E4, DEC-24).
+var absentPasswordHash, _ = bcrypt.GenerateFromPassword([]byte("no password"), bcrypt.DefaultCost)
+
 // CheckPassword verifies if the provided password matches the hash
 func (u *User) CheckPassword(password string) bool {
 	if u.PasswordHash == nil || *u.PasswordHash == "" {
+		_ = bcrypt.CompareHashAndPassword(absentPasswordHash, []byte(password))
 		return false
 	}
 	err := bcrypt.CompareHashAndPassword([]byte(*u.PasswordHash), []byte(password))
 	return err == nil
 }
 
-// GeneratePasswordResetToken genera un token seguro y establece su expiración (1 hora).
+// GeneratePasswordResetToken returns a new random token for the recovery link (32 bytes, hex),
+// valid for 1 hour (CRED-03), and keeps on the account only its hash: the token itself is never
+// stored (GAR-22).
 func (u *User) GeneratePasswordResetToken() (string, error) {
 	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {
 		return "", fmt.Errorf("failed to generate reset token: %w", err)
 	}
 	token := hex.EncodeToString(b)
+	hash := HashPasswordResetToken(token)
 	expires := time.Now().Add(1 * time.Hour)
-	u.PasswordResetToken = &token
+	u.PasswordResetTokenHash = &hash
 	u.PasswordResetExpiresAt = &expires
 	return token, nil
 }
 
-// ClearPasswordResetToken elimina el token de reset tras su uso.
+// HashPasswordResetToken is the SHA-256 hash, in hex, under which a reset token is stored and
+// looked up (GAR-22).
+func HashPasswordResetToken(token string) string {
+	return hashToken(token)
+}
+
+// ClearPasswordResetToken consumes the reset link after its use.
 func (u *User) ClearPasswordResetToken() {
-	u.PasswordResetToken = nil
+	u.PasswordResetTokenHash = nil
 	u.PasswordResetExpiresAt = nil
 }
 
-// IsPasswordResetTokenValid verifica que el token no haya expirado.
+// IsPasswordResetTokenValid tells whether the account has a reset link that has not expired.
 func (u *User) IsPasswordResetTokenValid() bool {
-	return u.PasswordResetToken != nil &&
+	return u.PasswordResetTokenHash != nil &&
 		u.PasswordResetExpiresAt != nil &&
 		time.Now().Before(*u.PasswordResetExpiresAt)
 }
@@ -167,6 +182,11 @@ func NewEmailVerificationToken() (token, hash string, err error) {
 
 // HashEmailVerificationToken is the SHA-256 hash, in hex, under which a verification token is stored.
 func HashEmailVerificationToken(token string) string {
+	return hashToken(token)
+}
+
+// hashToken is how every link token is stored: its SHA-256 hash in hex, never the token.
+func hashToken(token string) string {
 	sum := sha256.Sum256([]byte(token))
 	return hex.EncodeToString(sum[:])
 }
@@ -184,11 +204,6 @@ func (u *User) UpdateRole(newRole Role) error {
 // IsAdmin checks if the user has admin role
 func (u *User) IsAdmin() bool {
 	return u.Role == RoleAdmin
-}
-
-// IsParticipant checks if the user has participant role
-func (u *User) IsParticipant() bool {
-	return u.Role == RoleParticipant
 }
 
 // Validate checks if the user data is valid
@@ -214,57 +229,6 @@ func (u *User) GetID() uuid.UUID {
 
 func (u *User) GetName() string {
 	return u.Name
-}
-
-// TODO: Permission management methods by role
-// These methods should be implemented to handle role-based permissions
-
-// CanCreateEvent checks if user can create events
-func (u *User) CanCreateEvent() bool {
-	return u.IsAdmin()
-}
-
-// CanManageParticipants checks if user can manage event participants
-func (u *User) CanManageParticipants() bool {
-	return u.IsAdmin()
-}
-
-// CanVote checks if user can participate in voting
-func (u *User) CanVote() bool {
-	return u.IsParticipant() || u.IsAdmin()
-}
-
-// CanViewResults checks if user can view voting results
-// TODO: Implement result viewing permission logic
-func (u *User) CanViewResults() bool {
-	// TODO: Define which roles can view results
-	return true // Placeholder: everyone can view results
-}
-
-// CanModifyVotingConfiguration checks if user can modify voting settings
-func (u *User) CanModifyVotingConfiguration() bool {
-	return u.IsAdmin()
-}
-
-// HasPermission checks if user has a specific permission
-// TODO: Implement a comprehensive permission system
-func (u *User) HasPermission(permission string) bool {
-	// TODO: Implement permission checking logic
-	// This could integrate with a more sophisticated RBAC system
-	switch permission {
-	case "create_event":
-		return u.CanCreateEvent()
-	case "manage_participants":
-		return u.CanManageParticipants()
-	case "vote":
-		return u.CanVote()
-	case "view_results":
-		return u.CanViewResults()
-	case "modify_voting_config":
-		return u.CanModifyVotingConfiguration()
-	default:
-		return false // TODO: Define default permission behavior
-	}
 }
 
 // UserWithEventRole represents a user with their role in a specific event

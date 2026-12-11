@@ -199,15 +199,6 @@ func TestGetEventAttachments_HiddenInCreation(t *testing.T) {
 	assert.JSONEq(t, `{"data":[],"count":0}`, w.Body.String())
 }
 
-func TestGetEventAttachments_UnknownEventStillReturnsEmptyList(t *testing.T) {
-	s := newTestAttachmentHandlerSet()
-	missing := &event.Event{ID: uuid.New()}
-
-	w := performAs(t, http.MethodGet, s.handler.GetEventAttachments, eventParams(missing), "", nil, uuid.New(), participant.RoleParticipant)
-	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-	assert.JSONEq(t, `{"data":[],"count":0}`, w.Body.String())
-}
-
 func TestGetVotingStatistics_HiddenInCreation(t *testing.T) {
 	s := newTestHandlerSet()
 	draft := newDraftEvent(uuid.New())

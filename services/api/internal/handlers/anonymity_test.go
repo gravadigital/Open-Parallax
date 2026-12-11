@@ -219,16 +219,14 @@ func TestGetEventAttachments_RequiresUserInContext(t *testing.T) {
 	assert.Equal(t, "UNAUTHORIZED", resp["code"])
 }
 
-func TestGetEventAttachments_UnknownEventReturnsEmptyList(t *testing.T) {
+func TestGetEventAttachments_UnknownEventIsNotFound(t *testing.T) {
 	s := newTestHandlerSet()
 	h, _ := attachmentHandlerOver(s)
 
 	w := listAttachments(h, uuid.New(), uuid.New(), participant.RoleParticipant)
 
-	require.Equal(t, http.StatusOK, w.Code)
-	resp := jsonBody(t, w)
-	assert.Equal(t, float64(0), resp["count"])
-	assert.Empty(t, resp["data"])
+	require.Equal(t, http.StatusNotFound, w.Code)
+	assert.Equal(t, "EVENT_NOT_FOUND", jsonBody(t, w)["code"])
 }
 
 // TestAnonymity_EvaluatorNeverSeesAuthorship walks the three endpoints an evaluator uses and

@@ -18,5 +18,16 @@ export default defineConfig({
     trace: 'retain-on-failure',
   },
   outputDir: '/tmp/playwright-results',
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  projects: [
+    { name: 'chromium', use: { ...devices['Desktop Chrome'] }, testIgnore: /rate-limits\.spec\.ts/ },
+    // Its client uses the attempt limits up on purpose (ACC-E25 to ACC-E27). Every test is a
+    // client of its own (tests/fixtures.ts), so it does not need to; it runs after everything
+    // else so the suite ends, as `_jflow/prd/architecture/testing.md` tells it, with the limits.
+    {
+      name: 'access-limits',
+      use: { ...devices['Desktop Chrome'] },
+      testMatch: /rate-limits\.spec\.ts/,
+      dependencies: ['chromium'],
+    },
+  ],
 });

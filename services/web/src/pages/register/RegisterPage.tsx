@@ -87,7 +87,10 @@ const RegisterPage: React.FC = () => {
         refs.password.current?.focus();
       } else {
         // ACC-E21: el email de verificación no se pudo enviar y la cuenta no se creó.
-        setFormError(scopedMessageKeyForError(err, ['INVALID_PAYLOAD', 'EMAIL_SEND_ERROR'], 'auth.register.error'));
+        // ACC-E26: demasiados intentos del cliente; la cuenta no se creó.
+        setFormError(
+          scopedMessageKeyForError(err, ['INVALID_PAYLOAD', 'EMAIL_SEND_ERROR', 'TOO_MANY_REQUESTS'], 'auth.register.error')
+        );
         setFormData((prev) => ({ ...prev, password: '' }));
       }
     } finally {

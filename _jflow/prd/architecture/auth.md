@@ -6,7 +6,7 @@
 |---|---|---|---|---|---|---|
 | CRED-01 | Sesión (JWT HS256 con `user_id`, `email`, `role` y el momento de emisión en milisegundos, firmado con `JWT_SECRET`) | api | Al crear la cuenta, iniciar sesión, o entrar con Google | 24 horas; no se renueva | Deja de valer al definir la contraseña con el enlace de recuperación o al vincular Google a la cuenta; la api lo comprueba en cada pedido consultando la cuenta (GAR-20) | #639 |
 | CRED-02 | Contraseña (hash bcrypt) | el usuario | Al crear la cuenta o por el enlace de recuperación | Sin vencimiento | Se reemplaza con el enlace de recuperación, y se borra al vincular Google a la cuenta por su email (ACC-04) | #645 |
-| CRED-03 | Enlace de recuperación (token aleatorio de 32 bytes) | api | Al pedir recuperar la contraseña, por email | 1 hora; un solo uso | Se consume al usarse; uno nuevo reemplaza al anterior | initial |
+| CRED-03 | Enlace de recuperación (token aleatorio de 32 bytes, guardado como hash) | api | Al pedir recuperar la contraseña, por email | 1 hora; un solo uso | Se consume al usarse; uno nuevo reemplaza al anterior | #651 |
 | CRED-04 | Token de acceso de Google | Google | En la web, con el flujo implícito de Google | El de Google | El de Google | initial |
 | CRED-05 | Enlace de verificación del email (token aleatorio de al menos 128 bits, guardado como hash) | api | Al crear la cuenta con email y contraseña o al pedir otro, por email | **Vencimiento del enlace de verificación**; un solo uso | Se consume al usarse; uno nuevo reemplaza al anterior | #639 |
 

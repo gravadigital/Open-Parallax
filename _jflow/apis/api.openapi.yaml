@@ -2,7 +2,7 @@ openapi: 3.0.3
 
 info:
   title: OpenParallax API
-  version: 1.6.0
+  version: 1.15.0
   description: |
     API de OpenParallax, plataforma de asignación de recursos escasos por revisión distribuida entre pares.
 
@@ -21,6 +21,8 @@ info:
     El servicio **no tiene una forma de error uniforme**. Conviven cuatro:
 
     - `ApiError` — `{error, code, details?}` — la de los handlers. `error` es el mensaje.
+      `details` solo trae el detalle de validación de los datos recibidos (ACC-E1, EVE-E1,
+      VOT-E5, VOT-E21); ninguna respuesta de error trae el texto de un error interno (NFR-04).
     - `MiddlewareError` — `{error, message}` — la de los middlewares de auth y permisos.
       Acá `error` es el **código**: es la inversa de `ApiError`. Aparece en todo endpoint
       protegido antes de entrar al handler.
@@ -39,8 +41,26 @@ info:
     Los endpoints públicos de eventos usan `OptionalJWTAuthMiddleware`: si llega un
     `Authorization` válido identifican al usuario; si falta o es inválido siguen como
     anónimo (nunca responden 401 por esto). Un evento en `creation` responde
-    `404 EVENT_NOT_FOUND` a quien no sea su autor ni `admin`, salvo `GET /distributed-results`,
-    que responde 403 con `current_stage`.
+    `404 EVENT_NOT_FOUND` a quien no sea su autor ni `admin`.
+
+    ## Eventos en `creation` ajenos (EVE-E22, DEC-26)
+
+    Para quien no es su autor ni `admin`, un evento en `creation` responde en **toda** operación
+    exactamente lo mismo que un evento inexistente (mismo status y mismo cuerpo,
+    `404 EVENT_NOT_FOUND`), antes de controlar el permiso y la etapa. El orden es: formato de los
+    identificadores (`400`, EVE-E21) → el evento existe y se puede ver (`RequireEventOwner` en la
+    gestión, `RequireVisibleEvent` antes de `RequireSelfParticipant` al subir la propuesta, ver la
+    asignación y enviar el ranking, o el handler) → permiso → etapa. En las operaciones del propio
+    inscrito (subir la propuesta, ver la asignación, enviar el ranking, guardar y ver el borrador)
+    el formato lo controla primero `RequireWellFormedIDs`: un identificador del evento vacío o mal
+    formado responde `400 INVALID_EVENT_ID` (forma `ApiError`) a cualquiera, y uno del participante
+    `400 BAD_REQUEST` (forma `MiddlewareError`), sin buscar el evento. El borrador de voto no busca
+    el evento: después de `RequireSelfParticipant` (INS-E18, que no depende del evento), uno oculto y
+    uno inexistente responden igual porque ninguno tiene asignación (`404 ASSIGNMENT_NOT_FOUND`,
+    VOT-E9). La
+    única señal que queda es el
+    nombre: crear o renombrar un evento con el nombre de uno oculto responde
+    `409 DUPLICATE_EVENT_NAME` (EVE-04, EVE-E7).
 
 servers:
   - url: http://localhost:8080
@@ -106,7 +126,7 @@ paths:
     post:
       operationId: createUser
       x-requirements: [ACC-01, ACC-07, ACC-09, NOT-12, GAR-21]
-      x-origin: '#639'
+      x-origin: '#652'
       tags: [participant]
       summary: Registrar usuario
       description: |
@@ -114,6 +134,7 @@ paths:
         envío de emails habilitado, el email de verificación (NOT-12) se manda dentro del pedido
         y la cuenta solo queda creada si se envió (GAR-21); si falla, `500 EMAIL_SEND_ERROR` y la
         cuenta no se crea. Con el envío deshabilitado la cuenta se crea sin verificar y sin enlace.
+        Sujeta al **límite de intentos de registro** por cliente (ACC-E26): todo intento cuenta.
       security: []
       requestBody:
         required: true
@@ -146,6 +167,12 @@ paths:
           x-failure: [ACC-E3]
           description: '`EMAIL_ALREADY_EXISTS`'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
+        '429':
+          x-failure: [ACC-E26]
+          description: '`TOO_MANY_REQUESTS` — el cliente superó el **límite de intentos de registro**; con `Retry-After`'
+          headers:
+            Retry-After: { schema: { type: integer }, description: Segundos hasta el próximo minuto del cliente }
+          content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '500':
           x-failure: [ACC-E14, ACC-E21]
           description: '`CREATION_ERROR`, `TOKEN_GENERATION_ERROR`, `EMAIL_SEND_ERROR` (el email de verificación no se pudo enviar: la cuenta no se crea)'
@@ -155,9 +182,14 @@ paths:
     post:
       operationId: authenticateUser
       x-requirements: [ACC-02]
-      x-origin: initial
+      x-origin: '#643'
       tags: [participant]
       summary: Login
+      description: |
+        Sujeta al **límite de intentos de inicio de sesión** por cliente (ACC-E25): todo intento
+        cuenta, con la contraseña correcta o no. Un email sin cuenta, una contraseña incorrecta y
+        una cuenta sin contraseña (de Google o creada al inscribirse) reciben exactamente la misma
+        respuesta (ACC-E4, DEC-24).
       security: []
       requestBody:
         required: true
@@ -185,11 +217,14 @@ paths:
           description: '`INVALID_PAYLOAD`'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '401':
-          x-failure: [ACC-E4, ACC-E5, ACC-E6]
-          description: |
-            `INVALID_CREDENTIALS` — usuario inexistente o password incorrecta.
-            `OAUTH_ACCOUNT_NO_PASSWORD` — cuenta de Google sin password local.
-            `ACCOUNT_NO_PASSWORD` — cuenta creada al inscribirse en un evento, todavía sin password.
+          x-failure: [ACC-E4]
+          description: '`INVALID_CREDENTIALS` — el email no tiene cuenta, la contraseña no es la suya, o la cuenta no tiene contraseña; la misma respuesta en los tres casos'
+          content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
+        '429':
+          x-failure: [ACC-E25]
+          description: '`TOO_MANY_REQUESTS` — el cliente superó el **límite de intentos de inicio de sesión**; con `Retry-After`'
+          headers:
+            Retry-After: { schema: { type: integer }, description: Segundos hasta el próximo minuto del cliente }
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '500':
           x-failure: [ACC-E14]
@@ -199,13 +234,17 @@ paths:
   /api/v1/users/forgot-password:
     post:
       operationId: requestPasswordReset
-      x-requirements: [ACC-05]
-      x-origin: initial
+      x-requirements: [ACC-05, GAR-22]
+      x-origin: '#643'
       tags: [participant]
       summary: Solicitar recuperación de password
       description: |
-        Responde `200` aunque el email no exista, para no permitir enumeración de usuarios.
-        También responde `200` si falla el envío del mail.
+        Responde `200` aunque el email no exista, para no permitir enumeración de usuarios, y no
+        espera el envío del email: se guarda el enlace, se responde y el email sale en segundo
+        plano (ACC-05, DEC-24). Si el envío falla o está deshabilitado, la respuesta es la misma y
+        la falla queda solo en el log (ACC-E28). El token del enlace se guarda como hash (GAR-22):
+        solo el email lo lleva en claro. Sujeta al **límite de intentos de recuperación** por
+        cliente (ACC-E27): todo intento cuenta.
       security: []
       requestBody:
         required: true
@@ -231,6 +270,12 @@ paths:
           x-failure: [ACC-E1]
           description: '`INVALID_PAYLOAD` (sin `details`)'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
+        '429':
+          x-failure: [ACC-E27]
+          description: '`TOO_MANY_REQUESTS` — el cliente superó el **límite de intentos de recuperación**; con `Retry-After`'
+          headers:
+            Retry-After: { schema: { type: integer }, description: Segundos hasta el próximo minuto del cliente }
+          content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '500':
           x-failure: [ACC-E14]
           description: '`TOKEN_GENERATION_ERROR`, `DB_ERROR`'
@@ -239,13 +284,14 @@ paths:
   /api/v1/users/reset-password:
     post:
       operationId: resetPassword
-      x-requirements: [ACC-06, ACC-09, ACC-15, INV-15, GAR-20]
-      x-origin: '#639'
+      x-requirements: [ACC-06, ACC-09, ACC-15, INV-15, GAR-20, GAR-22]
+      x-origin: '#652'
       tags: [participant]
       summary: Definir nueva password con token
       description: |
         En la misma escritura que guarda la contraseña, el email de la cuenta queda verificado
-        (ACC-15) y las sesiones emitidas antes dejan de valer (INV-15, GAR-20).
+        (ACC-15) y las sesiones emitidas antes dejan de valer (INV-15, GAR-20). El token se busca
+        por su hash (GAR-22).
       security: []
       requestBody:
         required: true
@@ -828,7 +874,7 @@ paths:
     patch:
       operationId: updateEvent
       x-requirements: [EVE-05, EVE-13]
-      x-origin: initial
+      x-origin: '#654'
       tags: [event]
       summary: Editar datos del evento
       description: |
@@ -838,9 +884,9 @@ paths:
         Si el body trae **solo** `cover_color`, se acepta en cualquier etapa y
         aunque el evento esté pausado o cancelado. Con cualquier otro campo rige la regla de etapa.
 
-        `RequireEventOwner` corre antes del handler: para un no-admin y un evento inexistente
-        responde la forma B `404 { error: NOT_FOUND }`, no `EVENT_NOT_FOUND`; un `admin` llega
-        al `404 EVENT_NOT_FOUND` del handler.
+        `RequireEventOwner` corre antes del handler: para un no-admin, un evento inexistente o
+        en `creation` ajeno responde `404 EVENT_NOT_FOUND` (EVE-E22), y uno que puede ver pero no
+        es suyo, `403 FORBIDDEN`; un `admin` llega al `404 EVENT_NOT_FOUND` del handler.
       parameters:
         - $ref: '#/components/parameters/EventId'
       requestBody:
@@ -854,7 +900,7 @@ paths:
                 name: { type: string, minLength: 3, maxLength: 200 }
                 description: { type: string, minLength: 10, maxLength: 2000 }
                 organizer: { type: string, maxLength: 200 }
-                max_participants: { type: integer, minimum: 1, maximum: 100, description: 'No puede ser menor a los inscriptos' }
+                max_participants: { type: integer, minimum: 1, maximum: 100, description: 'No puede ser menor a los inscritos' }
                 cover_color: { $ref: '#/components/schemas/CoverColor' }
       responses:
         '200':
@@ -879,7 +925,7 @@ paths:
           x-failure: [EVE-E20]
         '404':
           x-failure: [EVE-E22]
-          description: '`EVENT_NOT_FOUND`, `NOT_FOUND` (evento inexistente, del middleware de permisos)'
+          description: '`EVENT_NOT_FOUND`: evento inexistente o en `creation` ajeno (también del middleware de permisos, EVE-E22)'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '409':
           x-failure: [EVE-E7, EVE-E9]
@@ -961,7 +1007,7 @@ paths:
         no sea la del autor, que no esté inscrita, que tenga el email verificado (leído de la
         base, GAR-19) y que haya cupo (20 por defecto si el evento no define uno).
 
-        Efectos: notificación `registration_confirmed` al inscripto y
+        Efectos: notificación `registration_confirmed` al inscrito y
         `participant_registered` (agregada por evento mientras no se lea) al autor. Un evento
         en `creation` ajeno responde 404.
       parameters:
@@ -1016,7 +1062,7 @@ paths:
     patch:
       operationId: updateEventStage
       x-requirements: [EVE-06, EVE-07, EVE-13, VOT-02, VOT-03, VOT-04, VOT-05, RES-01, GAR-17]
-      x-origin: '#658'
+      x-origin: '#654'
       tags: [event]
       summary: Avanzar la etapa del evento
       description: |
@@ -1134,7 +1180,7 @@ paths:
           x-failure: [EVE-E20]
         '404':
           x-failure: [EVE-E22]
-          description: '`EVENT_NOT_FOUND`, `NOT_FOUND` (evento inexistente, del middleware de permisos)'
+          description: '`EVENT_NOT_FOUND`: evento inexistente o en `creation` ajeno (también del middleware de permisos, EVE-E22)'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '409':
           x-failure: [RES-E6]
@@ -1149,10 +1195,10 @@ paths:
     patch:
       operationId: postponeStageDeadline
       x-requirements: [EVE-08, EVE-13]
-      x-origin: initial
+      x-origin: '#654'
       tags: [event]
       summary: Actualizar fecha estimada de fin de una etapa
-      description: 'Solo posponer. Efecto: email existente + notificación `deadline_changed` a los inscriptos.'
+      description: 'Solo posponer. Efecto: email existente + notificación `deadline_changed` a los inscritos.'
       parameters:
         - $ref: '#/components/parameters/EventId'
       requestBody:
@@ -1207,7 +1253,7 @@ paths:
           x-failure: [EVE-E20]
         '404':
           x-failure: [EVE-E22]
-          description: '`EVENT_NOT_FOUND`, `NOT_FOUND` (evento inexistente, del middleware de permisos)'
+          description: '`EVENT_NOT_FOUND`: evento inexistente o en `creation` ajeno (también del middleware de permisos, EVE-E22)'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '500':
           x-failure: [EVE-E23]
@@ -1218,10 +1264,10 @@ paths:
     patch:
       operationId: cancelEvent
       x-requirements: [EVE-10, EVE-13]
-      x-origin: initial
+      x-origin: '#654'
       tags: [event]
       summary: Cancelar el evento
-      description: 'Sin body. Operación irreversible. Efecto: email existente + notificación `event_cancelled` a los inscriptos.'
+      description: 'Sin body. Operación irreversible. Efecto: email existente + notificación `event_cancelled` a los inscritos.'
       parameters:
         - $ref: '#/components/parameters/EventId'
       responses:
@@ -1253,7 +1299,7 @@ paths:
           x-failure: [EVE-E20]
         '404':
           x-failure: [EVE-E22]
-          description: '`EVENT_NOT_FOUND`, `NOT_FOUND` (evento inexistente, del middleware de permisos)'
+          description: '`EVENT_NOT_FOUND`: evento inexistente o en `creation` ajeno (también del middleware de permisos, EVE-E22)'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '409':
           x-failure: [EVE-E15]
@@ -1268,7 +1314,7 @@ paths:
     patch:
       operationId: toggleEventPause
       x-requirements: [EVE-09, EVE-13]
-      x-origin: initial
+      x-origin: '#654'
       tags: [event]
       summary: Pausar o reanudar el evento
       description: |
@@ -1278,7 +1324,7 @@ paths:
         Nota: `data.name` y `data.stage` se leen del objeto previo al update.
 
         Efecto: al pausar (no al reanudar), email existente + notificación
-        `event_paused` a los inscriptos.
+        `event_paused` a los inscritos.
       parameters:
         - $ref: '#/components/parameters/EventId'
       responses:
@@ -1313,7 +1359,7 @@ paths:
           x-failure: [EVE-E20]
         '404':
           x-failure: [EVE-E22]
-          description: '`EVENT_NOT_FOUND`, `NOT_FOUND` (evento inexistente, del middleware de permisos)'
+          description: '`EVENT_NOT_FOUND`: evento inexistente o en `creation` ajeno (también del middleware de permisos, EVE-E22)'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '409':
           x-failure: [EVE-E16]
@@ -1328,7 +1374,7 @@ paths:
     get:
       operationId: listEventParticipants
       x-requirements: [INS-04]
-      x-origin: '#639'
+      x-origin: '#654'
       tags: [event]
       summary: Listar participantes del evento
       description: |
@@ -1376,7 +1422,7 @@ paths:
           x-failure: [INS-E23]
         '404':
           x-failure: [EVE-E22]
-          description: '`EVENT_NOT_FOUND`, `NOT_FOUND` (evento inexistente, del middleware de permisos)'
+          description: '`EVENT_NOT_FOUND`: evento inexistente o en `creation` ajeno (también del middleware de permisos, EVE-E22)'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '500':
           x-failure: [INS-E19]
@@ -1386,8 +1432,8 @@ paths:
   /api/v1/events/{event_id}/participant/{participant_id}/attachment:
     post:
       operationId: uploadProposal
-      x-requirements: [INS-05]
-      x-origin: '#641'
+      x-requirements: [INS-05, INS-11]
+      x-origin: '#715'
       tags: [attachment]
       summary: Subir la propuesta de un participante
       description: |
@@ -1395,6 +1441,19 @@ paths:
         nombre, tampoco el autor del evento ni un `admin` (INS-E18, DEC-11). Una sola propuesta por participante por evento (INV-13): una segunda subida, también
         la segunda de dos simultáneas, responde `409 DUPLICATE_ATTACHMENT` (GAR-16). El creador del evento no
         puede subir propuestas.
+
+        **Tipo por contenido (INS-11):** el tipo se reconoce en los bytes del archivo, no en el
+        `Content-Type` de la parte `file`: JPG, PNG, GIF, WebP y PDF por su firma inicial; DOCX, un
+        ZIP cuyo `[Content_Types].xml` declara el documento principal de Word; DOC, un archivo
+        compuesto OLE2 con la entrada de directorio `WordDocument`; TXT, sin bytes de control
+        binarios (0x00-0x08, 0x0B, 0x0E-0x1A, 0x1C-0x1F) o con BOM de UTF-16. El reconocido tiene que
+        ser igual al declarado; es el que se guarda, se devuelve en `mime_type` y se sirve al
+        descargar. Un archivo vacío solo controla el tipo declarado (INS-E20).
+
+        **Tamaño (INS-E10):** el cuerpo del pedido admite `MAX_FILE_SIZE` más 64 KiB para la
+        descripción y el resto del formulario. Un pedido cuyo `Content-Length` supera eso se
+        rechaza sin leer el cuerpo (con `Expect: 100-continue` el cliente ni lo envía); uno sin
+        `Content-Length` deja de leerse al pasar el límite.
       parameters:
         - $ref: '#/components/parameters/EventId'
         - $ref: '#/components/parameters/ParticipantId'
@@ -1441,24 +1500,27 @@ paths:
         '400':
           x-failure: [INS-E18, EVE-E21, INS-E7, INS-E8, INS-E9, INS-E10, INS-E11]
           description: |
-            `BAD_REQUEST` (forma `{error, message}`, del middleware de permisos: identificador del
-            participante con formato inválido), `INVALID_EVENT_ID`,
+            `INVALID_EVENT_ID` (identificador del evento vacío o mal formado, antes de buscar el
+            evento y del permiso, para cualquiera: EVE-E21), `BAD_REQUEST` (forma `{error, message}`:
+            identificador del participante vacío o mal formado, también antes de buscar el evento),
             `INVALID_EVENT_STAGE` (+ `current_stage`), `NO_FILE`,
-            `DESCRIPTION_TOO_LONG`, `FILE_TOO_LARGE` (+ `max_size` string, `received_size` int),
-            `INVALID_FILE_TYPE` (+ `received_type`, `allowed_types` con descripciones
-            legibles y orden no determinístico), `INVALID_FILENAME`
-            `BAD_REQUEST` (id con formato inválido, del middleware de permisos).
+            `DESCRIPTION_TOO_LONG`, `FILE_TOO_LARGE` (+ `max_size` string; `received_size` int: el
+            tamaño del archivo o, si la subida se corta antes de recibirla, el `Content-Length` del
+            pedido; ausente si el pedido no lo anuncia),
+            `INVALID_FILE_TYPE` (+ `received_type`: el tipo declarado; `detected_type`: el reconocido
+            en el contenido, `null` si no es ninguno de los permitidos; `allowed_types` con
+            descripciones legibles y orden no determinístico), `INVALID_FILENAME`.
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '401':
           $ref: '#/components/responses/MiddlewareUnauthorized'
           x-failure: [ACC-E13]
         '403':
           x-failure: [INS-E3, INS-E12, INS-E13, INS-E18]
-          description: '`EVENT_PAUSED`, `CREATOR_CANNOT_UPLOAD`, `NOT_REGISTERED`; `FORBIDDEN` (forma `{error, message}`, del middleware de permisos) cuando quien sube no es el participante, también para el autor y un admin'
+          description: '`EVENT_PAUSED`, `CREATOR_CANNOT_UPLOAD`, `NOT_REGISTERED`; `FORBIDDEN` (forma `{error, message}`, del middleware de permisos) cuando quien sube no es el participante, también para el autor y un admin, sobre un evento que puede ver (uno inexistente o en `creation` ajeno responde antes 404, EVE-E22)'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '404':
           x-failure: [EVE-E22, INS-E14]
-          description: '`EVENT_NOT_FOUND`, `PARTICIPANT_NOT_FOUND`'
+          description: '`EVENT_NOT_FOUND` (evento inexistente o en `creation` ajeno, antes de mirar la etapa), `PARTICIPANT_NOT_FOUND`'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '409':
           x-failure: [INS-E15]
@@ -1473,19 +1535,18 @@ paths:
     get:
       operationId: listEventProposals
       x-requirements: [INS-08]
-      x-origin: initial
+      x-origin: '#654'
       tags: [attachment]
       summary: Listar propuestas del evento
       description: |
-        No valida la existencia del evento: uno inexistente devuelve `200` con `data: []`; un
-        `event_id` con formato inválido responde `500 RETRIEVAL_ERROR`.
+        Un evento inexistente o en `creation` ajeno responde `404 EVENT_NOT_FOUND` (EVE-E22); un
+        `event_id` con formato inválido, `400 INVALID_EVENT_ID` (EVE-E21).
 
         Los nombres de campo difieren de los de la subida: acá `original_name` y `file_size`,
         allá `filename` y `size`.
 
         **Anonimato:** el autor del evento y un `admin` reciben todas las propuestas;
-        cualquier otro usuario recibe solo las propias. Un evento en `creation` ajeno responde
-        404.
+        cualquier otro usuario recibe solo las propias.
       parameters:
         - $ref: '#/components/parameters/EventId'
       responses:
@@ -1514,20 +1575,24 @@ paths:
         '401':
           $ref: '#/components/responses/MiddlewareUnauthorized'
           x-failure: [ACC-E13]
+        '400':
+          x-failure: [EVE-E21]
+          description: '`INVALID_EVENT_ID`'
+          content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '404':
           x-failure: [EVE-E22]
-          description: '`EVENT_NOT_FOUND` — el evento existe, está en `creation` y quien consulta no es su autor ni `admin`'
+          description: '`EVENT_NOT_FOUND` — el evento no existe, o está en `creation` y quien consulta no es su autor ni `admin`'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '500':
-          x-failure: [INS-E19, EVE-E21]
+          x-failure: [INS-E19]
           description: '`RETRIEVAL_ERROR`'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
 
   /api/v1/attachments/{attachment_id}/download:
     get:
       operationId: downloadProposal
-      x-requirements: [INS-09]
-      x-origin: initial
+      x-requirements: [INS-09, INS-12]
+      x-origin: '#648'
       tags: [attachment]
       summary: Descargar una propuesta
       description: |
@@ -1538,16 +1603,34 @@ paths:
         **Anonimato:** para el evaluador, `Content-Disposition` usa un nombre neutro
         `propuesta-{n}.{ext}` (n = posición en `attachment_ids`), nunca el nombre original.
 
+        **Descarga segura (INS-12):** siempre `Content-Disposition: attachment`; el `Content-Type` es
+        el tipo permitido guardado (`application/octet-stream` si no fuera uno permitido; las
+        propuestas guardadas antes de 1.10.0 conservan el tipo declarado al subirlas, que ya era
+        uno permitido) y `X-Content-Type-Options: nosniff`.
+
         Si la copia del stream falla a mitad de camino, la respuesta queda truncada con el
         `200` ya enviado.
       parameters:
         - $ref: '#/components/parameters/AttachmentId'
       responses:
         '200':
-          description: |
-            Contenido binario del archivo. Headers: `Content-Disposition: attachment;
-            filename="<nombre original>"` (o `propuesta-{n}.{ext}` para el evaluador),
-            `Content-Type`, `Content-Length`.
+          description: Contenido binario del archivo
+          headers:
+            Content-Disposition:
+              description: |
+                `attachment; filename="<nombre>"` (nombre original, o `propuesta-{n}.{ext}` para el
+                evaluador). Si el nombre tiene caracteres fuera del ASCII imprimible, comillas o
+                barras invertidas, `filename` lleva una forma ASCII con `_` en su lugar y se agrega
+                `filename*=UTF-8''<nombre codificado>` (RFC 6266 / RFC 8187) con el nombre exacto.
+              schema: { type: string, example: "attachment; filename=\"informe _final_.pdf\"; filename*=UTF-8''informe%20%22final%22.pdf" }
+            Content-Type:
+              description: Tipo permitido guardado; `application/octet-stream` si no fuera uno permitido
+              schema: { type: string }
+            X-Content-Type-Options:
+              description: Siempre `nosniff`
+              schema: { type: string, enum: [nosniff] }
+            Content-Length:
+              schema: { type: integer }
           content:
             application/octet-stream:
               schema: { type: string, format: binary }
@@ -1613,7 +1696,7 @@ paths:
     get:
       operationId: previewVotingConfiguration
       x-requirements: [VOT-01]
-      x-origin: initial
+      x-origin: '#715'
       tags: [vote]
       summary: Vista previa del reparto para abrir la votación
       description: |
@@ -1633,7 +1716,7 @@ paths:
                   data:
                     type: object
                     properties:
-                      participants_count: { type: integer, description: Inscriptos }
+                      participants_count: { type: integer, description: Inscritos }
                       participants_with_proposal: { type: integer, description: 'k' }
                       can_open_voting: { type: boolean, description: 'k >= 3' }
                       min_m: { type: integer }
@@ -1648,8 +1731,8 @@ paths:
                           non_evaluator_sanction: { type: string, example: exclusion }
                           non_evaluator_penalty: { type: integer, example: 10 }
         '400':
-          x-failure: [EVE-E21, INS-E18]
-          description: '`INVALID_EVENT_ID` (para un admin, del handler), `BAD_REQUEST` (id con formato inválido, del middleware de permisos)'
+          x-failure: [EVE-E21]
+          description: '`BAD_REQUEST` (forma `{error, message}`: identificador del evento con formato inválido, del middleware de permisos); para un admin, `INVALID_EVENT_ID` o `MISSING_EVENT_ID`, del handler'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '401':
           $ref: '#/components/responses/MiddlewareUnauthorized'
@@ -1659,7 +1742,7 @@ paths:
           x-failure: [EVE-E20]
         '404':
           x-failure: [EVE-E22]
-          description: '`EVENT_NOT_FOUND`, `NOT_FOUND` (evento inexistente, del middleware de permisos)'
+          description: '`EVENT_NOT_FOUND`: evento inexistente o en `creation` ajeno (también del middleware de permisos, EVE-E22)'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '500':
           x-failure: [VOT-E20]
@@ -1670,7 +1753,7 @@ paths:
     get:
       operationId: getVotingConfiguration
       x-requirements: [VOT-11]
-      x-origin: initial
+      x-origin: '#654'
       tags: [vote]
       summary: Configuración de votación aplicada al evento
       description: |
@@ -1714,11 +1797,12 @@ paths:
           $ref: '#/components/responses/MiddlewareForbidden'
           x-failure: [EVE-E20]
         '404':
-          x-failure: [VOT-E15]
+          x-failure: [VOT-E15, EVE-E22]
           description: |
             `CONFIG_NOT_FOUND` — el evento todavía no abrió la votación (o, para un admin, el
             evento no existe: el middleware no lo busca). Para quien no es admin, un evento
-            inexistente lo responde el middleware con `NOT_FOUND`.
+            inexistente o en `creation` ajeno lo responde el middleware con `EVENT_NOT_FOUND`
+            (EVE-E22).
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '500':
           x-failure: [VOT-E20]
@@ -1727,7 +1811,7 @@ paths:
     post:
       operationId: createVotingConfiguration
       x-requirements: [VOT-12, VOT-04]
-      x-origin: '#642'
+      x-origin: '#654'
       tags: [vote]
       summary: Configurar los parámetros de votación
       deprecated: true
@@ -1830,7 +1914,7 @@ paths:
           x-failure: [VOT-E19]
         '404':
           x-failure: [EVE-E22]
-          description: '`EVENT_NOT_FOUND`, `NOT_FOUND` (evento inexistente, del middleware de permisos)'
+          description: '`EVENT_NOT_FOUND`: evento inexistente o en `creation` ajeno (también del middleware de permisos, EVE-E22)'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '409':
           x-failure: [VOT-E16]
@@ -1845,7 +1929,7 @@ paths:
     post:
       operationId: generateAssignments
       x-requirements: [VOT-12, VOT-05]
-      x-origin: '#642'
+      x-origin: '#654'
       tags: [vote]
       summary: Generar las asignaciones de evaluación
       deprecated: true
@@ -1905,7 +1989,7 @@ paths:
           x-failure: [VOT-E19]
         '404':
           x-failure: [EVE-E22, VOT-E15]
-          description: '`EVENT_NOT_FOUND`, `CONFIG_NOT_FOUND`, `NOT_FOUND` (evento inexistente, del middleware de permisos)'
+          description: '`EVENT_NOT_FOUND` (evento inexistente o en `creation` ajeno, también del middleware de permisos, EVE-E22), `CONFIG_NOT_FOUND`'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '409':
           x-failure: [VOT-E17]
@@ -1920,7 +2004,7 @@ paths:
     get:
       operationId: getAssignment
       x-requirements: [VOT-06]
-      x-origin: '#641'
+      x-origin: '#715'
       tags: [vote]
       summary: Obtener la asignación de un participante
       description: |
@@ -1929,7 +2013,7 @@ paths:
 
         Payload construido explícitamente: **anónimo**, sin autor ni nombre original de
         cada propuesta y sin campos internos (`quality_score`, `expertise_match_score`,
-        `conflict_of_interest`). Un inscripto sin asignación recibe `404 NO_ASSIGNMENT`.
+        `conflict_of_interest`). Un inscrito sin asignación recibe `404 NO_ASSIGNMENT`.
       parameters:
         - $ref: '#/components/parameters/EventId'
         - $ref: '#/components/parameters/ParticipantId'
@@ -1945,19 +2029,19 @@ paths:
                   event_name: { type: string }
                   participant_id: { type: string, format: uuid, description: El propio evaluador }
         '400':
-          x-failure: [INS-E18, VOT-E7]
-          description: Parámetros faltantes, o el evento no está en `voting` ni `results` (+ `current_stage`), `BAD_REQUEST` (id con formato inválido, del middleware de permisos)
+          x-failure: [EVE-E21, INS-E18, VOT-E7]
+          description: '`INVALID_EVENT_ID` (forma ApiError: identificador del evento vacío o mal formado, antes de buscar el evento y del permiso, para cualquiera); `BAD_REQUEST` (forma `{error, message}`: identificador del participante vacío o mal formado, también antes de buscar el evento); el evento no está en `voting` ni `results` (+ `current_stage`)'
           content: { application/json: { schema: { $ref: '#/components/schemas/LegacyError' } } }
         '401':
           $ref: '#/components/responses/MiddlewareUnauthorized'
           x-failure: [ACC-E13]
         '403':
           x-failure: [VOT-E8, INS-E18]
-          description: 'El participante no está registrado en el evento (VOT-E8); `FORBIDDEN` (forma `{error, message}`, del middleware de permisos) cuando quien pide no es el participante, también para el autor y un admin (INS-E18)'
+          description: 'El participante no está registrado en el evento (VOT-E8); `FORBIDDEN` (forma `{error, message}`, del middleware de permisos) cuando quien pide no es el participante, también para el autor y un admin (INS-E18), sobre un evento que puede ver (uno inexistente o en `creation` ajeno responde antes 404, EVE-E22)'
           content: { application/json: { schema: { $ref: '#/components/schemas/LegacyError' } } }
         '404':
           x-failure: [EVE-E22, VOT-E9]
-          description: 'Evento inexistente; `NO_ASSIGNMENT` si el participante no tiene asignación (forma ApiError)'
+          description: '`EVENT_NOT_FOUND`: evento inexistente o en `creation` ajeno, antes de mirar la etapa; `NO_ASSIGNMENT` si el participante no tiene asignación'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '500':
           x-failure: [VOT-E20]
@@ -1967,8 +2051,8 @@ paths:
   /api/v1/events/{event_id}/participants/{participant_id}/ranking-votes:
     post:
       operationId: submitRanking
-      x-requirements: [VOT-08]
-      x-origin: '#641'
+      x-requirements: [VOT-08, GAR-23]
+      x-origin: '#717'
       tags: [vote]
       summary: Enviar el ranking de evaluación
       description: |
@@ -1985,6 +2069,14 @@ paths:
         después del otro; los triggers mantienen `is_completed` y `vote_count`) y la respuesta
         trae `replaced: true`.
         Fuera de `voting` responde 400.
+
+        **Envío durante la publicación (GAR-23):** la misma transacción que guarda los votos
+        bloquea antes la fila del evento en modo compartido (`FOR SHARE`) y vuelve a comprobar
+        ahí que siga en `voting`; la publicación (`updateEventStage` a `results`) la bloquea en
+        exclusiva (GAR-17). Un ranking que se estaba guardando cuando el autor publica se guarda
+        antes del cálculo y cuenta; uno que llega mientras se publica espera a que termine y
+        responde el mismo 400 de etapa incorrecta, con `current_stage: results`, sin guardar nada.
+        Nunca queda guardado después de calculados los resultados.
 
         Efecto: notificación `ranking_submitted` al participante.
 
@@ -2024,22 +2116,25 @@ paths:
                   votes_count: { type: integer }
                   replaced: { type: boolean, description: 'true si reemplazó un ranking anterior' }
         '400':
-          x-failure: [VOT-E14, VOT-E10, VOT-E11, INS-E18]
+          x-failure: [EVE-E21, VOT-E14, VOT-E10, VOT-E11, INS-E18]
           description: |
-            Payload inválido, etapa incorrecta, `assignment_id` que no corresponde,
-            rangos duplicados o no consecutivos, propuesta no asignada o de otro evento.
-            `BAD_REQUEST` (id con formato inválido, del middleware de permisos).
+            `INVALID_EVENT_ID` (forma ApiError: identificador del evento vacío o mal formado, antes
+            de buscar el evento y del permiso, para cualquiera); `BAD_REQUEST` (forma
+            `{error, message}`: identificador del participante vacío o mal formado, también antes de
+            buscar el evento). Sin código: payload inválido, etapa incorrecta, `assignment_id` que
+            no corresponde, rangos duplicados o no consecutivos, propuesta no asignada o de otro
+            evento.
           content: { application/json: { schema: { $ref: '#/components/schemas/LegacyError' } } }
         '401':
           $ref: '#/components/responses/MiddlewareUnauthorized'
           x-failure: [ACC-E13]
         '403':
           x-failure: [VOT-E8, INS-E18]
-          description: 'El participante no está registrado en el evento (VOT-E8); `FORBIDDEN` (forma `{error, message}`, del middleware de permisos) cuando quien pide no es el participante, también para el autor y un admin (INS-E18)'
+          description: 'El participante no está registrado en el evento (VOT-E8); `FORBIDDEN` (forma `{error, message}`, del middleware de permisos) cuando quien pide no es el participante, también para el autor y un admin (INS-E18), sobre un evento que puede ver (uno inexistente o en `creation` ajeno responde antes 404, EVE-E22)'
           content: { application/json: { schema: { $ref: '#/components/schemas/LegacyError' } } }
         '404':
           x-failure: [EVE-E22, VOT-E12]
-          description: Evento, asignación o propuesta inexistente
+          description: '`EVENT_NOT_FOUND` (forma ApiError): evento inexistente o en `creation` ajeno, antes de mirar la etapa; asignación o propuesta inexistente (forma LegacyError)'
           content: { application/json: { schema: { $ref: '#/components/schemas/LegacyError' } } }
         '500':
           x-failure: [VOT-E20]
@@ -2050,7 +2145,7 @@ paths:
     put:
       operationId: saveVoteDraft
       x-requirements: [VOT-07]
-      x-origin: '#641'
+      x-origin: '#715'
       tags: [vote]
       summary: Guardar borrador del ranking
       description: |
@@ -2100,8 +2195,8 @@ paths:
                       updated_at: { type: string, format: date-time }
                   code: { type: string, example: DRAFT_SAVED }
         '400':
-          x-failure: [VOT-E14, INS-E18]
-          description: '`INVALID_EVENT_ID`, `INVALID_PAYLOAD`, `INVALID_ATTACHMENT_ID`; `BAD_REQUEST` (identificador del participante con formato inválido, del middleware de permisos)'
+          x-failure: [EVE-E21, VOT-E14, INS-E18]
+          description: '`INVALID_EVENT_ID` (identificador del evento vacío o mal formado, antes del permiso, para cualquiera), `INVALID_PAYLOAD`, `INVALID_ATTACHMENT_ID`; `BAD_REQUEST` (forma `{error, message}`: identificador del participante vacío o mal formado)'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '401':
           $ref: '#/components/responses/MiddlewareUnauthorized'
@@ -2110,8 +2205,8 @@ paths:
           $ref: '#/components/responses/MiddlewareForbidden'
           x-failure: [INS-E18]
         '404':
-          x-failure: [VOT-E9]
-          description: '`ASSIGNMENT_NOT_FOUND`'
+          x-failure: [VOT-E9, EVE-E22]
+          description: '`ASSIGNMENT_NOT_FOUND`: el participante no tiene asignación; también para un evento inexistente o en `creation` ajeno, que el borrador no busca (EVE-E22)'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '500':
           x-failure: [VOT-E20]
@@ -2121,7 +2216,7 @@ paths:
     get:
       operationId: getVoteDraft
       x-requirements: [VOT-07]
-      x-origin: '#641'
+      x-origin: '#715'
       tags: [vote]
       summary: Recuperar el borrador guardado
       description: 'Solo el propio participante: el autor del evento y un admin reciben `403 FORBIDDEN` (INS-E18, DEC-11). Un `404 DRAFT_NOT_FOUND` es la respuesta esperada cuando aún no hay borrador.'
@@ -2153,8 +2248,8 @@ paths:
                       created_at: { type: string, format: date-time }
                       updated_at: { type: string, format: date-time }
         '400':
-          x-failure: [INS-E18]
-          description: '`BAD_REQUEST` (identificador del participante con formato inválido, del middleware de permisos)'
+          x-failure: [EVE-E21, VOT-E14, INS-E18]
+          description: '`INVALID_EVENT_ID` (identificador del evento vacío o mal formado, antes del permiso, para cualquiera); `BAD_REQUEST` (forma `{error, message}`: identificador del participante vacío o mal formado)'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '401':
           $ref: '#/components/responses/MiddlewareUnauthorized'
@@ -2163,8 +2258,8 @@ paths:
           $ref: '#/components/responses/MiddlewareForbidden'
           x-failure: [INS-E18]
         '404':
-          x-failure: [VOT-E9, VOT-E13]
-          description: '`ASSIGNMENT_NOT_FOUND`, `DRAFT_NOT_FOUND`'
+          x-failure: [VOT-E9, VOT-E13, EVE-E22]
+          description: '`ASSIGNMENT_NOT_FOUND` (también para un evento inexistente o en `creation` ajeno, que el borrador no busca, EVE-E22), `DRAFT_NOT_FOUND`'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '500':
           x-failure: [VOT-E20]
@@ -2175,18 +2270,30 @@ paths:
     get:
       operationId: getResults
       x-requirements: [RES-05]
-      x-origin: initial
+      x-origin: '#653'
       tags: [vote]
       summary: Resultados de la votación distribuida (solo lectura)
       description: |
-        Devuelve el ranking global (`global_ranking`, por puntaje MBC) y el ranking ajustado
-        por el sistema de incentivos (`adjusted_ranking`), que es **el ranking oficial** (DEC-02).
-        El ajuste de cada propuesta (`adjustment`, `adjustment_reason`, `non_evaluator`) deja ver
-        cómo evaluó su autor, así que solo se incluye para la propuesta del usuario autenticado,
-        o para todas si quien pide es el autor del evento o un admin (token opcional). No incluye la calidad Q de los
-        evaluadores (`participant_qualities`): es un endpoint anónimo y el Q de cada persona no
-        es público. `excluded` llega para todas las propuestas, así que quién quedó fuera por
-        no evaluar es público. Un evento en `creation` ajeno no se oculta: responde 403.
+        Devuelve el ranking ajustado por el sistema de incentivos (`adjusted_ranking`), que es
+        **el ranking oficial** (DEC-02), y, solo al autor del evento y a los admins, el ranking
+        global (`global_ranking`, por puntaje MBC) (DEC-29). Lo que se ve depende de quién pide
+        (token opcional):
+
+        - **Autor del evento o admin:** todo, como se guardó: `global_ranking` y
+          `adjusted_ranking` con `global_rank`, `adjustment`, `adjustment_reason`,
+          `non_evaluator`, `unevaluated` y `excluded`.
+        - **Cualquier otro (sin sesión u otra cuenta):** sin `global_ranking`. En
+          `adjusted_ranking`, solo las propuestas con posición, en su orden, con `mbc_score`,
+          `vote_count` y `average_rank` pero sin `global_rank`. Las propuestas sin posición
+          (excluidas por no evaluar o sin votos) no llegan (RES-05, DEC-30), salvo la propia del
+          usuario autenticado, que llega completa al final; la suya con posición también llega
+          completa, en su lugar.
+
+        No incluye la calidad Q de los evaluadores (`participant_qualities`): el Q de cada
+        persona no es público. `total_participants` llega a todos; `total_votes`, solo al autor
+        del evento y a los admins: restándole los votos de las propuestas con posición se
+        deducía cuántos recibieron las que no la tienen (DEC-29). Un evento en `creation` ajeno responde como uno inexistente,
+        `404 EVENT_NOT_FOUND`, antes de mirar la etapa (EVE-E22).
 
         **Solo lectura:** devuelve la fila guardada en `voting_results` (calculada al entrar a
         la etapa `results`, o por `POST .../distributed-results/recalculate`). No escribe ni
@@ -2218,12 +2325,14 @@ paths:
                       event_id: { type: string, format: uuid }
                       global_ranking:
                         type: array
+                        description: Solo para el autor del evento y los admins (DEC-29)
                         items: { $ref: '#/components/schemas/AttachmentResult' }
                       adjusted_ranking:
                         type: array
+                        description: 'Para quien no es el autor ni admin, solo las propuestas con posición y los campos que dice la descripción (RES-05)'
                         items: { $ref: '#/components/schemas/AttachmentResult' }
                       total_participants: { type: integer }
-                      total_votes: { type: integer }
+                      total_votes: { type: integer, description: Solo para el autor del evento y los admins (DEC-29) }
                       attachments_per_evaluator: { type: integer }
                       calculated_at: { type: string, format: date-time }
                       updated_at: { type: string, format: date-time }
@@ -2234,18 +2343,18 @@ paths:
           content: { application/json: { schema: { $ref: '#/components/schemas/LegacyError' } } }
         '403':
           x-failure: [RES-E1]
-          description: Etapa distinta de `results` (+ `current_stage`), también para un evento en `creation` ajeno (no se oculta con 404). Semánticamente debería ser 400.
+          description: Etapa distinta de `results` (+ `current_stage`), de un evento que quien consulta puede ver. Semánticamente debería ser 400.
           content: { application/json: { schema: { $ref: '#/components/schemas/LegacyError' } } }
         '404':
-          x-failure: [RES-E3, RES-E2]
-          description: 'Evento inexistente (`{error}`), o `RESULTS_NOT_CALCULATED` en `error`, con `message` y sin `code`, si todavía no se guardó el ranking'
+          x-failure: [RES-E3, RES-E2, EVE-E22]
+          description: '`EVENT_NOT_FOUND` (forma ApiError): evento inexistente o en `creation` ajeno; o `RESULTS_NOT_CALCULATED` en `error`, con `message` y sin `code`, si todavía no se guardó el ranking'
           content: { application/json: { schema: { $ref: '#/components/schemas/LegacyError' } } }
 
   /api/v1/events/{event_id}/distributed-results/recalculate:
     post:
       operationId: recalculateResults
       x-requirements: [RES-06, RES-02, RES-03, RES-04]
-      x-origin: '#642'
+      x-origin: '#654'
       tags: [vote]
       summary: Recalcular los resultados de la votación
       description: |
@@ -2282,34 +2391,33 @@ paths:
           description: Sin permiso sobre el evento (`MiddlewareError`, `FORBIDDEN`), o etapa distinta de `results` (`LegacyError` + `current_stage`)
           content: { application/json: { schema: { $ref: '#/components/schemas/LegacyError' } } }
         '404':
-          x-failure: [RES-E3, RES-E4]
-          description: Evento o configuración de votación inexistente, `NOT_FOUND` (evento inexistente, del middleware de permisos)
+          x-failure: [RES-E3, RES-E4, EVE-E22]
+          description: Evento o configuración de votación inexistente; para quien no es `admin`, `EVENT_NOT_FOUND` (forma ApiError, del middleware de permisos) si el evento no existe o está en `creation` ajeno
           content: { application/json: { schema: { $ref: '#/components/schemas/LegacyError' } } }
         '500':
           x-failure: [RES-E5]
-          description: Fallo al calcular o guardar los resultados («Failed to calculate results»)
+          description: Fallo al calcular o guardar los resultados («Failed to calculate results»), también cuando ningún evaluador completó su ranking, lo que solo pasa en un evento que llegó a `results` antes de DEC-12 con rankings parciales; el resultado guardado queda como estaba
           content: { application/json: { schema: { $ref: '#/components/schemas/LegacyError' } } }
 
   /api/v1/events/{event_id}/voting-statistics:
     get:
       operationId: getVotingStatistics
       x-requirements: [VOT-10]
-      x-origin: initial
+      x-origin: '#653'
       tags: [vote]
       summary: Estadísticas de avance de la votación
       description: |
-        Progreso de la votación sin recalcular resultados. No comprueba que el evento exista (uno
-        inexistente da estadísticas vacías); un `event_id` que no es UUID responde 500
-        «Failed to get votes». `average_quality_score`, `participants_with_good_quality` y
-        `participants_with_bad_quality` valen siempre 0: `assignments.quality_score` nunca se
-        escribe.
+        Progreso de la votación sin recalcular resultados: sus conteos y quién envió su ranking.
+        **Solo el autor del evento o un `admin`** (`RequireEventOwner`, como el resto de la
+        gestión; VOT-10, DEC-29): sin sesión responde `401` (ACC-E13) y cualquier otra cuenta
+        `403 FORBIDDEN` (EVE-E20). Un evento inexistente o en `creation` ajeno responde
+        `404 EVENT_NOT_FOUND` antes del permiso (EVE-E22); para un admin lo responde el handler,
+        porque el middleware no lo busca. Un `event_id` que no es UUID responde `400`: `BAD_REQUEST`
+        del middleware de permisos, o `INVALID_EVENT_ID` para un admin (EVE-E21).
 
-        Los umbrales de calidad usados acá están **hardcodeados** (≥0.7 bueno, ≤0.3 malo) y no
-        coinciden con los configurables por evento.
-
-        **Público (sin sesión)**: los visitantes anónimos ven el avance de la votación.
-        Un evento en `creation` ajeno responde 404.
-      security: []
+        No informa la calidad de los evaluadores (ni la media ni cuántos son buenos o malos):
+        la calidad Q no se publica (DEC-04); el autor o un `admin` la ve al recalcular los
+        resultados (RES-06).
       parameters:
         - $ref: '#/components/parameters/EventId'
       responses:
@@ -2333,36 +2441,39 @@ paths:
                         description: 'Fracción entre 0 y 1, no porcentaje'
                       attachments_with_votes: { type: integer }
                       unique_voters: { type: integer }
-                      average_quality_score: { type: number, format: double }
-                      participants_with_good_quality: { type: integer }
-                      participants_with_bad_quality: { type: integer }
                       participant_voting_status:
                         type: object
                         additionalProperties: { type: boolean }
-                        description: 'UUID del participante → si ya votó'
+                        description: 'UUID del participante → si ya envió su ranking'
         '400':
           x-failure: [EVE-E21]
-          description: '`event_id` ausente'
+          description: '`BAD_REQUEST` (id con formato inválido, del middleware de permisos); para un admin, `event_id` ausente (`{error}`) o `INVALID_EVENT_ID` (forma ApiError) si no es UUID'
           content: { application/json: { schema: { $ref: '#/components/schemas/LegacyError' } } }
+        '401':
+          $ref: '#/components/responses/MiddlewareUnauthorized'
+          x-failure: [ACC-E13]
+        '403':
+          $ref: '#/components/responses/MiddlewareForbidden'
+          x-failure: [EVE-E20]
         '404':
           x-failure: [EVE-E22]
-          description: '`EVENT_NOT_FOUND` (forma A) — el evento existe, está en `creation` y quien consulta no es su autor ni `admin`'
+          description: '`EVENT_NOT_FOUND` (forma A) — el evento no existe, o está en `creation` y quien consulta no es su autor ni `admin`'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '500':
           x-failure: [VOT-E20]
-          description: Fallo al obtener votos o asignaciones, también con un `event_id` que no es UUID
+          description: Fallo al obtener votos o asignaciones
           content: { application/json: { schema: { $ref: '#/components/schemas/LegacyError' } } }
 
   /api/v1/events/{event_id}/reminders:
     post:
       operationId: sendReminder
       x-requirements: [EVE-11, EVE-13]
-      x-origin: initial
+      x-origin: '#654'
       tags: [event]
       summary: Recordatorio manual a pendientes
       description: |
         Solo el autor o un `admin` (`RequireEventOwner`). `file` solo en `participation`
-        (destinatarios = inscriptos sin propuesta); `vote` solo en `voting` (destinatarios =
+        (destinatarios = inscritos sin propuesta); `vote` solo en `voting` (destinatarios =
         asignaciones sin completar). Envía email en segundo plano y una notificación
         `file_reminder` / `vote_reminder` por destinatario. Orden de validaciones: `event_id`,
         body, evento, pausado o cancelado, etapa, pendientes. `recipients_count` es la cantidad
@@ -2405,7 +2516,7 @@ paths:
           x-failure: [EVE-E20]
         '404':
           x-failure: [EVE-E22]
-          description: '`EVENT_NOT_FOUND`, `NOT_FOUND` (evento inexistente, del middleware de permisos)'
+          description: '`EVENT_NOT_FOUND`: evento inexistente o en `creation` ajeno (también del middleware de permisos, EVE-E22)'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '409':
           x-failure: [EVE-E17, EVE-E18, EVE-E19]
@@ -2413,7 +2524,7 @@ paths:
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '500':
           x-failure: [EVE-E23]
-          description: '`RETRIEVAL_ERROR (falla al leer inscriptos, propuestas o asignaciones)`'
+          description: '`RETRIEVAL_ERROR (falla al leer inscritos, propuestas o asignaciones)`'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
 
   /api/v1/notifications:
@@ -2597,8 +2708,9 @@ components:
         Token ausente, mal formado, inválido o vencido, o emitido antes de que se definiera la
         contraseña con el enlace de recuperación o se vinculara Google a la cuenta (INV-15).
         Emitido por `JWTAuthMiddleware`, que lee la cuenta en cada pedido (GAR-20), con la
-        forma `{error: "UNAUTHORIZED", message: "..."}` — inversa a la de los handlers. Si esa
-        lectura falla responde `500 DB_ERROR` (ACC-E14).
+        forma `{error: "UNAUTHORIZED", message: "..."}` — inversa a la de los handlers. Un token
+        que no se puede leer o validar responde `message: "Invalid token"`, sin el motivo del
+        analizador (NFR-04). Si esa lectura falla responde `500 DB_ERROR` (ACC-E14).
       content:
         application/json:
           schema: { $ref: '#/components/schemas/MiddlewareError' }
@@ -2614,7 +2726,9 @@ components:
       x-failure: [EVE-E20, INS-E18, VOT-E19]
       description: |
         Autenticado pero sin permiso sobre el recurso. Emitido por los middlewares de
-        permisos, con la forma `{error: "FORBIDDEN", message: "..."}`.
+        permisos, con la forma `{error: "FORBIDDEN", message: "..."}`. `RequireEventOwner` lo
+        responde solo sobre un evento que quien llama puede ver: uno inexistente o en `creation`
+        ajeno responde `404 EVENT_NOT_FOUND`, en la forma de los handlers (EVE-E22).
       content:
         application/json:
           schema: { $ref: '#/components/schemas/MiddlewareError' }
@@ -2631,7 +2745,12 @@ components:
         error: { type: string, description: Mensaje legible }
         code: { type: string, description: 'Identificador en SCREAMING_SNAKE' }
         details:
-          description: 'String en casi todos los casos; objeto en `INVALID_STAGE_FOR_EDIT`'
+          description: |
+            Solo el detalle de validación de los datos recibidos (qué campo falta o no cumple su
+            formato o sus límites): string en casi todos los casos; objeto en
+            `INVALID_STAGE_FOR_EDIT`. Nunca el texto de un error interno (de la base, del
+            almacenamiento, del envío de email ni de una librería): una falla interna responde solo
+            `error` y `code`, y el motivo queda en el log (NFR-04)
           oneOf:
             - type: string
             - type: object
@@ -2641,11 +2760,12 @@ components:
       type: object
       description: |
         Forma de error de los middlewares de autenticación y permisos. **`error` contiene el
-        código** y `message` el texto: es la inversa de `ApiError`. Nunca trae `code`.
+        código** y `message` el texto: es la inversa de `ApiError`. Nunca trae `code`. El
+        `message` es fijo: nunca describe por qué el token no se pudo leer o validar (NFR-04).
       properties:
         error:
           type: string
-          enum: [UNAUTHORIZED, FORBIDDEN, BAD_REQUEST, NOT_FOUND]
+          enum: [UNAUTHORIZED, FORBIDDEN, BAD_REQUEST]
         message: { type: string }
       required: [error, message]
 
@@ -2653,7 +2773,7 @@ components:
       type: object
       description: |
         Forma degradada sin `code`, en los endpoints de votación distribuida. Puede sumar
-        claves sueltas como `current_stage` o `details`.
+        claves sueltas como `current_stage` o `details`; un `500` nunca trae `details` (NFR-04).
       properties:
         error: { type: string }
         details: { type: string }
@@ -2838,7 +2958,10 @@ components:
 
     AttachmentResult:
       type: object
-      description: Resultado de una propuesta en el ranking
+      description: |
+        Resultado de una propuesta en el ranking. En el GET público, a quien no es el autor del
+        evento, un admin ni el dueño de la propuesta le llegan solo las propuestas con posición y
+        sin el detalle de los ajustes (ver `getResults`).
       properties:
         attachment_id: { type: string, format: uuid }
         filename: { type: string }
@@ -2848,23 +2971,23 @@ components:
           type: number
           format: double
           description: 'Puntaje Modified Borda Count normalizado en [0,1]'
-        global_rank: { type: integer, description: Posición por puntaje MBC }
-        adjusted_rank: { type: integer, description: 'Posición tras aplicar incentivos por calidad; 0 si `unevaluated` o `excluded`' }
+        global_rank: { type: integer, description: 'Posición por puntaje MBC. Solo con el detalle (autor, admin, dueño)' }
+        adjusted_rank: { type: integer, description: 'Posición tras aplicar incentivos por calidad; 0 = sin posición (`unevaluated` o `excluded`)' }
         vote_count: { type: integer }
         average_rank: { type: number, format: double }
         unevaluated:
           type: boolean
-          description: 'Nadie la votó: sin posición en G ni en G′ (`global_rank` y `adjusted_rank` 0), al final de la lista (se omite si es false)'
+          description: 'Nadie la votó: sin posición en G ni en G′ (`global_rank` y `adjusted_rank` 0), al final de la lista (se omite si es false). Solo con el detalle'
         non_evaluator:
           type: boolean
-          description: Su autor no completó su ranking (se omite si es false)
+          description: Su autor no completó su ranking (se omite si es false). Solo con el detalle
         adjustment:
           type: integer
           description: |
             Puestos que el incentivo movió la propuesta en G' (positivo sube, negativo baja),
             relativo a las propuestas de evaluadores neutros. En el GET público solo llega para la
             propuesta del usuario autenticado, o para todas si es el autor del evento o un admin;
-            el POST de recálculo (organizador) siempre lo trae. Se omite si es 0.
+            el POST de recálculo (autor o admin) siempre lo trae. Se omite si es 0.
         adjustment_reason:
           type: string
           enum: [good_evaluator, bad_evaluator, non_evaluator]
@@ -2874,4 +2997,5 @@ components:
           description: |
             Fuera del ranking ajustado porque su autor no evaluó (sanción `exclusion`). Va al
             final de `adjusted_ranking` con `adjusted_rank` 0; en `global_ranking` conserva su
-            posición, porque los votos que recibió son válidos. Se omite si es false.
+            posición, porque los votos que recibió son válidos. Se omite si es false. Solo con el
+            detalle: a los demás la propuesta no les llega (DEC-30).

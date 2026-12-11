@@ -35,7 +35,7 @@ No hay procesos programados, workers ni colas. Lo único que corre fuera del ped
 |---|---|---|---|---|
 | Migraciones | api | Al arrancar | Aplica las migraciones pendientes (`schema_migrations`). Si una migración borra registros con archivo, borra después sus archivos del almacenamiento; el que no se puede borrar queda en el log (`file of a removed record could not be deleted`, con su clave) y la migración sigue | No existe; si fallan, la api no arranca |
 | Reparación de eventos sin resultados | api | Al arrancar, después de las migraciones | Busca los eventos en Resultados sin resultados guardados (quedaron así antes de #658): calcula y guarda sus resultados, o los devuelve a Votación, con su cierre estimado tal como estaba, si no tienen ningún ranking completo o el cálculo falla. No avisa a nadie. Cada evento queda en el log (`results calculated for an event in results without them` o `event in results without results moved back to voting`, con el evento y el motivo). Una vez reparados no encuentra nada que hacer | No existe; si falla, queda en el log (`failed to repair the events in results without results`) y la api arranca igual |
-| Envío de emails | api | Después de cada cambio de etapa, cancelación, pausa, cambio de cierre o recordatorio | Manda los emails en segundo plano, sin reintento; si la api se reinicia, se pierden | No existe; los fallos quedan en el log |
+| Envío de emails | api | Después de cada cambio de etapa, cancelación, pausa, cambio de cierre o recordatorio, y después de cada pedido de recuperación de contraseña | Manda los emails en segundo plano, sin reintento; si la api se reinicia, se pierden. El de recuperación sale después de responder, para que la respuesta tarde lo mismo exista o no la cuenta (DEC-24); si falla, el usuario no se entera: solo queda en el log (`failed to send password reset email`) | No existe; los fallos quedan en el log |
 | Limpieza de notificaciones | api | Cuando un usuario lista sus notificaciones | Borra las suyas de más de 90 días | No existe |
 
 ## Configuración
@@ -52,7 +52,7 @@ recién falla al usarse. Un número o booleano mal escrito toma su default sin a
 | `GIN_MODE` | api | `release` en producción; `debug` registra la cadena de conexión con la contraseña y el SQL | `debug` (Compose: `release`) |
 | `FRONTEND_URL` | api | Base de los enlaces de los emails | `http://localhost:3000` |
 | `CORS_ALLOW_ORIGINS`, `CORS_ALLOW_METHODS`, `CORS_ALLOW_HEADERS` | api | CORS | `*`, los que usa la web |
-| `MAX_FILE_SIZE` | api | **Tamaño máximo de propuesta**, en bytes | `10485760` (10 MB) |
+| `MAX_FILE_SIZE` | api | **Tamaño máximo de propuesta**, en bytes. Una subida que supera este tamaño más 64 KiB para el resto del formulario se corta sin recibir el resto (#648); un proxy inverso delante de la api tiene que admitir al menos ese tamaño de pedido | `10485760` (10 MB) |
 | `STORAGE_PROVIDER` | api | `s3` o `local` | `local` (Compose: `s3`) |
 | `STORAGE_LOCAL_PATH` | api | Carpeta con `STORAGE_PROVIDER=local` | `./uploads` |
 | `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | api | El almacenamiento S3; el bucket tiene que existir | `http://localhost:3900`, `garage`, `openparallax`, vacío, vacío |
@@ -65,7 +65,10 @@ recién falla al usarse. Un número o booleano mal escrito toma su default sin a
 | `EMAIL_VERIFICATION_TTL_HOURS` | api | **Vencimiento del enlace de verificación** del email, en horas | `24` |
 | `EMAIL_VERIFICATION_RESEND_INTERVAL_SECONDS` | api | **Intervalo entre enlaces de verificación** de una misma cuenta, en segundos | `60` |
 | `EMAIL_VERIFICATION_RATE_LIMIT_PER_MINUTE` | api | **Límite de intentos de verificación** (verificar el email o pedir otro enlace) por cliente y por minuto | `20` |
-| `TRUSTED_PROXIES` | api | IPs o rangos CIDR, separados por comas, de los proxies inversos cuyo `X-Forwarded-For` identifica al cliente en el límite de intentos. Vacío: el cliente es la dirección que se conecta; detrás de un proxy sin configurarlo, todos los clientes comparten el límite | vacío |
+| `LOGIN_RATE_LIMIT_PER_MINUTE` | api | **Límite de intentos de inicio de sesión** por cliente y por minuto; todo intento cuenta, con la contraseña correcta o no | `10` |
+| `REGISTRATION_RATE_LIMIT_PER_MINUTE` | api | **Límite de intentos de registro** (crear una cuenta con email y contraseña) por cliente y por minuto | `5` |
+| `PASSWORD_RECOVERY_RATE_LIMIT_PER_MINUTE` | api | **Límite de intentos de recuperación** (pedir el enlace para recuperar la contraseña) por cliente y por minuto | `3` |
+| `TRUSTED_PROXIES` | api | IPs o rangos CIDR, separados por comas, de los proxies inversos cuyo `X-Forwarded-For` identifica al cliente en los límites de intentos. Vacío: el cliente es la dirección que se conecta; detrás de un proxy sin configurarlo, todos los clientes comparten el límite | vacío |
 | `API_URL` | web (contenedor) | La url de la api como la ve el navegador | vacío (usa `http://localhost:8080`) |
 | `UPLOADS_DIR` | api | Solo se registra en el log | `./uploads` |
 
@@ -77,7 +80,9 @@ correlación en las respuestas.
 - **Logs de la api:** texto en la salida de error, con fecha, nivel y lugar del código (nivel debug
   con `GIN_MODE=debug`), más las líneas de acceso de Gin. El middleware de pedidos registra un
   `request_id`, pero no es único (cambia una vez por segundo) ni se devuelve en la respuesta. Los
-  logs incluyen emails de usuarios.
+  logs no incluyen emails ni nombres de usuarios (una cuenta se identifica por su `user_id`), ni
+  la cadena de conexión a la base, ni los valores de las consultas: con `GIN_MODE=debug` las
+  consultas se registran con sus marcadores (`$1`), sin hashes de contraseñas ni tokens.
 - **Logs de la web:** los de nginx, y una línea al arrancar con la configuración aplicada.
 
 ## Alertas recomendadas
@@ -92,7 +97,7 @@ así que los umbrales son un punto de partida a ajustar con el uso.
 | Latencia | Percentil 95 de la duración de los pedidos, desde el proxy de entrada (la api no publica métricas) | Más de 2 s durante 10 minutos |
 | Proceso que no corrió | No aplica: no hay procesos programados | — |
 | Cola acumulada | No aplica: no hay colas | — |
-| Emails que fallan | Líneas «failed to send email to recipient», «failed to send email verification» o «failed to connect» del servicio de email en el log de la api. Sin email no se pueden crear cuentas con email y contraseña (DEC-19) | Cualquiera |
+| Emails que fallan | Líneas «failed to send email to recipient», «failed to send email verification», «failed to send password reset email» o «failed to connect» del servicio de email en el log de la api. Sin email no se pueden crear cuentas con email y contraseña (DEC-19), y quien pide recuperar la contraseña no se entera de que el enlace no le llegó (ACC-E28) | Cualquiera |
 
 ## Secretos del CI
 
@@ -140,5 +145,8 @@ El despliegue a servidores vive en otro repositorio. Lo que necesita una instala
   `participant` y conservan sus eventos, inscripciones, propuestas y votos; no se les avisa. Sus
   sesiones abiertas siguen valiendo hasta vencer (24 horas), pero ya solo actúan sobre los eventos de
   los que son autoras (DEC-21). Desde ahí la base rechaza escribir `organizer` en `users.role`.
+- Desde #648 la api reconoce el tipo de cada propuesta nueva en su contenido y rechaza la que no
+  coincide con el tipo declarado. Las propuestas ya guardadas no se revisan: se siguen descargando
+  con el tipo con que se guardaron, ahora siempre como adjunto y con `X-Content-Type-Options: nosniff`.
 - El primer usuario se crea desde la web («Crear cuenta»). El rol admin se asigna escribiendo
   `users.role` en la base; es el único rol global además de `participant`.

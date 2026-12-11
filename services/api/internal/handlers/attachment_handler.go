@@ -26,6 +26,11 @@ import (
 // can attach to their submission, to keep it a caption rather than a document.
 const maxAttachmentDescriptionLength = 1000
 
+// multipartFormAllowance is what an upload request may carry besides the file: the description
+// (up to 1000 bytes), the file name and the multipart boundaries and headers. A request bigger
+// than the maximum proposal size plus this allowance is cut without receiving the rest (INS-E10).
+const multipartFormAllowance = 64 * 1024
+
 type AttachmentHandler struct {
 	attachmentRepo postgres.AttachmentRepository
 	eventRepo      postgres.EventRepository
@@ -87,6 +92,21 @@ func respondDuplicateAttachment(c *gin.Context, l *log.Logger, eventID, particip
 	})
 }
 
+// respondFileTooLarge answers INS-E10. size is the size of the file or, when the upload is cut
+// before receiving it, the size the request announces; it is left out when there is none.
+func (h *AttachmentHandler) respondFileTooLarge(c *gin.Context, size int64) {
+	h.log.Warn("file size exceeds limit", "size", size, "max_size", h.config.Upload.MaxFileSize)
+	body := gin.H{
+		"error":    "File size exceeds limit",
+		"code":     "FILE_TOO_LARGE",
+		"max_size": fmt.Sprintf("%d bytes", h.config.Upload.MaxFileSize),
+	}
+	if size > 0 {
+		body["received_size"] = size
+	}
+	c.JSON(http.StatusBadRequest, body)
+}
+
 // UploadAttachment handles POST /api/events/{event_id}/participant/{participant_id}/attachment
 func (h *AttachmentHandler) UploadAttachment(c *gin.Context) {
 	eventID := c.Param("event_id")
@@ -116,14 +136,11 @@ func (h *AttachmentHandler) UploadAttachment(c *gin.Context) {
 		return
 	}
 
-	// Check if event exists and validate its state
-	eventEntity, err := h.eventRepo.GetByID(eventID)
-	if err != nil {
-		h.log.Error("event not found", "event_id", eventID, "error", err)
-		c.JSON(http.StatusNotFound, gin.H{
-			"error": "Event not found",
-			"code":  "EVENT_NOT_FOUND",
-		})
+	// The event must exist and be visible to the caller before its stage is looked at: another's
+	// event in creation answers like a missing one (EVE-E22, INS-E7).
+	eventEntity, ok := visibleEvent(c, h.eventRepo, eventID)
+	if !ok {
+		h.log.Warn("upload to a missing or hidden event", "event_id", eventID)
 		return
 	}
 
@@ -208,14 +225,28 @@ func (h *AttachmentHandler) UploadAttachment(c *gin.Context) {
 		return
 	}
 
+	// Never receive more than the maximum proposal size plus the rest of the form (INS-E10): a
+	// request that announces more is refused before reading its body, and one that does not
+	// announce its size stops being read once it passes the limit.
+	maxRequest := h.config.Upload.MaxFileSize + multipartFormAllowance
+	if c.Request.ContentLength > maxRequest {
+		h.respondFileTooLarge(c, c.Request.ContentLength)
+		return
+	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxRequest)
+
 	// Get the file from the form
 	file, header, err := c.Request.FormFile("file")
 	if err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			h.respondFileTooLarge(c, c.Request.ContentLength)
+			return
+		}
 		h.log.Warn("no file provided in request", "error", err)
 		c.JSON(http.StatusBadRequest, gin.H{
-			"error":   "No file provided",
-			"code":    "NO_FILE",
-			"details": err.Error(),
+			"error": "No file provided",
+			"code":  "NO_FILE",
 		})
 		return
 	}
@@ -233,42 +264,47 @@ func (h *AttachmentHandler) UploadAttachment(c *gin.Context) {
 
 	h.log.Debug("file received", "filename", header.Filename, "size", header.Size, "content_type", header.Header.Get("Content-Type"))
 
-	// Validate file size using configuration
 	if header.Size > h.config.Upload.MaxFileSize {
-		h.log.Warn("file size exceeds limit", "filename", header.Filename, "size", header.Size, "max_size", h.config.Upload.MaxFileSize)
-		c.JSON(http.StatusBadRequest, gin.H{
-			"error":         "File size exceeds limit",
-			"code":          "FILE_TOO_LARGE",
-			"max_size":      fmt.Sprintf("%d bytes", h.config.Upload.MaxFileSize),
-			"received_size": header.Size,
-		})
+		h.respondFileTooLarge(c, header.Size)
 		return
 	}
 
-	// Enhanced file type validation
-	contentType := header.Header.Get("Content-Type")
-	allowedTypes := map[string]string{
-		"image/jpeg":         "JPEG Image",
-		"image/png":          "PNG Image",
-		"image/gif":          "GIF Image",
-		"image/webp":         "WebP Image",
-		"application/pdf":    "PDF Document",
-		"text/plain":         "Text Document",
-		"application/msword": "Word Document",
-		"application/vnd.openxmlformats-officedocument.wordprocessingml.document": "Word Document (DOCX)",
+	// The type is recognized in the content, never taken from what the uploader declares, and it
+	// must be the declared one (INS-11). An empty file has no content to recognize (INS-E20).
+	declaredType := header.Header.Get("Content-Type")
+	var detectedType string
+	if header.Size > 0 {
+		detectedType = attachment.DetectProposalType(file, header.Size)
 	}
-
-	if _, isAllowed := allowedTypes[contentType]; !isAllowed {
-		h.log.Warn("file type not allowed", "filename", header.Filename, "content_type", contentType)
-		allowedList := make([]string, 0, len(allowedTypes))
-		for _, desc := range allowedTypes {
+	if !attachment.IsAllowedProposalType(declaredType) || (header.Size > 0 && detectedType != declaredType) {
+		h.log.Warn("file type not allowed", "declared_type", declaredType, "detected_type", detectedType)
+		allowedList := make([]string, 0, len(attachment.AllowedProposalTypes))
+		for _, desc := range attachment.AllowedProposalTypes {
 			allowedList = append(allowedList, desc)
+		}
+		var detected any
+		if detectedType != "" {
+			detected = detectedType
 		}
 		c.JSON(http.StatusBadRequest, gin.H{
 			"error":         "File type not allowed",
 			"code":          "INVALID_FILE_TYPE",
-			"received_type": contentType,
+			"received_type": declaredType,
+			"detected_type": detected,
 			"allowed_types": allowedList,
+		})
+		return
+	}
+	// The recognized type is the one stored and served; an empty file keeps the declared one.
+	contentType := detectedType
+	if contentType == "" {
+		contentType = declaredType
+	}
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		h.log.Error("failed to rewind the uploaded file", "error", err)
+		c.JSON(http.StatusInternalServerError, gin.H{
+			"error": "Failed to save file to storage",
+			"code":  "FILE_SAVE_ERROR",
 		})
 		return
 	}
@@ -405,21 +441,21 @@ func (h *AttachmentHandler) GetEventAttachments(c *gin.Context) {
 		return
 	}
 
-	// An unknown event keeps answering 200 with an empty list; an existing one in
-	// creation looks nonexistent to anyone but its author and admins.
-	evt, evtErr := h.eventRepo.GetByID(eventID)
-	if evtErr == nil && !eventVisibleTo(c, evt) {
-		respondEventNotFound(c)
+	// A missing event and another's event in creation answer the same 404 (INS-08, EVE-E22).
+	if _, err := uuid.Parse(eventID); err != nil {
+		respondInvalidEventID(c)
+		return
+	}
+	evt, ok := visibleEvent(c, h.eventRepo, eventID)
+	if !ok {
 		return
 	}
 
 	// Only the event author and admins see every proposal (with authorship); anyone else
-	// gets their own. A failed event lookup is treated as "not the author".
-	canSeeAll := false
+	// gets their own.
+	canSeeAll := evt.AuthorID == userID
 	if role, roleErr := auth.GetUserRoleFromContext(c); roleErr == nil && role == participant.RoleAdmin {
 		canSeeAll = true
-	} else if evtErr == nil {
-		canSeeAll = evt.AuthorID == userID
 	}
 
 	attachments, err := h.attachmentRepo.GetByEventID(eventID)
@@ -471,7 +507,7 @@ func (h *AttachmentHandler) DownloadAttachment(c *gin.Context) {
 
 	h.log.Debug("downloading attachment", "attachment_id", attachmentID)
 
-	attachment, err := h.attachmentRepo.GetByID(attachmentID)
+	att, err := h.attachmentRepo.GetByID(attachmentID)
 	if err != nil {
 		h.log.Error("attachment not found for download", "attachment_id", attachmentID, "error", err)
 		c.JSON(http.StatusNotFound, gin.H{
@@ -481,7 +517,7 @@ func (h *AttachmentHandler) DownloadAttachment(c *gin.Context) {
 		return
 	}
 
-	filename, allowed := h.downloadName(c, attachment)
+	filename, allowed := h.downloadName(c, att)
 	if !allowed {
 		h.log.Warn("unauthorized attachment download attempt", "attachment_id", attachmentID)
 		c.JSON(http.StatusForbidden, gin.H{
@@ -493,9 +529,9 @@ func (h *AttachmentHandler) DownloadAttachment(c *gin.Context) {
 
 	// Get file from storage
 	ctx := context.Background()
-	fileReader, err := h.fileStorage.Get(ctx, attachment.FilePath)
+	fileReader, err := h.fileStorage.Get(ctx, att.FilePath)
 	if err != nil {
-		h.log.Error("file not found in storage", "attachment_id", attachmentID, "storage_key", attachment.FilePath, "error", err)
+		h.log.Error("file not found in storage", "attachment_id", attachmentID, "storage_key", att.FilePath, "error", err)
 		c.JSON(http.StatusNotFound, gin.H{
 			"error": "File not found in storage",
 			"code":  "FILE_NOT_FOUND",
@@ -504,10 +540,17 @@ func (h *AttachmentHandler) DownloadAttachment(c *gin.Context) {
 	}
 	defer fileReader.Close()
 
-	// Set appropriate headers for file download
-	c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=\"%s\"", filename))
-	c.Header("Content-Type", attachment.MimeType)
-	c.Header("Content-Length", fmt.Sprintf("%d", attachment.FileSize))
+	// Always an attachment, with the escaped name and the stored allowed type, which the browser
+	// must not second-guess (INS-12). Proposals stored before #648 carry the declared type, which
+	// was already an allowed one (648-AC-01).
+	servedType := att.MimeType
+	if !attachment.IsAllowedProposalType(servedType) {
+		servedType = "application/octet-stream"
+	}
+	c.Header("Content-Disposition", attachmentDisposition(filename))
+	c.Header("Content-Type", servedType)
+	c.Header("X-Content-Type-Options", "nosniff")
+	c.Header("Content-Length", fmt.Sprintf("%d", att.FileSize))
 
 	h.log.Info("serving file download", "attachment_id", attachmentID, "served_as", filename)
 
@@ -649,4 +692,38 @@ func (h *AttachmentHandler) downloadName(c *gin.Context, att *attachment.Attachm
 		return "", false
 	}
 	return neutralFilename(position, att.MimeType), true
+}
+
+// attachmentDisposition builds the Content-Disposition of a download (RFC 6266): always an
+// attachment, with the name quoted in an ASCII form where every character that is not printable
+// ASCII, a quote or a backslash becomes "_", plus the exact name in UTF-8 (RFC 8187) when the two
+// differ. Nothing of the name can end the parameter or the header.
+func attachmentDisposition(name string) string {
+	var fallback strings.Builder
+	for _, r := range name {
+		if r < 0x20 || r > 0x7E || r == '"' || r == '\\' {
+			fallback.WriteByte('_')
+			continue
+		}
+		fallback.WriteRune(r)
+	}
+	if fallback.String() == name {
+		return fmt.Sprintf(`attachment; filename="%s"`, name)
+	}
+	return fmt.Sprintf(`attachment; filename="%s"; filename*=UTF-8''%s`, fallback.String(), encodeRFC8187(name))
+}
+
+// encodeRFC8187 percent-encodes every byte of value that is not an attr-char of RFC 8187.
+func encodeRFC8187(value string) string {
+	const attrChars = "!#$&+-.^_`|~"
+	var out strings.Builder
+	for i := 0; i < len(value); i++ {
+		b := value[i]
+		if ('a' <= b && b <= 'z') || ('A' <= b && b <= 'Z') || ('0' <= b && b <= '9') || strings.IndexByte(attrChars, b) >= 0 {
+			out.WriteByte(b)
+			continue
+		}
+		fmt.Fprintf(&out, "%%%02X", b)
+	}
+	return out.String()
 }

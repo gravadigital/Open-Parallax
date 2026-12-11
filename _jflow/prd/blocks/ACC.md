@@ -5,7 +5,7 @@ surfaces: [Web]
 covers: Crear una cuenta con email o con Google, verificar el email, iniciar sesión, recuperar la contraseña y mantener la sesión
 entities: [Usuario]
 last_requirement: ACC-15
-last_failure: ACC-E24
+last_failure: ACC-E28
 ---
 
 # ACC — Cuentas y acceso
@@ -18,7 +18,7 @@ last_failure: ACC-E24
 | ACC-02 | Un usuario inicia sesión con email y contraseña y recibe una sesión que vale 24 horas, sin renovación | U-02 | initial |
 | ACC-03 | Un visitante entra con su cuenta de Google: si ya tiene cuenta, inicia sesión; si es nueva, elige el nombre que lo identifica (3 a 100 caracteres en la web) y se crea la cuenta, sin contraseña | U-01 | initial |
 | ACC-04 | Al entrar con Google, si no hay una cuenta con esa identidad de Google pero sí una con el mismo email y sin identidad de Google vinculada, la identidad de Google queda vinculada a esa cuenta, se borra la contraseña que tuviera, el email queda verificado y las sesiones abiertas de la cuenta dejan de valer: quien la había definido ya no inicia sesión con ella | — | #639 |
-| ACC-05 | Un usuario pide recuperar la contraseña con su email y recibe por email un enlace que vence en 1 hora y sirve una sola vez; pedir un enlace nuevo deja sin efecto el anterior. La respuesta es la misma exista o no la cuenta, pero si existe tarda lo que tarda el envío del email | U-01 | initial |
+| ACC-05 | Un usuario pide recuperar la contraseña con su email y recibe por email un enlace que vence en 1 hora y sirve una sola vez; pedir un enlace nuevo deja sin efecto el anterior. La respuesta es la misma y no espera el envío del email, que sale en segundo plano: tarda lo mismo exista o no la cuenta | U-01 | #643 |
 | ACC-06 | Con el enlace, el usuario define una contraseña nueva; es también como una cuenta creada al inscribirse en un evento, o una creada con Google, define su primera contraseña (la de Google sigue entrando también con Google). La cuenta queda con el email verificado y las sesiones abiertas de la cuenta dejan de valer | U-01 | #639 |
 | ACC-07 | Toda cuenta nueva tiene el rol global participant; el rol admin solo se asigna escribiendo en la base | — | #642 |
 | ACC-08 | Un usuario con sesión consulta el identificador, nombre, apellido, email, rol y fecha de alta de su propia cuenta; un administrador, los de cualquier usuario | U-02 | #639 |
@@ -37,9 +37,7 @@ last_failure: ACC-E24
 | ACC-E1 | Faltan datos o no cumplen su formato (nombre, email, contraseña de menos de 8 caracteres, token) | `400 INVALID_PAYLOAD`, con el detalle de cada campo (en la recuperación, sin detalle) | initial |
 | ACC-E2 | La contraseña supera los 72 bytes (una de menos de 8 caracteres es ACC-E1) | `400 INVALID_PASSWORD`; la web: «La contraseña no cumple los requisitos. Elige una más segura.» | initial |
 | ACC-E3 | Ya hay una cuenta con ese email (también una creada al inscribirse en un evento) | `409 EMAIL_ALREADY_EXISTS`; la web: «Ya hay una cuenta con este email. Inicia sesión o recupera tu contraseña.» | initial |
-| ACC-E4 | El email no tiene cuenta o la contraseña no es la suya | `401 INVALID_CREDENTIALS`; la web: «El correo o la contraseña no son correctos.» | initial |
-| ACC-E5 | La cuenta tiene una identidad de Google (creada o vinculada con Google) y no tiene contraseña | `401 OAUTH_ACCOUNT_NO_PASSWORD`; la web: «Esta cuenta usa Google para iniciar sesión. Ingresa con Google.» | #645 |
-| ACC-E6 | La cuenta se creó al inscribirse en un evento y todavía no tiene contraseña | `401 ACCOUNT_NO_PASSWORD`; la web: «Esta cuenta todavía no tiene contraseña. Usa «¿La olvidaste?» para crear una.» | initial |
+| ACC-E4 | El email no tiene cuenta, la contraseña no es la suya, o la cuenta no tiene contraseña (es de Google o se creó al inscribirse) | `401 INVALID_CREDENTIALS`, el mismo en los tres casos; la web: «El correo o la contraseña no son correctos. Si entras con Google o aún no tienes contraseña, usa Google o «¿La olvidaste?».» | #643 |
 | ACC-E7 | El enlace de recuperación no existe o ya se usó (en la web, también si el enlace no trae token) | `400 INVALID_RESET_TOKEN`; la web: «El enlace no es válido o venció» | initial |
 | ACC-E8 | El enlace de recuperación venció | `400 EXPIRED_RESET_TOKEN`; la web: «El enlace no es válido o venció» | initial |
 | ACC-E9 | El token de Google es inválido, venció, se emitió para otra aplicación o su email no está verificado | `401 INVALID_GOOGLE_TOKEN` | initial |
@@ -58,3 +56,7 @@ last_failure: ACC-E24
 | ACC-E22 | Se pide otro enlace con el envío de emails deshabilitado | `503 EMAIL_DISABLED`; no se envía nada; la web: «No pudimos enviarte el email. Intenta de nuevo en unos minutos.» | #639 |
 | ACC-E23 | Un usuario que no es administrador consulta los datos de otro usuario | `403 FORBIDDEN` | #639 |
 | ACC-E24 | Un mismo cliente supera el **límite de intentos de verificación** al verificar el email o pedir otro enlace | `429 TOO_MANY_REQUESTS`; no se verifica ni se envía nada | #639 |
+| ACC-E25 | Un mismo cliente supera el **límite de intentos de inicio de sesión** | `429 TOO_MANY_REQUESTS`, con `Retry-After`; no se inicia sesión; la web: «Demasiados intentos. Espera un minuto.» | #650 |
+| ACC-E26 | Un mismo cliente supera el **límite de intentos de registro** | `429 TOO_MANY_REQUESTS`, con `Retry-After`; no se crea la cuenta ni se envía nada; la web: «Demasiados intentos. Espera un minuto.» | #650 |
+| ACC-E27 | Un mismo cliente supera el **límite de intentos de recuperación** | `429 TOO_MANY_REQUESTS`, con `Retry-After`; no se envía nada; la web: «Demasiados intentos. Espera un minuto.» | #650 |
+| ACC-E28 | El email de recuperación no se puede enviar en segundo plano, o el envío está deshabilitado | la respuesta ya fue `200` y no cambia; el enlace queda guardado pero no llega; la falla queda solo en el log, sin avisar al usuario | #643 |

@@ -108,6 +108,10 @@ func main() {
 
 	// One count for verifying the email and asking for another link (ACC-E24).
 	verificationLimiter := ratelimit.New(cfg.EmailVerification.RateLimitPerMinute, time.Minute, time.Now)
+	// One count per client for each access operation (ACC-E25, ACC-E26, ACC-E27).
+	loginLimiter := ratelimit.New(cfg.AccessLimits.LoginPerMinute, time.Minute, time.Now)
+	registrationLimiter := ratelimit.New(cfg.AccessLimits.RegistrationPerMinute, time.Minute, time.Now)
+	recoveryLimiter := ratelimit.New(cfg.AccessLimits.PasswordRecoveryPerMinute, time.Minute, time.Now)
 
 	voteDraftRepo := postgres.NewPostgresVoteDraftRepository(db)
 	voteDraftHandler := handlers.NewVoteDraftHandler(voteDraftRepo, voteRepo)
@@ -128,11 +132,11 @@ func main() {
 		// User management - Public endpoints (no auth required)
 		users := api.Group("/users")
 		{
-			users.POST("", userHandler.CreateUser)                                                 // Register new user (returns JWT)
-			users.POST("/authenticate", userHandler.AuthenticateUser)                              // Login (returns JWT)
-			users.POST("/forgot-password", userHandler.ForgotPassword)                             // Request password reset email
-			users.POST("/reset-password", userHandler.ResetPassword)                               // Set new password with token
-			users.POST("/verify-email", verificationLimiter.Middleware(), userHandler.VerifyEmail) // Verify the email with the link (ACC-13)
+			users.POST("", registrationLimiter.Middleware(), userHandler.CreateUser)                 // Register new user (returns JWT; ACC-E26)
+			users.POST("/authenticate", loginLimiter.Middleware(), userHandler.AuthenticateUser)     // Login (returns JWT; ACC-E25)
+			users.POST("/forgot-password", recoveryLimiter.Middleware(), userHandler.ForgotPassword) // Request password reset email (ACC-E27)
+			users.POST("/reset-password", userHandler.ResetPassword)                                 // Set new password with token
+			users.POST("/verify-email", verificationLimiter.Middleware(), userHandler.VerifyEmail)   // Verify the email with the link (ACC-13)
 		}
 
 		// Google OAuth - Public endpoints (no auth required)
@@ -169,11 +173,11 @@ func main() {
 			eventsPublic.GET("/:event_id", eventHandler.GetEvent)                    // Get event details
 			eventsPublic.GET("/:event_id/share", eventHandler.GetShareableEventInfo) // Get shareable metadata
 
-			// Results are public: visitors can see the final rankings of a
-			// finished event without signing up (RES-05, DEC-09). Read-only —
-			// never recalculates, and only answers in the results stage.
+			// Results are public: visitors can see the official ranking G′ of a
+			// finished event without signing up (RES-05, DEC-29). Read-only —
+			// never recalculates, and only answers in the results stage. The
+			// optional session decides how much detail each viewer gets.
 			eventsPublic.GET("/:event_id/distributed-results", distributedVoteHandler.GetStoredResults)
-			eventsPublic.GET("/:event_id/voting-statistics", distributedVoteHandler.GetVotingStatistics)
 		}
 
 		// Event management - Protected endpoints (require authentication)
@@ -221,8 +225,13 @@ func main() {
 				auth.RequireEventOwner(eventRepo),
 				eventHandler.GetEventParticipants)
 
-			// Upload a proposal - Only the participant themselves (INS-E18)
+			// Upload a proposal - Only the participant themselves (INS-E18). On the participant's own
+			// operations the identifiers' format comes first (EVE-E21); on these three the event
+			// must then exist and be visible before the permission (EVE-E22); the draft never looks
+			// the event up: a missing or hidden one has no assignment (VOT-E9).
 			events.POST("/:event_id/participant/:participant_id/attachment",
+				auth.RequireWellFormedIDs(),
+				auth.RequireVisibleEvent(eventRepo),
 				auth.RequireSelfParticipant(),
 				attachmentHandler.UploadAttachment)
 
@@ -244,6 +253,12 @@ func main() {
 				auth.RequireEventOwner(eventRepo),
 				distributedVoteHandler.GetVotingConfiguration)
 
+			// Voting progress, its counts and who sent their ranking - Only event owner/admin
+			// (VOT-10, DEC-29)
+			events.GET("/:event_id/voting-statistics",
+				auth.RequireEventOwner(eventRepo),
+				distributedVoteHandler.GetVotingStatistics)
+
 			// Generate assignments - Only event owner/admin (VOT-12, VOT-E19)
 			events.POST("/:event_id/generate-assignments",
 				auth.RequireEventOwner(eventRepo),
@@ -251,19 +266,25 @@ func main() {
 
 			// Get participant assignment - Only the participant themselves (INS-E18)
 			events.GET("/:event_id/participants/:participant_id/assignment",
+				auth.RequireWellFormedIDs(),
+				auth.RequireVisibleEvent(eventRepo),
 				auth.RequireSelfParticipant(),
 				distributedVoteHandler.GetParticipantAssignment)
 
 			// Submit ranking votes - Only the participant themselves (INS-E18)
 			events.POST("/:event_id/participants/:participant_id/ranking-votes",
+				auth.RequireWellFormedIDs(),
+				auth.RequireVisibleEvent(eventRepo),
 				auth.RequireSelfParticipant(),
 				distributedVoteHandler.SubmitRankingVotes)
 
 			// Vote draft - save/restore partial ranking selections before submit; only the participant themselves (INS-E18)
 			events.PUT("/:event_id/participants/:participant_id/vote-draft",
+				auth.RequireWellFormedIDs(),
 				auth.RequireSelfParticipant(),
 				voteDraftHandler.SaveDraft)
 			events.GET("/:event_id/participants/:participant_id/vote-draft",
+				auth.RequireWellFormedIDs(),
 				auth.RequireSelfParticipant(),
 				voteDraftHandler.GetDraft)
 
@@ -286,8 +307,12 @@ func main() {
 
 	log.Info("Starting OpenParallax API server", "port", cfg.Server.Port)
 
+	// Never the connection string: it carries the password (#646).
 	log.Debug("Configuration",
-		"database_url", cfg.GetDatabaseURL(),
+		"database_host", cfg.DB.Host,
+		"database_port", cfg.DB.Port,
+		"database_name", cfg.DB.Name,
+		"database_user", cfg.DB.User,
 		"uploads_dir", cfg.Upload.Dir,
 		"gin_mode", cfg.Server.GinMode,
 	)

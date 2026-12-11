@@ -70,6 +70,14 @@ type Config struct {
 		RateLimitPerMinute    int // límite de intentos de verificación, per client
 	}
 
+	// AccessLimits are the attempts per client and minute on signing in, creating an account and
+	// asking to recover the password (ACC-E25, ACC-E26, ACC-E27), counted as ACC-E24 counts.
+	AccessLimits struct {
+		LoginPerMinute            int // límite de intentos de inicio de sesión
+		RegistrationPerMinute     int // límite de intentos de registro
+		PasswordRecoveryPerMinute int // límite de intentos de recuperación
+	}
+
 	Google struct {
 		ClientID string
 		// Endpoints used to verify access tokens. They default to Google's and are
@@ -130,6 +138,9 @@ func Load() *Config {
 	config.EmailVerification.TTLHours = int(getEnvAsInt64("EMAIL_VERIFICATION_TTL_HOURS", 24))
 	config.EmailVerification.ResendIntervalSeconds = int(getEnvAsInt64("EMAIL_VERIFICATION_RESEND_INTERVAL_SECONDS", 60))
 	config.EmailVerification.RateLimitPerMinute = int(getEnvAsInt64("EMAIL_VERIFICATION_RATE_LIMIT_PER_MINUTE", 20))
+	config.AccessLimits.LoginPerMinute = int(getEnvAsInt64("LOGIN_RATE_LIMIT_PER_MINUTE", 10))
+	config.AccessLimits.RegistrationPerMinute = int(getEnvAsInt64("REGISTRATION_RATE_LIMIT_PER_MINUTE", 5))
+	config.AccessLimits.PasswordRecoveryPerMinute = int(getEnvAsInt64("PASSWORD_RECOVERY_RATE_LIMIT_PER_MINUTE", 3))
 	config.Google.ClientID = getEnv("GOOGLE_CLIENT_ID", "")
 	config.Google.TokenInfoURL = getEnv("GOOGLE_TOKENINFO_URL", "https://oauth2.googleapis.com/tokeninfo")
 	config.Google.UserInfoURL = getEnv("GOOGLE_USERINFO_URL", "https://www.googleapis.com/oauth2/v3/userinfo")
@@ -152,6 +163,15 @@ func (c *Config) Validate() error {
 	}
 	if c.EmailVerification.RateLimitPerMinute <= 0 {
 		return errors.New("EMAIL_VERIFICATION_RATE_LIMIT_PER_MINUTE must be a whole number greater than 0")
+	}
+	if c.AccessLimits.LoginPerMinute <= 0 {
+		return errors.New("LOGIN_RATE_LIMIT_PER_MINUTE must be a whole number greater than 0")
+	}
+	if c.AccessLimits.RegistrationPerMinute <= 0 {
+		return errors.New("REGISTRATION_RATE_LIMIT_PER_MINUTE must be a whole number greater than 0")
+	}
+	if c.AccessLimits.PasswordRecoveryPerMinute <= 0 {
+		return errors.New("PASSWORD_RECOVERY_RATE_LIMIT_PER_MINUTE must be a whole number greater than 0")
 	}
 	return nil
 }

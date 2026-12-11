@@ -245,3 +245,39 @@ func TestSaveDraft_AcceptsCompletedAssignment(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, saved.Rankings, 2)
 }
+
+func TestGetDraft_RejectsMissingOrMalformedEventID(t *testing.T) {
+	t.Run("[VOT-E14][EVE-E21] viewing the draft with a missing or malformed event id answers 400 INVALID_EVENT_ID", func(t *testing.T) {
+		s := newTestVoteDraftHandlerSet()
+		participantID := uuid.New().String()
+		for _, id := range []string{"", "not-a-uuid"} {
+			w := performAuthedRequest(t, http.MethodGet, s.handler.GetDraft,
+				gin.Params{{Key: "event_id", Value: id}, {Key: "participant_id", Value: participantID}},
+				participantID, nil)
+			assert.Equal(t, http.StatusBadRequest, w.Code, "event id %q", id)
+			assert.Equal(t, "INVALID_EVENT_ID", jsonBody(t, w)["code"], "event id %q", id)
+		}
+	})
+}
+
+func TestSaveDraft_AcceptsAnyPosition(t *testing.T) {
+	t.Run("[VOT-07] the draft is not validated: a position 0 or negative is saved as sent, as the contract says", func(t *testing.T) {
+		s := newTestVoteDraftHandlerSet()
+		eventID := uuid.New()
+		participantID := uuid.New()
+		assignment := vote.NewAssignment(eventID, participantID, []uuid.UUID{uuid.New(), uuid.New()})
+		s.voteRepo.assignments[assignment.ID.String()] = assignment
+		for _, rank := range []int{0, -1} {
+			body := map[string]interface{}{
+				"rankings": []map[string]interface{}{{"attachment_id": assignment.GetAttachmentUUIDs()[0].String(), "rank": rank}},
+			}
+			w := performAuthedRequest(t, http.MethodPut, s.handler.SaveDraft,
+				gin.Params{{Key: "event_id", Value: eventID.String()}, {Key: "participant_id", Value: participantID.String()}},
+				participantID.String(), body)
+			require.Equal(t, http.StatusOK, w.Code, "rank %d: %s", rank, w.Body.String())
+			saved, err := s.draftRepo.GetByAssignmentAndParticipant(assignment.ID, participantID)
+			require.NoError(t, err)
+			assert.Equal(t, rank, saved.Rankings[0].Rank)
+		}
+	})
+}

@@ -16,10 +16,9 @@ type LoginField = 'email' | 'password';
 type InputRef = HTMLInputElement | HTMLTextAreaElement;
 
 const LOGIN_ERROR_CODES = [
-  'INVALID_CREDENTIALS',
-  'OAUTH_ACCOUNT_NO_PASSWORD',
-  'ACCOUNT_NO_PASSWORD',
+  'INVALID_CREDENTIALS', // ACC-E4: one answer for a missing account, a wrong password or no password
   'INVALID_PAYLOAD',
+  'TOO_MANY_REQUESTS', // ACC-E25
 ];
 
 const LoginPage: React.FC = () => {

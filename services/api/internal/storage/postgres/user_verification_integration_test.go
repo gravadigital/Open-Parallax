@@ -269,3 +269,43 @@ func TestCredentialChangesInvalidateSessions(t *testing.T) {
 		assert.False(t, found)
 	})
 }
+
+func TestPasswordResetLinkStoredHashed(t *testing.T) {
+	db := connectUserLinkTestDB(t)
+	repo := NewPostgresUserRepository(db)
+
+	t.Run("[GAR-22] the row holds the hash of the reset token, the token itself finds nothing, and the hash finds the account", func(t *testing.T) {
+		u := newSignUp(t, db)
+		require.NoError(t, repo.CreateWithEmailVerification(u, nil, nil))
+		token, err := u.GeneratePasswordResetToken()
+		require.NoError(t, err)
+		require.NoError(t, repo.SavePasswordResetToken(u))
+
+		var stored []struct{ PasswordResetTokenHash *string }
+		require.NoError(t, db.Raw(`SELECT password_reset_token_hash FROM users WHERE id = ?`, u.ID).Scan(&stored).Error)
+		require.Len(t, stored, 1)
+		require.NotNil(t, stored[0].PasswordResetTokenHash)
+		assert.NotEqual(t, token, *stored[0].PasswordResetTokenHash, "the token of the link is never stored")
+		assert.Equal(t, participant.HashPasswordResetToken(token), *stored[0].PasswordResetTokenHash)
+
+		_, err = repo.GetByResetTokenHash(token)
+		assert.Error(t, err, "what the email carries is not what the database holds")
+		found, err := repo.GetByResetTokenHash(participant.HashPasswordResetToken(token))
+		require.NoError(t, err)
+		assert.Equal(t, u.ID, found.ID)
+	})
+
+	t.Run("[651-AC-02][ACC-E7] consuming the link removes it: the same token finds nothing afterwards", func(t *testing.T) {
+		u := newSignUp(t, db)
+		require.NoError(t, repo.CreateWithEmailVerification(u, nil, nil))
+		token, err := u.GeneratePasswordResetToken()
+		require.NoError(t, err)
+		require.NoError(t, repo.SavePasswordResetToken(u))
+
+		require.NoError(t, u.SetPassword("newpassword123"))
+		require.NoError(t, repo.ClearPasswordResetToken(u, time.Now()))
+
+		_, err = repo.GetByResetTokenHash(participant.HashPasswordResetToken(token))
+		assert.ErrorContains(t, err, "invalid or expired reset token")
+	})
+}

@@ -195,8 +195,9 @@ export const progressSteps = (
 };
 
 /**
- * Podio = las 3 primeras por `adjusted_rank`; el resto desde la 4.ª. Las propuestas sin
- * evaluaciones no tienen posición y van aparte, en `unevaluated`. No muta la entrada.
+ * Podio = las 3 primeras por `adjusted_rank`; el resto desde la 4.ª. Las propuestas sin posición
+ * van aparte: `unevaluated` (nadie la evaluó) y `excluded` (su autor no evaluó). A quien no ve el
+ * detalle la api solo le manda, de estas, la suya (RES-05). No muta la entrada.
  */
 export const splitResults = (
   ranking: AttachmentResult[]

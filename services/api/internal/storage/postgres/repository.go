@@ -58,7 +58,10 @@ type EventRepository interface {
 	// CountParticipantsByEventIDs counts registered participants per event, the author excluded.
 	// Events without participants may be absent from the map.
 	CountParticipantsByEventIDs(eventIDs []string) (map[string]int, error)
-	Update(event *event.Event) error
+	// UpdateDetails writes only the fields of an edit (EVE-05) and returns the event as stored. With
+	// changes to the event data and the event out of creation and participation it writes nothing and
+	// returns *EventDataNotEditableError (EVE-E9).
+	UpdateDetails(eventID string, changes EventChanges) (*event.Event, error)
 	Delete(id string) error
 	UpdateStage(eventID string, stage event.Stage) error
 	UpdateStageWithEstimatedDate(eventID string, stage event.Stage, estimatedDate *time.Time) error
@@ -81,7 +84,6 @@ type UserRepository interface {
 	GetByGoogleID(googleID string) (*participant.User, error)
 	GetAll() ([]*participant.User, error)
 	GetAllPaginated(params PaginationParams) (*PaginatedResult, error)
-	Update(user *participant.User) error
 	// LinkGoogleIdentity links googleID to the account and removes its password in one write, only
 	// while the account has no Google identity (ACC-04, GAR-18). It reports whether a password was
 	// removed, and returns ErrGoogleIdentityAlreadyLinked when the account already has one.
@@ -103,7 +105,8 @@ type UserRepository interface {
 	GetEventParticipants(eventID string) ([]*participant.UserWithEventRole, error)
 	GetEventParticipantsPaginated(eventID string, params PaginationParams) (*PaginatedResult, error)
 	UsernameExists(username string) (bool, error)
-	GetByResetToken(token string) (*participant.User, error)
+	// GetByResetTokenHash finds the account with the pending reset link whose token has the hash (GAR-22).
+	GetByResetTokenHash(tokenHash string) (*participant.User, error)
 	SavePasswordResetToken(user *participant.User) error
 	// ClearPasswordResetToken saves the new password, consumes the reset link, marks the email
 	// verified and invalidates the sessions issued before now, in one write (ACC-06, INV-15).
@@ -222,7 +225,6 @@ type VotingResultsRepository interface {
 	GetByEventIDs(eventIDs []string) ([]*vote.VotingResults, error)
 	Update(results *vote.VotingResults) error
 	Delete(eventID string) error
-	CalculateResults(eventID string) (*vote.VotingResults, error)
 	GetRankingByEvent(eventID string) ([]vote.AttachmentResult, error)
 }
 

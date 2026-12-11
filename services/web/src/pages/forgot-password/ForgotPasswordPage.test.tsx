@@ -86,6 +86,15 @@ describe('ForgotPasswordPage', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('No pudimos enviar el enlace. Inténtalo de nuevo.');
   });
 
+  it('[ACC-E27] demasiados intentos: lo dice y no da por enviado el enlace', async () => {
+    forgot.mockRejectedValue(new ApiError({ status: 429, body: { error: 'x', code: 'TOO_MANY_REQUESTS' } }));
+    renderWithProviders(page, withState);
+    userEvent.click(send());
+    expect(await screen.findByRole('alert')).toHaveTextContent('Demasiados intentos. Espera un minuto.');
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(emailField()).toHaveValue('ana@example.com');
+  });
+
   it('TS-40: cargando', async () => {
     forgot.mockReturnValue(new Promise(() => {}));
     renderWithProviders(page, withState);

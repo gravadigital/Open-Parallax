@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"mime/quotedprintable"
 	"net/mail"
@@ -142,7 +143,7 @@ func (s *EmailService) SendVoteReminder(eventName, deadline string, recipients [
 // SendPasswordResetEmail envía el enlace de recuperación de contraseña al usuario.
 func (s *EmailService) SendPasswordResetEmail(toEmail, resetURL string) error {
 	if !s.cfg.Email.Enabled {
-		s.log.Debug("email disabled, skipping password reset email", "to", toEmail)
+		s.log.Debug("email disabled, skipping password reset email")
 		return nil
 	}
 	return s.send([]string{toEmail}, passwordResetSubject(), passwordResetBody(resetURL))
@@ -158,7 +159,7 @@ func (s *EmailService) Enabled() bool {
 // sends nothing and returns nil.
 func (s *EmailService) SendEmailVerification(toEmail, verifyURL string, ttlHours int) error {
 	if !s.cfg.Email.Enabled {
-		s.log.Debug("email disabled, skipping email verification", "to", toEmail)
+		s.log.Debug("email disabled, skipping email verification")
 		return nil
 	}
 	client, err := s.newClient()
@@ -168,13 +169,13 @@ func (s *EmailService) SendEmailVerification(toEmail, verifyURL string, ttlHours
 	defer client.Close()
 	subject := headerValue(emailVerificationSubject())
 	if err := s.sendOne(client, toEmail, subject, emailVerificationBody(verifyURL, ttlHours)); err != nil {
-		s.log.Warn("failed to send email verification", "recipient", toEmail, "error", err)
+		s.log.Warn("failed to send email verification", "error", err)
 		return err
 	}
 	if err := client.Quit(); err != nil {
 		s.log.Warn("SMTP QUIT failed after the email verification", "error", err)
 	}
-	s.log.Info("email verification sent", "recipient", toEmail)
+	s.log.Info("email verification sent")
 	return nil
 }
 
@@ -191,7 +192,7 @@ func (s *EmailService) send(recipients []string, subject, body string) error {
 	sent, failed := 0, 0
 	for _, recipient := range recipients {
 		if err := s.sendOne(client, recipient, subject, body); err != nil {
-			s.log.Warn("failed to send email to recipient", "recipient", recipient, "error", err)
+			s.log.Warn("failed to send email to recipient", "error", err)
 			failed++
 		} else {
 			sent++
@@ -248,19 +249,34 @@ func (s *EmailService) sendOne(client *smtp.Client, to, subject, body string) er
 	msg := buildMessage(s.cfg.Email.FromName, from, to, subject, body, time.Now(), newMessageID(from))
 
 	if err := client.Mail(from); err != nil {
-		return err
+		return redactRecipient(err, to)
 	}
 	if err := client.Rcpt(to); err != nil {
-		return err
+		return redactRecipient(err, to)
 	}
 	w, err := client.Data()
 	if err != nil {
-		return err
+		return redactRecipient(err, to)
 	}
 	if _, err := fmt.Fprint(w, msg); err != nil {
-		return err
+		return redactRecipient(err, to)
 	}
-	return w.Close()
+	return redactRecipient(w.Close(), to)
+}
+
+// redactRecipient takes the recipient's address out of an SMTP error before it reaches a log: a
+// server that rejects an address echoes it in its reply (#646).
+func redactRecipient(err error, to string) error {
+	if err == nil {
+		return nil
+	}
+	text := err.Error()
+	for _, addr := range []string{to, strings.ToLower(to)} {
+		if addr != "" {
+			text = strings.ReplaceAll(text, addr, "<recipient>")
+		}
+	}
+	return errors.New(text)
 }
 
 // buildMessage assembles the plain-text message as RFC 5322 asks: its headers (Date and

@@ -133,6 +133,13 @@ func (h *VoteDraftHandler) GetDraft(c *gin.Context) {
 
 	h.log.Debug("retrieving vote draft", "event_id", eventIDStr, "participant_id", participantIDStr)
 
+	// The event id is checked like when saving, before the assignment is looked up (VOT-E14,
+	// EVE-E21); RequireWellFormedIDs already refused it on the route.
+	if _, err := uuid.Parse(eventIDStr); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid event_id", "code": "INVALID_EVENT_ID"})
+		return
+	}
+
 	participantID, err := uuid.Parse(participantIDStr)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid participant_id", "code": "INVALID_PARTICIPANT_ID"})

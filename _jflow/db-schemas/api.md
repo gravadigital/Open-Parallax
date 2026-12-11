@@ -66,7 +66,7 @@ Table users {
   password_hash text [note: 'contraseña (bcrypt)']
   role user_role [note: 'rol global']
   google_id varchar [unique, note: 'identidad de Google · dato personal']
-  password_reset_token varchar(64) [unique, note: 'token de recuperación']
+  password_reset_token_hash varchar(64) [unique, note: 'token de recuperación (hash SHA-256, GAR-22)']
   password_reset_expires_at timestamptz [note: 'vencimiento del token de recuperación']
   email_verified_at timestamptz [note: 'email verificado']
   email_verification_token_hash varchar(64) [unique, note: 'token de verificación (hash SHA-256)']

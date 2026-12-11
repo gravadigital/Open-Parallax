@@ -365,7 +365,7 @@ describe('EventDetailPage', () => {
         ['ACC-E20', 409, 'EMAIL_ALREADY_VERIFIED', 'Tu email ya está confirmado.'],
         ['ACC-E21', 500, 'EMAIL_SEND_ERROR', 'No pudimos enviarte el email. Intenta de nuevo en unos minutos.'],
         ['ACC-E22', 503, 'EMAIL_DISABLED', 'No pudimos enviarte el email. Intenta de nuevo en unos minutos.'],
-        ['ACC-E24', 429, 'TOO_MANY_REQUESTS', 'Hiciste demasiados intentos. Espera un minuto y vuelve a intentarlo.'],
+        ['ACC-E24', 429, 'TOO_MANY_REQUESTS', 'Demasiados intentos. Espera un minuto.'],
       ])('[%s] «Reenviar enlace» que responde %i %s', async (_id, status, code, text) => {
         notVerified();
         resend.mockRejectedValueOnce(new ApiError({ status, body: { error: 'server text', code } }));

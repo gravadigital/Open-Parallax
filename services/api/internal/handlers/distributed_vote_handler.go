@@ -249,9 +249,8 @@ func (h *DistributedVoteHandler) CreateVotingConfiguration(c *gin.Context) {
 	if err := h.configRepo.Create(config); err != nil {
 		h.log.Error("failed to save voting configuration", "event_id", eventID, "config_id", config.ID, "error", err)
 		c.JSON(http.StatusInternalServerError, gin.H{
-			"error":   "Failed to save voting configuration",
-			"code":    "DB_SAVE_ERROR",
-			"details": err.Error(),
+			"error": "Failed to save voting configuration",
+			"code":  "DB_SAVE_ERROR",
 		})
 		return
 	}
@@ -406,9 +405,8 @@ func (h *DistributedVoteHandler) GenerateAssignments(c *gin.Context) {
 	if err != nil {
 		h.log.Error("failed to generate assignments", "event_id", eventID, "error", err)
 		c.JSON(http.StatusInternalServerError, gin.H{
-			"error":   "Failed to generate assignments",
-			"code":    "GENERATION_FAILED",
-			"details": err.Error(),
+			"error": "Failed to generate assignments",
+			"code":  "GENERATION_FAILED",
 		})
 		return
 	}
@@ -423,9 +421,8 @@ func (h *DistributedVoteHandler) GenerateAssignments(c *gin.Context) {
 				"participant_id", assignment.ParticipantID,
 				"error", err)
 			c.JSON(http.StatusInternalServerError, gin.H{
-				"error":   "Failed to save assignment",
-				"code":    "DB_SAVE_ERROR",
-				"details": err.Error(),
+				"error": "Failed to save assignment",
+				"code":  "DB_SAVE_ERROR",
 			})
 			return
 		}
@@ -467,15 +464,16 @@ func (h *DistributedVoteHandler) GetParticipantAssignment(c *gin.Context) {
 	eventID := c.Param("event_id")
 	participantID := c.Param("participant_id")
 
-	if eventID == "" || participantID == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "event_id and participant_id are required"})
+	// The identifiers' format comes before anything else (EVE-E21); RequireWellFormedIDs already
+	// refused them on the route.
+	if !wellFormedParticipantPath(c, eventID, participantID) {
 		return
 	}
 
-	// Check if event exists
-	eventObj, err := h.eventRepo.GetByID(eventID)
-	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Event not found"})
+	// The event must exist and be visible before its stage is looked at: another's event in
+	// creation answers like a missing one (EVE-E22, VOT-E7).
+	eventObj, ok := visibleEvent(c, h.eventRepo, eventID)
+	if !ok {
 		return
 	}
 
@@ -582,8 +580,9 @@ func (h *DistributedVoteHandler) SubmitRankingVotes(c *gin.Context) {
 	eventID := c.Param("event_id")
 	participantID := c.Param("participant_id")
 
-	if eventID == "" || participantID == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "event_id and participant_id are required"})
+	// The identifiers' format comes before anything else (EVE-E21); RequireWellFormedIDs already
+	// refused them on the route.
+	if !wellFormedParticipantPath(c, eventID, participantID) {
 		return
 	}
 
@@ -603,10 +602,10 @@ func (h *DistributedVoteHandler) SubmitRankingVotes(c *gin.Context) {
 		return
 	}
 
-	// Check if event exists and is in voting stage
-	eventObj, err := h.eventRepo.GetByID(eventID)
-	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Event not found"})
+	// The event must exist and be visible before its stage is looked at: another's event in
+	// creation answers like a missing one (EVE-E22, VOT-E10).
+	eventObj, ok := visibleEvent(c, h.eventRepo, eventID)
+	if !ok {
 		return
 	}
 
@@ -635,16 +634,8 @@ func (h *DistributedVoteHandler) SubmitRankingVotes(c *gin.Context) {
 		return
 	}
 
-	eventUUID, err := uuid.Parse(eventID)
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid event_id or participant_id format"})
-		return
-	}
-	participantUUID, err := uuid.Parse(participantID)
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid event_id or participant_id format"})
-		return
-	}
+	eventUUID := uuid.MustParse(eventID)
+	participantUUID := uuid.MustParse(participantID)
 	assignmentUUID, err := uuid.Parse(req.AssignmentID)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid assignment_id format"})
@@ -771,6 +762,16 @@ func (h *DistributedVoteHandler) SubmitRankingVotes(c *gin.Context) {
 
 	// Replace the previous ranking (if any) atomically; triggers keep is_completed and vote_count.
 	replaced, err := h.voteRepo.ReplaceAssignmentVotes(assignment.ID.String(), votes)
+	// The stage is checked again with the event row locked: the author may have published the
+	// results since it was read above, and then the ranking is refused, not stored late (GAR-23).
+	var closed *postgres.NotInVotingError
+	if errors.As(err, &closed) {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"error":         "Voting is only allowed during voting stage",
+			"current_stage": closed.Stage.String(),
+		})
+		return
+	}
 	if err != nil {
 		h.log.Error("failed to save ranking votes",
 			"error", err,
@@ -910,9 +911,10 @@ func (h *DistributedVoteHandler) GetStoredResults(c *gin.Context) {
 		return
 	}
 
-	eventObj, err := h.eventRepo.GetByID(eventID)
-	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Event not found"})
+	// Another's event in creation answers like a missing one, never with its stage (EVE-E22,
+	// RES-E1).
+	eventObj, ok := visibleEvent(c, h.eventRepo, eventID)
+	if !ok {
 		return
 	}
 	if eventObj.Stage != event.StageResult {
@@ -935,19 +937,27 @@ func (h *DistributedVoteHandler) GetStoredResults(c *gin.Context) {
 	}
 
 	// Every participant's Q is left out: each evaluator's quality score is not public. The
-	// adjustment of each proposal (how many places and why) reveals it roughly, so it is only
-	// shown to its author, and all of them to the event's author.
+	// adjustment of each proposal (how many places and why), and whether it was excluded for not
+	// evaluating, reveal how its author evaluated: the event's author and admins see them all with
+	// G; anyone else gets only the proposals with a position in G′, sees the detail only of their
+	// own proposal, and of the proposals without position only their own (RES-05, DEC-29, DEC-30).
 	seeAll, viewer := resultsDetailFor(c, eventObj)
 	resultData := gin.H{
 		"id":                        results.ID.String(),
 		"event_id":                  results.EventID.String(),
-		"global_ranking":            filterResultsDetail(results.GlobalRanking, seeAll, viewer),
-		"adjusted_ranking":          filterResultsDetail(results.AdjustedRanking, seeAll, viewer),
 		"total_participants":        results.TotalParticipants,
-		"total_votes":               results.TotalVotes,
 		"attachments_per_evaluator": results.AttachmentsPerEvaluator,
 		"calculated_at":             results.CalculatedAt,
 		"updated_at":                results.UpdatedAt,
+	}
+	// The total of evaluations minus the votes of the ranked proposals gives the votes the
+	// proposals without position received, which tells an excluded one apart (DEC-29).
+	if seeAll {
+		resultData["total_votes"] = results.TotalVotes
+		resultData["global_ranking"] = results.GlobalRanking
+		resultData["adjusted_ranking"] = results.AdjustedRanking
+	} else {
+		resultData["adjusted_ranking"] = publicRanking(results.AdjustedRanking, viewer)
 	}
 
 	if c.Query("include_metrics") == "true" {
@@ -1006,8 +1016,7 @@ func (h *DistributedVoteHandler) GetDistributedResults(c *gin.Context) {
 	if err != nil {
 		h.log.Error("failed to calculate or save voting results", "event_id", eventID, "error", err)
 		c.JSON(http.StatusInternalServerError, gin.H{
-			"error":   "Failed to calculate results",
-			"details": err.Error(),
+			"error": "Failed to calculate results",
 		})
 		return
 	}
@@ -1047,10 +1056,15 @@ func (h *DistributedVoteHandler) GetVotingStatistics(c *gin.Context) {
 		return
 	}
 
-	// An unknown event keeps answering with empty statistics; an existing one in
-	// creation looks nonexistent to anyone but its author and admins.
-	if evt, err := h.eventRepo.GetByID(eventID); err == nil && !eventVisibleTo(c, evt) {
-		respondEventNotFound(c)
+	// A missing event and another's event in creation answer the same 404 (VOT-10, EVE-E22); a
+	// malformed id is refused as such (EVE-E21).
+	if _, err := uuid.Parse(eventID); err != nil {
+		respondInvalidEventID(c)
+		return
+	}
+	// The route lets in only the event's author and the admins (VOT-10, DEC-29); RequireEventOwner
+	// does not look the event up for an admin, so a missing or hidden one is still answered here.
+	if _, ok := visibleEvent(c, h.eventRepo, eventID); !ok {
 		return
 	}
 
@@ -1078,54 +1092,32 @@ func (h *DistributedVoteHandler) GetVotingStatistics(c *gin.Context) {
 		attachmentVotes[vote.AttachmentID]++
 	}
 
-	// Count completed assignments
+	// Count completed assignments. The progress never reports the quality of the evaluators: Q is
+	// not published (VOT-10, DEC-04); the author or an admin sees it on recalculation (RES-06).
 	totalAssignments := len(assignments)
 	completedAssignments := 0
-	qualitySum := 0.0
-	goodQualityCount := 0
-	badQualityCount := 0
-
 	for _, assignment := range assignments {
 		if assignment.IsCompleted {
 			completedAssignments++
-
-			// Include quality metrics if available
-			if assignment.QualityScore != nil {
-				qualitySum += *assignment.QualityScore
-				if *assignment.QualityScore >= 0.7 { // Good quality threshold
-					goodQualityCount++
-				} else if *assignment.QualityScore <= 0.3 { // Bad quality threshold
-					badQualityCount++
-				}
-			}
 		}
 	}
 
-	// Calculate rates
 	completionRate := 0.0
 	if totalAssignments > 0 {
 		completionRate = float64(completedAssignments) / float64(totalAssignments)
 	}
 
-	averageQuality := 0.0
-	if completedAssignments > 0 {
-		averageQuality = qualitySum / float64(completedAssignments)
-	}
-
 	// Wrap response in {data: ...} for frontend consistency
 	c.JSON(http.StatusOK, gin.H{
 		"data": gin.H{
-			"event_id":                       eventID,
-			"total_votes":                    totalVotes,
-			"total_assignments":              totalAssignments,
-			"completed_assignments":          completedAssignments,
-			"completion_rate":                completionRate,
-			"attachments_with_votes":         len(attachmentVotes),
-			"unique_voters":                  len(participantVotes),
-			"average_quality_score":          averageQuality,
-			"participants_with_good_quality": goodQualityCount,
-			"participants_with_bad_quality":  badQualityCount,
-			"participant_voting_status":      participantVotingStatus(assignments),
+			"event_id":                  eventID,
+			"total_votes":               totalVotes,
+			"total_assignments":         totalAssignments,
+			"completed_assignments":     completedAssignments,
+			"completion_rate":           completionRate,
+			"attachments_with_votes":    len(attachmentVotes),
+			"unique_voters":             len(participantVotes),
+			"participant_voting_status": participantVotingStatus(assignments),
 		},
 	})
 }

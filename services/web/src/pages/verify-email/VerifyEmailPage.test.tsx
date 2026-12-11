@@ -98,7 +98,7 @@ describe('VerifyEmailPage', () => {
   it('[ACC-E24] too many attempts says so and can be retried', async () => {
     verifyEmail.mockRejectedValueOnce(apiErr(429, 'TOO_MANY_REQUESTS')).mockResolvedValueOnce({ userId: 'u-other' });
     renderVerify('/verify-email?token=abc');
-    expect(await screen.findByText('Hiciste demasiados intentos. Espera un minuto y vuelve a intentarlo.')).toBeInTheDocument();
+    expect(await screen.findByText('Demasiados intentos. Espera un minuto.')).toBeInTheDocument();
     userEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
     expect(await screen.findByRole('heading', { name: 'Tu email quedó confirmado' })).toBeInTheDocument();
   });

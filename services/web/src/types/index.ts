@@ -252,17 +252,17 @@ export interface AttachmentResult {
   participant_id: string;
   participant_name?: string;                 // Name of who uploaded the file
   mbc_score: number;                         // Modified Borda Count score
-  global_rank: number;
-  adjusted_rank: number;
   vote_count: number;
   average_rank: number;
-  unevaluated?: boolean;                     // No votes: no position (ranks are 0), listed apart
-  non_evaluator?: boolean;                   // Its owner did not complete their ranking
-  excluded?: boolean;                        // Left out of the ranking because its owner did not evaluate
+  global_rank?: number;                      // Position in G: only for the author, admins and the owner
+  adjusted_rank: number;                     // Position in G′; 0 = sin posición
+  unevaluated?: boolean;                     // No votes: no position (ranks are 0); sent only with the detail
+  non_evaluator?: boolean;                   // Its owner did not complete their ranking; only with the detail
+  excluded?: boolean;                        // Left out because its owner did not evaluate; only with the detail
   /**
    * Puestos que el incentivo movió la propuesta en el ranking final (positivo sube, negativo baja),
-   * relativo a las de evaluadores neutros, y por qué. La API solo los manda al autor de la
-   * propuesta y al organizador del evento.
+   * relativo a las de evaluadores neutros, y por qué. La API solo los manda al dueño de la
+   * propuesta y al autor del evento y los administradores.
    */
   adjustment?: number;
   adjustment_reason?: AdjustmentReason;
@@ -273,11 +273,11 @@ export type AdjustmentReason = 'good_evaluator' | 'bad_evaluator' | 'non_evaluat
 export interface VotingResults {
   id: string;
   event_id: string;
-  global_ranking: AttachmentResult[];
+  global_ranking?: AttachmentResult[];       // G: only for the event's author and the admins (RES-05)
   participant_qualities: { [participantId: string]: number };
   adjusted_ranking: AttachmentResult[];
   total_participants: number;
-  total_votes: number;
+  total_votes?: number;                     // Only for the event's author and the admins (RES-05)
   attachments_per_evaluator: number;
   calculated_at: string;
   updated_at?: string;
@@ -312,9 +312,6 @@ export interface VotingStatistics {
   completed_assignments: number;
   total_votes: number;
   completion_rate: number;
-  average_quality_score: number;
-  participants_with_good_quality: number;
-  participants_with_bad_quality: number;
   participant_voting_status?: { [participantId: string]: boolean };
 }
 

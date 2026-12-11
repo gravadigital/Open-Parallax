@@ -348,7 +348,7 @@ func (h *EventHandler) CreateEvent(c *gin.Context) {
 	}
 
 	// Verify user exists in database
-	user, err := h.userRepo.GetByID(authorID.String())
+	_, err = h.userRepo.GetByID(authorID.String())
 	if err != nil {
 		h.log.Error("authenticated user not found in database", "user_id", authorID, "error", err)
 		c.JSON(http.StatusUnauthorized, gin.H{
@@ -358,7 +358,7 @@ func (h *EventHandler) CreateEvent(c *gin.Context) {
 		return
 	}
 
-	h.log.Debug("creating event for authenticated user", "author_id", authorID, "author_name", user.Name)
+	h.log.Debug("creating event for authenticated user", "author_id", authorID)
 
 	// Check for duplicate event names (optional business rule)
 	existingEvents, err := h.eventRepo.GetAll()
@@ -1235,10 +1235,7 @@ func (h *EventHandler) RegisterParticipant(c *gin.Context) {
 		return
 	}
 
-	h.log.Info("participant registered successfully",
-		"event_id", eventID,
-		"user_id", existingUser.ID.String(),
-		"email", existingUser.Email)
+	h.log.Info("participant registered successfully", "event_id", eventID, "user_id", existingUser.ID.String())
 
 	h.notify(eventUUID, notification.TypeRegistrationConfirmed, []uuid.UUID{existingUser.ID}, nil)
 	if h.notifier != nil {
@@ -1625,7 +1622,7 @@ type UpdateEventRequest struct {
 // editsEventData reports whether the request changes any field other than the cover color.
 // Only those fields are subject to the creation/participation stage rule.
 func (r UpdateEventRequest) editsEventData() bool {
-	return r.Name != nil || r.Description != nil || r.Organizer != nil || r.MaxParticipants != nil
+	return postgres.EventChanges{Name: r.Name, Description: r.Description, Organizer: r.Organizer, MaxParticipants: r.MaxParticipants}.EditsEventData()
 }
 
 // respondInvalidCoverColor answers 400 INVALID_COVER_COLOR listing the accepted identifiers.
@@ -1777,22 +1774,32 @@ func (h *EventHandler) UpdateEvent(c *gin.Context) {
 				return
 			}
 		}
-		existingEvent.Name = *req.Name
-	}
-	if req.Description != nil {
-		existingEvent.Description = *req.Description
-	}
-	if req.Organizer != nil {
-		existingEvent.Organizer = *req.Organizer
-	}
-	if req.MaxParticipants != nil {
-		existingEvent.MaxParticipants = req.MaxParticipants
-	}
-	if req.CoverColor != nil {
-		existingEvent.CoverColor = event.CoverColor(*req.CoverColor)
 	}
 
-	if err := h.eventRepo.Update(existingEvent); err != nil {
+	// Only the edited fields are written, with the stage checked again under the event row's lock:
+	// a cancellation, pause, stage change or new close committed since the read above is kept.
+	changes := postgres.EventChanges{
+		Name:            req.Name,
+		Description:     req.Description,
+		Organizer:       req.Organizer,
+		MaxParticipants: req.MaxParticipants,
+	}
+	if req.CoverColor != nil {
+		color := event.CoverColor(*req.CoverColor)
+		changes.CoverColor = &color
+	}
+	updatedEvent, err := h.eventRepo.UpdateDetails(eventID, changes)
+	var notEditable *postgres.EventDataNotEditableError
+	if errors.As(err, &notEditable) {
+		h.log.Warn("event left creation/participation before the update", "event_id", eventID, "current_stage", notEditable.Stage)
+		c.JSON(http.StatusConflict, gin.H{
+			"error":         "Event can only be updated during creation or participation stage",
+			"code":          "INVALID_UPDATE_STAGE",
+			"current_stage": notEditable.Stage.String(),
+		})
+		return
+	}
+	if err != nil {
 		h.log.Error("failed to update event", "event_id", eventID, "error", err)
 		c.JSON(http.StatusInternalServerError, gin.H{
 			"error": "Failed to update event",
@@ -1801,7 +1808,7 @@ func (h *EventHandler) UpdateEvent(c *gin.Context) {
 		return
 	}
 
-	detail, _ := h.buildEventDetail(existingEvent)
+	detail, _ := h.buildEventDetail(updatedEvent)
 	h.log.Info("event updated", "event_id", eventID)
 	c.JSON(http.StatusOK, gin.H{
 		"data":    detail,
@@ -1863,97 +1870,6 @@ func (h *EventHandler) DeleteEvent(c *gin.Context) {
 		"error":   "Event delete feature is not yet implemented",
 		"code":    "NOT_IMPLEMENTED",
 		"details": "EventRepository.Delete method needs to be added",
-	})
-}
-
-// RemoveParticipant handles DELETE /api/events/{event_id}/participants/{participant_id}
-func (h *EventHandler) RemoveParticipant(c *gin.Context) {
-	eventID := c.Param("event_id")
-	participantID := c.Param("participant_id")
-
-	h.log.Debug("removing participant", "event_id", eventID, "participant_id", participantID)
-
-	// Validate required parameters
-	if eventID == "" || participantID == "" {
-		h.log.Warn("missing required parameters", "event_id", eventID, "participant_id", participantID)
-		c.JSON(http.StatusBadRequest, gin.H{
-			"error": "event_id and participant_id are required",
-			"code":  "MISSING_PARAMETERS",
-		})
-		return
-	}
-
-	// Validate UUID formats
-	if _, err := uuid.Parse(eventID); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{
-			"error": "Invalid event_id format",
-			"code":  "INVALID_EVENT_ID",
-		})
-		return
-	}
-
-	if _, err := uuid.Parse(participantID); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{
-			"error": "Invalid participant_id format",
-			"code":  "INVALID_PARTICIPANT_ID",
-		})
-		return
-	}
-
-	// Get existing event
-	existingEvent, err := h.eventRepo.GetByID(eventID)
-	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{
-			"error": "Event not found",
-			"code":  "EVENT_NOT_FOUND",
-		})
-		return
-	}
-
-	// Only allow removal during participation stage
-	if existingEvent.Stage != event.StageParticipation {
-		c.JSON(http.StatusBadRequest, gin.H{
-			"error":         "Participants can only be removed during participation stage",
-			"code":          "INVALID_REMOVAL_STAGE",
-			"current_stage": existingEvent.Stage.String(),
-		})
-		return
-	}
-
-	participantEvents, err := h.eventRepo.GetByParticipant(participantID)
-	isRegistered := false
-	if err == nil {
-		for _, evt := range participantEvents {
-			if evt.ID.String() == eventID {
-				isRegistered = true
-				break
-			}
-		}
-	}
-
-	if !isRegistered {
-		c.JSON(http.StatusNotFound, gin.H{
-			"error": "Participant is not registered for this event",
-			"code":  "NOT_REGISTERED",
-		})
-		return
-	}
-
-	// Remove participant from event
-	if err := h.eventRepo.RemoveParticipant(eventID, participantID); err != nil {
-		h.log.Error("failed to remove participant", "event_id", eventID, "participant_id", participantID, "error", err)
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"error": "Failed to remove participant",
-			"code":  "REMOVAL_ERROR",
-		})
-		return
-	}
-
-	h.log.Info("participant removed successfully", "event_id", eventID, "participant_id", participantID)
-
-	c.JSON(http.StatusOK, gin.H{
-		"message": "Participant removed successfully",
-		"code":    "PARTICIPANT_REMOVED",
 	})
 }
 

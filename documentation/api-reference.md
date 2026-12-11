@@ -88,13 +88,14 @@ Authorization: Bearer <token>
 | `PUT` | `/events/{event_id}/participants/{participant_id}/vote-draft` | self or owner | Save a partial ranking. Not validated; overwritten on each save |
 | `GET` | `/events/{event_id}/participants/{participant_id}/vote-draft` | self or owner | The saved draft. `404 DRAFT_NOT_FOUND` when there is none yet |
 | `POST` | `/events/{event_id}/participants/{participant_id}/ranking-votes` | self or owner | Submit the final ranking: ranks consecutive from 1, no duplicates. **Final** |
-| `GET` | `/events/{event_id}/distributed-results` | public | The stored global and adjusted rankings, and each evaluator's quality. During `voting` and `results`. `404 RESULTS_NOT_CALCULATED` when nothing is stored yet |
+| `GET` | `/events/{event_id}/distributed-results` | public | The stored official (adjusted) ranking and the number of participants. Only the event's author and admins also get the global ranking, the total of evaluations and why each proposal moved or has no position; the owner of a proposal sees that of their own; everyone else gets only the proposals with a position. Only in `results`. `404 RESULTS_NOT_CALCULATED` when nothing is stored yet |
 | `POST` | `/events/{event_id}/distributed-results/recalculate` | any user | Recalculate the ranking and store it. Same response as the `GET` |
-| `GET` | `/events/{event_id}/voting-statistics` | public | Voting progress: who has submitted, completion rate |
+| `GET` | `/events/{event_id}/voting-statistics` | owner or admin | Voting progress: votes, completion rate and who has submitted |
 
 > The ranking is calculated once, when the event enters `results`, and `GET /distributed-results`
-> only reads it. Both `GET`s are public, so anyone with the event link sees who has voted and each
-> evaluator's quality.
+> only reads it. It is public, but who was left out of the ranking for not evaluating, the total
+> of evaluations and each evaluator's quality are not; the voting progress is only for the event's
+> author and admins.
 
 ## Errors
 

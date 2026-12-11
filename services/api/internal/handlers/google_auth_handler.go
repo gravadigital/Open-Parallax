@@ -97,7 +97,7 @@ func (h *GoogleAuthHandler) VerifyGoogleToken(c *gin.Context) {
 		return
 	}
 	if err != nil {
-		h.log.Error("failed to resolve user", "error", err, "email", profile.Email)
+		h.log.Error("failed to resolve user", "error", err)
 		c.JSON(http.StatusInternalServerError, gin.H{
 			"error": "Failed to resolve user",
 			"code":  "INTERNAL_ERROR",
@@ -116,7 +116,7 @@ func (h *GoogleAuthHandler) VerifyGoogleToken(c *gin.Context) {
 			return
 		}
 
-		h.log.Info("existing google user authenticated", "user_id", resolution.User.ID, "email", resolution.User.Email)
+		h.log.Info("existing google user authenticated", "user_id", resolution.User.ID)
 		c.JSON(http.StatusOK, gin.H{
 			"status":           "existing_user",
 			"token":            token,
@@ -131,7 +131,7 @@ func (h *GoogleAuthHandler) VerifyGoogleToken(c *gin.Context) {
 		return
 	}
 
-	h.log.Info("new google user detected", "email", profile.Email)
+	h.log.Info("new google user detected")
 	c.JSON(http.StatusOK, gin.H{
 		"status":       "new_user",
 		"google_token": req.Token,
@@ -179,7 +179,7 @@ func (h *GoogleAuthHandler) RegisterGoogleUser(c *gin.Context) {
 	// Check username uniqueness
 	usernameExists, err := h.userRepo.UsernameExists(req.Username)
 	if err != nil {
-		h.log.Error("failed to check username existence", "error", err, "username", req.Username)
+		h.log.Error("failed to check username existence", "error", err)
 		c.JSON(http.StatusInternalServerError, gin.H{
 			"error": "Failed to validate username",
 			"code":  "INTERNAL_ERROR",
@@ -187,7 +187,7 @@ func (h *GoogleAuthHandler) RegisterGoogleUser(c *gin.Context) {
 		return
 	}
 	if usernameExists {
-		h.log.Warn("username already in use", "username", req.Username)
+		h.log.Warn("username already in use")
 		c.JSON(http.StatusConflict, gin.H{
 			"error": "Username is already in use",
 			"code":  "USERNAME_ALREADY_EXISTS",
@@ -207,7 +207,7 @@ func (h *GoogleAuthHandler) RegisterGoogleUser(c *gin.Context) {
 	}
 
 	if err := h.userRepo.Create(newUser); err != nil {
-		h.log.Error("failed to create google user", "error", err, "email", profile.Email)
+		h.log.Error("failed to create google user", "error", err)
 		c.JSON(http.StatusInternalServerError, gin.H{
 			"error": "Failed to create user",
 			"code":  "INTERNAL_ERROR",
@@ -225,7 +225,7 @@ func (h *GoogleAuthHandler) RegisterGoogleUser(c *gin.Context) {
 		return
 	}
 
-	h.log.Info("google user registered successfully", "user_id", newUser.ID, "email", newUser.Email, "username", newUser.Name)
+	h.log.Info("google user registered successfully", "user_id", newUser.ID)
 	c.JSON(http.StatusCreated, gin.H{
 		"token": token,
 		"user": gin.H{

@@ -83,40 +83,6 @@ func (r *PostgresVotingResultsRepository) GetByID(id string) (*vote.VotingResult
 	return &results, nil
 }
 
-// CalculateResults computes and stores the voting results for an event
-func (r *PostgresVotingResultsRepository) CalculateResults(eventID string) (*vote.VotingResults, error) {
-	r.log.Debug("calculating voting results", "event_id", eventID)
-
-	eventUUID, err := uuid.Parse(eventID)
-	if err != nil {
-		r.log.Error("invalid event ID format", "event_id", eventID, "error", err)
-		return nil, errors.New("invalid event ID format")
-	}
-
-	// Placeholder: Aggregate votes and calculate rankings
-	var attachments []vote.AttachmentResult
-	// TODO: Implement aggregation logic for global and adjusted rankings
-
-	results := &vote.VotingResults{
-		ID:                      uuid.New(),
-		EventID:                 eventUUID,
-		GlobalRanking:           attachments,
-		ParticipantQualities:    make(map[string]float64),
-		AdjustedRanking:         attachments,
-		TotalParticipants:       0, // TODO: Query participant count
-		AttachmentsPerEvaluator: 0, // TODO: Query config
-		CalculatedAt:            r.db.NowFunc(),
-	}
-
-	if err := r.Create(results); err != nil {
-		r.log.Error("failed to store calculated voting results", "event_id", eventID, "error", err)
-		return nil, err
-	}
-
-	r.log.Info("voting results calculated and stored", "event_id", eventID, "results_id", results.ID)
-	return results, nil
-}
-
 // GetRankingByEvent returns the ranking of attachments for an event
 func (r *PostgresVotingResultsRepository) GetRankingByEvent(eventID string) ([]vote.AttachmentResult, error) {
 	r.log.Debug("retrieving ranking by event", "event_id", eventID)

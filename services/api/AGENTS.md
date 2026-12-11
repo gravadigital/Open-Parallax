@@ -43,10 +43,10 @@ the official documentation for the stable version and its recommended practices.
 
 - `cmd/api/main.go`: config, wiring and every route (groups decide auth: a route outside a group with `JWTAuthMiddleware` is public). After migrating it repairs the events left in results without results (`repairResultsStage`, 658-AC-01).
 - `cmd/migrate/`: the standalone migration runner (`-rollback`).
-- `internal/domain/{event,participant,attachment,vote,notification}/`: entities and pure rules (stages, MBC, Q, G′, the assignment algorithm in `vote/voting_service.go`).
+- `internal/domain/{event,participant,attachment,vote,notification}/`: entities and pure rules (stages, MBC, Q, G′, the assignment algorithm in `vote/voting_service.go`, the proposal type recognized by content in `attachment/filetype.go`, INS-11).
 - `internal/handlers/`: HTTP handlers per module, with their unit tests and the hand-written mocks (`mocks_*_test.go`).
-- `internal/middleware/auth/`: JWT and the permission middlewares (`permissions.go`). `JWTAuthMiddleware` reads the account's `sessions_valid_from` on every request (`SetSessionStore`, GAR-20): a session issued before it answers 401.
-- `internal/middleware/ratelimit/`: in-memory fixed-window limit per client (`gin.Context.ClientIP`, honoring only `TRUSTED_PROXIES`), used by the email verification routes (ACC-E24).
+- `internal/middleware/auth/`: JWT and the permission middlewares (`permissions.go`). The order is identifiers' format → event → permission → stage. On the participant's own operations `RequireWellFormedIDs` goes first (a missing or malformed event id answers `400 INVALID_EVENT_ID`, a participant id `400 BAD_REQUEST`, EVE-E21); then the event of the URL is checked before the permission: `RequireEventOwner` and `RequireVisibleEvent` (mounted before `RequireSelfParticipant`) answer a missing event and another's event in creation with the same `404 EVENT_NOT_FOUND` (EVE-E22). `JWTAuthMiddleware` reads the account's `sessions_valid_from` on every request (`SetSessionStore`, GAR-20): a session issued before it answers 401.
+- `internal/middleware/ratelimit/`: in-memory fixed-window limit per client (`gin.Context.ClientIP`, honoring only `TRUSTED_PROXIES`), one `Limiter` per operation: the email verification routes share one (ACC-E24); login, registration and password recovery have one each (ACC-E25 to ACC-E27).
 - `internal/storage/postgres/`: repositories and their integration tests (`*_integration_test.go`).
 - `internal/storage/migrations/`: numbered migrations, registered in order in `migrations.go`; `004_constraints_and_triggers.go` holds the triggers. A migration that deletes records with a stored file sets `UpRemovingFiles` instead of `Up` and returns their storage keys; the runner deletes the files after the commit and only logs the ones it cannot delete (029, DEC-10). That is why `cmd/api` opens the file storage before migrating.
 - `internal/storage/`: file storage (S3 and local).
@@ -58,7 +58,7 @@ the official documentation for the stable version and its recommended practices.
 | Kind | File |
 |---|---|
 | Endpoint with validation and error mapping | `internal/handlers/event_handler.go` (`CreateEvent`) |
-| Transaction with a guarantee | `internal/storage/postgres/voting_setup_repository.go` (`OpenVoting`, GAR-07; `PublishResults`, GAR-17, with the event row under `FOR UPDATE` and the calculation passed in as a `ResultsCalculator`); `vote_repository.go` (ranking replacement under `FOR UPDATE`, GAR-08); `user_verification_repository.go` (an SMTP send inside the transaction that commits only if it was sent, GAR-21) |
+| Transaction with a guarantee | `internal/storage/postgres/voting_setup_repository.go` (`OpenVoting`, GAR-07; `PublishResults`, GAR-17, with the event row under `FOR UPDATE` and the calculation passed in as a `ResultsCalculator`); `vote_repository.go` (ranking replacement with the event row under `FOR SHARE` and the stage checked again, GAR-23, then the assignment under `FOR UPDATE`, GAR-08); `user_verification_repository.go` (an SMTP send inside the transaction that commits only if it was sent, GAR-21) |
 | Rule in the database | `internal/storage/migrations/004_constraints_and_triggers.go` |
 | Unit test of a handler | `internal/handlers/event_handler_test.go` |
 | Integration test | `internal/storage/postgres/vote_triggers_integration_test.go` |
@@ -70,3 +70,4 @@ One line per mistake that showed up twice (in verification, in CI or in review).
 
 - A rule enforced both in Go and in a trigger (conflict of interest, assignment size) must change in both places in the same change; a trigger violation reaches the client as a generic 500.
 - Adding a method to a repository interface means adding it to the mock in `mocks_repository_test.go`, or the package stops compiling.
+- An error response never carries `err.Error()` of an internal error (database, storage, email, token parsing, a library): log it with `"error", err` and answer the code and a fixed message (NFR-04). Only the validation detail of the request (Gin binding, domain `Validate`) goes in `details`.

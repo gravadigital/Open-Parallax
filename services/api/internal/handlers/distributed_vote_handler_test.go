@@ -744,7 +744,7 @@ func TestGetStoredResults_ReturnsStoredRankingWithoutRecalculating(t *testing.T)
 		ID:                uuid.New(),
 		EventID:           e.ID,
 		GlobalRanking:     vote.AttachmentResultSlice{{AttachmentID: uuid.New(), Filename: "winner.pdf", MBCScore: 1}},
-		AdjustedRanking:   vote.AttachmentResultSlice{{AttachmentID: uuid.New(), Filename: "winner.pdf", MBCScore: 1}},
+		AdjustedRanking:   vote.AttachmentResultSlice{{AttachmentID: uuid.New(), Filename: "winner.pdf", MBCScore: 1, AdjustedRank: 1, VoteCount: 1}},
 		TotalParticipants: 3,
 		TotalVotes:        3,
 	}
@@ -757,7 +757,7 @@ func TestGetStoredResults_ReturnsStoredRankingWithoutRecalculating(t *testing.T)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	resp := jsonBody(t, w)
 	data := resp["data"].(map[string]interface{})
-	ranking := data["global_ranking"].([]interface{})
+	ranking := data["adjusted_ranking"].([]interface{})
 	require.Len(t, ranking, 1)
 	assert.Equal(t, "winner.pdf", ranking[0].(map[string]interface{})["filename"])
 }
@@ -960,8 +960,9 @@ func TestGetVotingStatistics_ReportsCompletionRateAndNonVoters(t *testing.T) {
 	s.voteRepo.assignments[completed.ID.String()] = completed
 	s.voteRepo.assignments[notCompleted.ID.String()] = notCompleted
 
-	w := performRequest(t, http.MethodGet, s.handler.GetVotingStatistics,
-		gin.Params{{Key: "event_id", Value: e.ID.String()}}, "", nil)
+	// Who sent their ranking is only for the event's author and the admins (VOT-10).
+	w := performAs(t, http.MethodGet, s.handler.GetVotingStatistics,
+		gin.Params{{Key: "event_id", Value: e.ID.String()}}, "", nil, e.AuthorID, participant.RoleParticipant)
 
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	data := jsonBody(t, w)["data"].(map[string]interface{})
@@ -970,6 +971,45 @@ func TestGetVotingStatistics_ReportsCompletionRateAndNonVoters(t *testing.T) {
 	status := data["participant_voting_status"].(map[string]interface{})
 	assert.Equal(t, true, status[users[0].ID.String()])
 	assert.Equal(t, false, status[users[1].ID.String()])
+}
+
+func TestGetVotingStatistics_DoesNotReportEvaluatorQuality(t *testing.T) {
+	t.Run("[VOT-10] the voting progress reports votes and completion but no quality of the evaluators", func(t *testing.T) {
+		s := newTestHandlerSet()
+		e := newVotingEvent()
+		s.eventRepo.addEvent(e)
+		users := addParticipants(s, e.ID, 3)
+
+		// Even with a quality stored on the assignments, the progress does not expose it (DEC-04).
+		good, bad := 0.9, 0.1
+		first := vote.NewAssignment(e.ID, users[0].ID, []uuid.UUID{uuid.New()})
+		first.MarkCompleted()
+		first.QualityScore = &good
+		second := vote.NewAssignment(e.ID, users[1].ID, []uuid.UUID{uuid.New()})
+		second.MarkCompleted()
+		second.QualityScore = &bad
+		third := vote.NewAssignment(e.ID, users[2].ID, []uuid.UUID{uuid.New()})
+		for _, a := range []*vote.Assignment{first, second, third} {
+			s.voteRepo.assignments[a.ID.String()] = a
+		}
+
+		w := performRequest(t, http.MethodGet, s.handler.GetVotingStatistics,
+			gin.Params{{Key: "event_id", Value: e.ID.String()}}, "", nil)
+
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		data := jsonBody(t, w)["data"].(map[string]interface{})
+		keys := make([]string, 0, len(data))
+		for k := range data {
+			keys = append(keys, k)
+		}
+		assert.ElementsMatch(t, []string{
+			"event_id", "total_votes", "total_assignments", "completed_assignments", "completion_rate",
+			"attachments_with_votes", "unique_voters", "participant_voting_status",
+		}, keys)
+		assert.EqualValues(t, 3, data["total_assignments"])
+		assert.EqualValues(t, 2, data["completed_assignments"])
+		assert.NotContains(t, w.Body.String(), "quality")
+	})
 }
 
 // ---------------------------------------------------------------------------
@@ -1106,10 +1146,10 @@ func TestGetVotingConfiguration_OnlyTheAuthorOrAdmin(t *testing.T) {
 		assert.Equal(t, http.StatusNotFound, w.Code)
 		assert.Equal(t, "CONFIG_NOT_FOUND", jsonBody(t, w)["code"])
 	})
-	t.Run("non-admin with unknown event gets NOT_FOUND from middleware", func(t *testing.T) {
+	t.Run("[EVE-E22] non-admin with unknown event gets EVENT_NOT_FOUND from middleware", func(t *testing.T) {
 		w := serve(uuid.NewString(), uuid.New(), participant.RoleParticipant)
 		assert.Equal(t, http.StatusNotFound, w.Code)
-		assert.Equal(t, "NOT_FOUND", jsonBody(t, w)["error"])
+		assert.Equal(t, "EVENT_NOT_FOUND", jsonBody(t, w)["code"])
 	})
 }
 
@@ -1524,6 +1564,26 @@ func TestSubmitRankingVotes_ReturnsErrorWhenSaveFails(t *testing.T) {
 	assert.Empty(t, s.voteRepo.votes)
 }
 
+// The event was in voting when the handler read it, but the author published the results before
+// the ranking was stored: the repository finds it in results once it holds the event row.
+func TestSubmitRankingVotes_RefusedWhenPublishedWhileStoring(t *testing.T) {
+	t.Run("[GAR-23][VOT-E10] a ranking the repository refuses because the event moved to results answers 400 with the current stage and notifies nobody", func(t *testing.T) {
+		s := newTestHandlerSet()
+		sc := setupAnonymityScenario(s, newVotingEvent())
+		s.voteRepo.replaceVotesErr = &postgres.NotInVotingError{Stage: event.StageResult}
+		body := submitBody(sc.assignment, [2]interface{}{sc.a[1].ID, 1}, [2]interface{}{sc.a[2].ID, 2})
+
+		w := performRequest(t, http.MethodPost, s.handler.SubmitRankingVotes, assignmentParams(sc.e, sc.p[0]), "", body)
+
+		require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+		resp := jsonBody(t, w)
+		assert.Equal(t, "Voting is only allowed during voting stage", resp["error"])
+		assert.Equal(t, "results", resp["current_stage"])
+		assert.Empty(t, s.voteRepo.votes)
+		assert.Empty(t, s.notifRepo.created, "no «ranking sent» notice for a refused ranking")
+	})
+}
+
 func TestSubmitRankingVotes_RejectsUnassignedAttachment(t *testing.T) {
 	s := newTestHandlerSet()
 	sc := setupAnonymityScenario(s, newVotingEvent())
@@ -1545,4 +1605,26 @@ func TestSubmitRankingVotes_RejectsMalformedPathIDs(t *testing.T) {
 		gin.Params{{Key: "event_id", Value: sc.e.ID.String()}, {Key: "participant_id", Value: "not-a-uuid"}}, "", body)
 
 	assert.Contains(t, []int{http.StatusBadRequest, http.StatusForbidden}, w.Code, "must not panic")
+}
+
+// The event id of the participant's own operations is checked before the event is looked up: a
+// missing or malformed one answers 400 INVALID_EVENT_ID, never 404 or a 400 without a code (EVE-E21).
+func TestParticipantOperations_RejectMissingOrMalformedEventID(t *testing.T) {
+	t.Run("[EVE-E21][VOT-E14] viewing the assignment and sending the ranking with a missing or malformed event id answer 400 INVALID_EVENT_ID", func(t *testing.T) {
+		s := newTestHandlerSet()
+		sc := setupAnonymityScenario(s, newVotingEvent())
+		body := submitBody(sc.assignment, [2]interface{}{sc.a[1].ID, 1})
+		for _, id := range []string{"", "not-a-uuid"} {
+			params := gin.Params{{Key: "event_id", Value: id}, {Key: "participant_id", Value: sc.p[0].ID.String()}}
+
+			w := performRequest(t, http.MethodGet, s.handler.GetParticipantAssignment, params, "", nil)
+			assert.Equal(t, http.StatusBadRequest, w.Code, "assignment, event id %q", id)
+			assert.Equal(t, "INVALID_EVENT_ID", jsonBody(t, w)["code"], "assignment, event id %q", id)
+
+			w = performRequest(t, http.MethodPost, s.handler.SubmitRankingVotes, params, "", body)
+			assert.Equal(t, http.StatusBadRequest, w.Code, "ranking, event id %q", id)
+			assert.Equal(t, "INVALID_EVENT_ID", jsonBody(t, w)["code"], "ranking, event id %q", id)
+		}
+		assert.Empty(t, s.voteRepo.replaceCalls)
+	})
 }

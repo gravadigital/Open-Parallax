@@ -3,6 +3,10 @@
 > Informe de la adopción del 27 de noviembre de 2026 (requisito #622). Es un registro de ese día: no
 > se mantiene al día. Lo que decidas hacer con lo que lista entra como requisito de Jiku
 > (`/jflow-spec` + `/jflow-build`) o como cambio directo (`/jflow-fix`).
+>
+> Actualizado el 2026-12-10: las notas con esa fecha dicen qué se corrigió después de la adopción en
+> los puntos revisados ese día. Un punto sin nota puede haberse corregido igual: lo vigente está en la
+> definición del producto (`_jflow/`) y en Jiku.
 
 ## Resumen
 
@@ -50,7 +54,7 @@ lo pide.
 | M5 | Mailpit en Compose, con un certificado local generado una vez (`mailpit-cert`): la api siempre negocia STARTTLS verificando el certificado, y confía en ese por `SSL_CERT_DIR`, sin cambiar código. En local los emails ahora se mandan por defecto, a Mailpit. El esquema ya se construye desde una base vacía con las migraciones | `make up`; un email de recuperación llega a Mailpit |
 | M6 | Los tests de integración corren contra la base de Compose (`openparallax_test`) con las migraciones aplicadas | `make test-integration` |
 | M7 | El CI corre `make lint typecheck test-unit test-integration` por servicio (antes no corría el lint ni el typecheck de la web ni los tests de integración de la api) y guarda los reportes. La publicación de imágenes solo cambió de rutas | `.github/workflows/ci.yml` |
-| M9 | Las URLs con que la api verifica los tokens de Google pasaron a ser configurables (`GOOGLE_TOKENINFO_URL`, `GOOGLE_USERINFO_URL`; por defecto, las de Google) para apuntarla a un Google falso en los tests. `docker-compose.test.yml` agrega ese Google falso y siembra un admin y un organizer de prueba. Tests end to end de la api (cliente HTTP con tokens reales) y de la web (Playwright) | `make test-e2e` |
+| M9 | Las URLs con que la api verifica los tokens de Google pasaron a ser configurables (`GOOGLE_TOKENINFO_URL`, `GOOGLE_USERINFO_URL`; por defecto, las de Google) para apuntarla a un Google falso en los tests. `docker-compose.test.yml` agrega ese Google falso y siembra un admin y un organizer de prueba. Tests end to end de la api (cliente HTTP con tokens reales) y de la web (Playwright). _Actualizado el 2026-12-10: desde #642 solo siembra el administrador de prueba; el rol global organizer ya no existe._ | `make test-e2e` |
 | — | `services/web/.dockerignore` excluye también `coverage` y `e2e` | `make build` |
 | — | Al completar el contrato, el test de la web que cuenta sus códigos de error (TS-23) esperaba 106 y pasaron a ser 108. Con tu respuesta: el test espera 108 y el código `INVALID_USER_ID` tiene ahora su texto en español y en inglés | `make test-unit S=web` |
 | M2 | `make down`, `stop` y `reset` también quitan lo que agrega `make test-e2e` | `make test-e2e && make down` |
@@ -67,18 +71,18 @@ lo pide.
 | #640 | Emails de los inscritos visibles para cualquier usuario | Cualquier cuenta lista nombre y email de los inscritos de cualquier evento (INS-04). Confirmado como error |
 | #641 | El organizador puede votar en nombre de los participantes | El autor y los administradores envían rankings, borradores y propuestas por cualquier inscrito: pueden fabricar el resultado (VOT-09, INS-06). Confirmado como error |
 | #642 | El rol global organizer actúa sobre cualquier evento | Configura la votación, genera asignaciones y recalcula resultados de eventos ajenos, y ve la calidad de los evaluadores (VOT-13, RES-06). Confirmado como error |
-| #643 | Enumeración de cuentas en el registro, el login y la recuperación | Las respuestas distintas revelan si un email tiene cuenta y de qué tipo (ACC-E3, ACC-E4 a ACC-E6); en la recuperación, la respuesta es igual pero tarda más si la cuenta existe, porque espera el envío del email (ACC-05). Confirmado como error |
+| #643 | Enumeración de cuentas en el registro, el login y la recuperación | Las respuestas distintas revelan si un email tiene cuenta y de qué tipo (ACC-E3, ACC-E4 a ACC-E6); en la recuperación, la respuesta es igual pero tarda más si la cuenta existe, porque espera el envío del email (ACC-05). Confirmado como error. _Actualizado el 2026-12-10: corregido en el login y la recuperación: el login responde el mismo rechazo en los tres casos y la recuperación responde sin esperar el envío del email; el registro sigue avisando que el email ya tiene cuenta, por decisión (DEC-24) (#643)._ |
 | #644 | Cualquier usuario lee los datos de cualquier otro | `GET /api/v1/users/{id}` devuelve nombre, email y rol de cualquier cuenta a cualquier sesión (ACC-08); ya figuraba como defecto conocido |
 | #645 | Apropiación de cuentas por la vinculación con Google | Una cuenta creada con un email ajeno, sin verificarlo, queda vinculada al Google de su dueño cuando este entra, y el atacante conserva su contraseña (ACC-04) |
-| #646 | Credenciales y datos personales en los logs | En modo debug (el default del código y de `make dev`) se registra la cadena de conexión con la contraseña y el SQL con hashes y tokens de recuperación; los emails se registran siempre. La web escribe en la consola del navegador el email del usuario al restaurar la sesión y el nombre elegido con Google |
+| #646 | Credenciales y datos personales en los logs | En modo debug (el default del código y de `make dev`) se registra la cadena de conexión con la contraseña y el SQL con hashes y tokens de recuperación; los emails se registran siempre. La web escribe en la consola del navegador el email del usuario al restaurar la sesión y el nombre elegido con Google. _Actualizado el 2026-12-10: corregido: los logs ya no llevan la contraseña de la base, credenciales ni emails, y la web ya no escribe en la consola el email ni el nombre (#646)._ |
 | #647 | Inyección de cabeceras en los emails por el nombre del evento | El nombre del evento entra sin filtrar en el asunto: un salto de línea agrega cabeceras o cuerpo a los emails que reciben todos los inscritos |
-| #648 | Subida de propuestas sin endurecer | El tipo lo declara quien sube y se devuelve tal cual al descargar, sin `nosniff`; el tamaño se controla después de leer todo el cuerpo, sin límite; el nombre original no se escapa en la descarga |
+| #648 | Subida de propuestas sin endurecer | El tipo lo declara quien sube y se devuelve tal cual al descargar, sin `nosniff`; el tamaño se controla después de leer todo el cuerpo, sin límite; el nombre original no se escapa en la descarga. _Actualizado el 2026-12-10: corregido: el tipo se reconoce en el contenido, la subida se corta al llegar al tamaño máximo y la descarga es siempre un adjunto, con `nosniff` y el nombre escapado (#648)._ |
 | #649 | Sesiones que no se pueden revocar | Una sesión sigue valiendo 24 horas después de cambiar la contraseña o de quitarle un rol: quien recupera una cuenta comprometida sigue expuesto, y un administrador degradado sigue siéndolo hasta que vence |
-| #650 | Sin límite de intentos en el login, el registro y la recuperación | Permite probar contraseñas por fuerza bruta y mandar emails de recuperación en masa a cualquier dirección |
-| #651 | Token de recuperación guardado sin hash | Quien lea la base puede cambiar la contraseña de cualquier cuenta con un pedido vigente; ya figuraba como defecto conocido |
-| #652 | Detalles internos en las respuestas de error | Algunos errores devuelven el mensaje de la base o del parser del token |
-| #653 | Los resultados públicos revelan quién no evaluó | Cualquiera, sin sesión, ve qué propuestas quedaron excluidas por no evaluar y de quién son, aunque el detalle de los ajustes está reservado al autor, los administradores y el dueño de cada propuesta (RES-05, DEC-04) |
-| #654 | Eventos en Creación detectables | Crear un evento con el nombre de uno oculto responde que ya existe, y subir una propuesta, pedir la asignación, enviar el ranking o pedir los resultados de uno oculto responde `400` o `403` con su etapa en vez de `404`, las operaciones que controlan permisos le responden `403` a quien no es el autor (EVE-E22), y el avance público de la votación responde `404` para un evento oculto pero `200` vacío para uno que no existe: todo eso revela que existe |
+| #650 | Sin límite de intentos en el login, el registro y la recuperación | Permite probar contraseñas por fuerza bruta y mandar emails de recuperación en masa a cualquier dirección. _Actualizado el 2026-12-10: corregido: hay un límite de intentos por cliente y por minuto en el login, el registro y la recuperación (#650)._ |
+| #651 | Token de recuperación guardado sin hash | Quien lea la base puede cambiar la contraseña de cualquier cuenta con un pedido vigente; ya figuraba como defecto conocido. _Actualizado el 2026-12-10: corregido: se guarda solo el hash del token (#651)._ |
+| #652 | Detalles internos en las respuestas de error | Algunos errores devuelven el mensaje de la base o del parser del token. _Actualizado el 2026-12-10: corregido: las respuestas de error ya no llevan el texto de un error interno (#652)._ |
+| #653 | Los resultados públicos revelan quién no evaluó | Cualquiera, sin sesión, ve qué propuestas quedaron excluidas por no evaluar y de quién son, aunque el detalle de los ajustes está reservado al autor, los administradores y el dueño de cada propuesta (RES-05, DEC-04). _Actualizado el 2026-12-10: corregido: para el público, una propuesta excluida aparece solo «sin posición», igual que una sin evaluaciones, y quién envió su ranking lo ven solo el autor y los administradores (#653)._ |
+| #654 | Eventos en Creación detectables | Crear un evento con el nombre de uno oculto responde que ya existe, y subir una propuesta, pedir la asignación, enviar el ranking o pedir los resultados de uno oculto responde `400` o `403` con su etapa en vez de `404`, las operaciones que controlan permisos le responden `403` a quien no es el autor (EVE-E22), y el avance público de la votación responde `404` para un evento oculto pero `200` vacío para uno que no existe: todo eso revela que existe. _Actualizado el 2026-12-10: corregido, salvo el nombre: un evento en Creación ajeno responde en toda operación lo mismo que uno inexistente, y el avance y la lista de propuestas de un evento inexistente responden `404`; el nombre sigue siendo único también entre los eventos ocultos, por decisión (DEC-26) (#654)._ |
 
 ## Bugs sospechados
 
@@ -139,6 +143,7 @@ No son de seguridad, así que no se cargaron en Jiku. La definición los documen
 - **Por qué parece un error:** nadie se entera de que un aviso no llegó.
 - **Dónde:** NOT-11; `services/api/internal/email/email_service.go:147-166,209-219`.
 - **Gravedad sugerida:** media.
+- **Actualizado el 2026-12-10:** el email de recuperación ya no se manda dentro del pedido: la respuesta no espera el envío, que sale en segundo plano y, si falla, queda registrado (#643). Esta nota no cubre el resto del punto.
 
 ### B-09 Textos con voseo
 
@@ -167,6 +172,7 @@ No son de seguridad, así que no se cargaron en Jiku. La definición los documen
 - **Por qué parece un error:** los números son siempre vacíos o ceros.
 - **Dónde:** VOT-10; `distributed_vote_handler.go:1034-1038,1064-1078`.
 - **Gravedad sugerida:** baja.
+- **Actualizado el 2026-12-10:** corregido. El avance de la votación ya no informa la calidad de los evaluadores (#659); un identificador mal formado responde `400` y un evento inexistente, `404` (#654).
 
 ### B-13 Registro con Google con un email existente da 500
 
@@ -274,6 +280,7 @@ No son de seguridad, así que no se cargaron en Jiku. La definición los documen
 - **Qué pasa:** `GET /api/v1/events/{id}/attachments` con un identificador que no es UUID responde `500 RETRIEVAL_ERROR` (las estadísticas de la votación, igual: B-12).
 - **Dónde:** INS-08; `services/api/internal/storage/postgres/attachment_repository.go:139-143`.
 - **Gravedad sugerida:** baja.
+- **Actualizado el 2026-12-10:** corregido: un identificador mal formado responde `400 INVALID_EVENT_ID` y un evento inexistente, `404`; en las estadísticas de la votación (B-12), un identificador mal formado también responde `400` (#654).
 
 ### B-30 La web cierra la sesión ante cualquier 401
 
@@ -287,6 +294,7 @@ No son de seguridad, así que no se cargaron en Jiku. La definición los documen
 - **Por qué parece un error:** el login trata las cuentas de Google como sin contraseña, y la recuperación les da una.
 - **Dónde:** ACC-06, ACC-E5; `services/api/internal/handlers/user_handler.go:498-600`.
 - **Gravedad sugerida:** baja.
+- **Actualizado el 2026-12-10:** el login ya no le responde que use Google: a una cuenta sin contraseña le da el mismo rechazo que a una contraseña incorrecta (#643). Esta nota no cubre el resto del punto.
 
 ### B-32 «Hoy» no es el mismo día en todas las fechas
 
@@ -333,7 +341,7 @@ existente es opcional: si se decide mantener uno a propósito, queda como decisi
 | Listas con cursor (`limit`, `cursor`) | `page` y `limit` en eventos | Cursor en las listas nuevas | Medio |
 | Campos `camelCase` | `snake_case` en todo el contrato | Solo con una versión nueva del contrato | Alto |
 | Health `/health` y `/health/ready` con versión, commit y chequeos | Solo `/health`, con otra forma, sin chequear el almacenamiento | Agregar `/health/ready` y la forma estándar; `HEALTHCHECK` en las imágenes | Bajo |
-| Observabilidad con OpenTelemetry y logs JSON con `trace_id` | Logs de texto, sin trazas ni métricas, con emails en los logs | SDK de OpenTelemetry en la api y logs JSON sin datos personales | Medio |
+| Observabilidad con OpenTelemetry y logs JSON con `trace_id` | Logs de texto, sin trazas ni métricas, con emails en los logs. _Actualizado el 2026-12-10: los logs ya no llevan emails (#646)._ | SDK de OpenTelemetry en la api y logs JSON sin datos personales | Medio |
 | Apagado ordenado y timeouts del servidor | `router.Run` sin timeouts ni manejo de `SIGTERM` | `http.Server` con timeouts y `Shutdown` | Bajo |
 | Contrato OpenAPI 3.1 verificado por tests, con `x-roles` | OpenAPI 3.0.3, sin validación en los tests ni `x-roles` | Validar las respuestas de los tests de integración contra el contrato; pasar a 3.1 | Medio |
 | Convenciones del esquema | `varchar(n)`, columnas sin `NOT NULL`, sin `created_at`/`updated_at` mantenidos por trigger, nombres de claves de GORM, emails sin normalizar, sin marcas `[pii]` | Aplicarlas en las tablas nuevas y al tocar las existentes | Medio |
@@ -348,11 +356,11 @@ existente es opcional: si se decide mantener uno a propósito, queda como decisi
 
 | Mejora | Por qué | Esfuerzo |
 |---|---|---|
-| Quitar código muerto de la api: handlers sin ruta (`DeleteEvent`, `RemoveParticipant`, `GetAttachment`, `UpdateVotingConfiguration`, `DeleteVotingConfiguration`), `RequireRole`, el presigner, `optimizer.go`, las vistas de la migración 005 y las columnas sin uso | Confunde al leer y al cambiar el esquema | Medio |
-| Quitar código muerto de la web: `Podium`, `RankingList`, `ParticipantsDialog`, `useFetch`, `ApiHealthService`, `getUserById`, `uploadFile`, constantes y claves de catálogo sin uso | Igual | Bajo |
+| Quitar código muerto de la api: handlers sin ruta (`DeleteEvent`, `RemoveParticipant`, `GetAttachment`, `UpdateVotingConfiguration`, `DeleteVotingConfiguration`), `RequireRole`, el presigner, `optimizer.go`, las vistas de la migración 005 y las columnas sin uso. _Actualizado el 2026-12-10: el handler `RemoveParticipant` ya se quitó (#715)._ | Confunde al leer y al cambiar el esquema | Medio |
+| Quitar código muerto de la web: `Podium`, `RankingList`, `ParticipantsDialog`, `useFetch`, `ApiHealthService`, `getUserById`, `uploadFile`, constantes y claves de catálogo sin uso. _Actualizado el 2026-12-10: `ParticipantsDialog` ya se quitó, con sus textos (#720)._ | Igual | Bajo |
 | Retirar las operaciones de configurar la votación y generar asignaciones por separado | La apertura atómica las reemplazó: generar asignaciones ya no puede terminar bien (VOT-12) y no es transaccional, y una configuración creada aparte se reemplaza sin aviso | Bajo |
 | `GET /api/v1/events` carga todos los eventos y consulta los inscritos de a uno | No escala con muchos eventos | Medio |
-| Controlar el tamaño de la subida antes de leer el cuerpo | Hoy se lee todo el archivo y recién después se rechaza | Bajo |
+| Controlar el tamaño de la subida antes de leer el cuerpo | Hoy se lee todo el archivo y recién después se rechaza. _Actualizado el 2026-12-10: corregido, la subida se corta al llegar al tamaño máximo (#648)._ | Bajo |
 | Tests de `AuthContext` en la web | La sesión no tiene tests propios | Bajo |
 | Una `ErrorBoundary` en la web | Un error al renderizar deja la pantalla en blanco | Bajo |
 | Migrar de Create React App a Vite | CRA está discontinuado | Alto |

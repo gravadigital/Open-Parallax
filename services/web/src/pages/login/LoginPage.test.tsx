@@ -139,12 +139,14 @@ describe('LoginPage', () => {
     expect(screen.getByRole('button', { name: 'Continuar con Google' })).toBeDisabled();
   });
 
-  it('TS-20: credenciales incorrectas', async () => {
+  it('[ACC-E4] TS-20: credenciales incorrectas: un solo aviso, que orienta a quien entra con Google o no tiene contraseña', async () => {
     authenticate.mockRejectedValue(apiErr(401, 'INVALID_CREDENTIALS'));
     const view = renderLogin();
     fillAndSubmit('ana@example.com', 'incorrecta1');
     const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('El correo o la contraseña no son correctos.');
+    expect(alert).toHaveTextContent(
+      'El correo o la contraseña no son correctos. Si entras con Google o aún no tienes contraseña, usa Google o «¿La olvidaste?».'
+    );
     ['INVALID_CREDENTIALS', 'UNAUTHORIZED', 'server text'].forEach((raw) =>
       expect(document.body).not.toHaveTextContent(raw)
     );
@@ -156,22 +158,13 @@ describe('LoginPage', () => {
     expect(submit()).toBeEnabled();
   });
 
-  it('TS-21: cuenta de Google sin contraseña', async () => {
-    authenticate.mockRejectedValue(apiErr(401, 'OAUTH_ACCOUNT_NO_PASSWORD'));
-    renderLogin();
+  it('[ACC-E25] demasiados intentos: lo dice y no inicia sesión', async () => {
+    authenticate.mockRejectedValue(apiErr(429, 'TOO_MANY_REQUESTS'));
+    const view = renderLogin();
     fillAndSubmit();
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Esta cuenta usa Google para iniciar sesión. Ingresa con Google.'
-    );
-  });
-
-  it('cuenta creada al inscribirse a un evento, sin contraseña ni Google', async () => {
-    authenticate.mockRejectedValue(apiErr(401, 'ACCOUNT_NO_PASSWORD'));
-    renderLogin();
-    fillAndSubmit();
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Esta cuenta todavía no tiene contraseña. Usa «¿La olvidaste?» para crear una.'
-    );
+    expect(await screen.findByRole('alert')).toHaveTextContent('Demasiados intentos. Espera un minuto.');
+    expect(view.auth.login).not.toHaveBeenCalled();
+    expect(submit()).toBeEnabled();
   });
 
   it('TS-22: error de red y error desconocido', async () => {

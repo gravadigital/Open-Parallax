@@ -37,7 +37,6 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     if (savedUser && savedToken) {
       try {
         const parsedUser = JSON.parse(savedUser) satisfies User;
-        console.log('✅ Restored session for:', parsedUser.email);
         setUser(parsedUser);
         setToken(savedToken);
 

@@ -99,14 +99,22 @@ func testGoogleSignIn(t *testing.T) {
 // Password recovery through the email (Mailpit): the link in the email sets a new
 // password, and the user logs in with it.
 func TestPasswordRecoveryByEmail(t *testing.T) {
-	t.Run("[ACC-05][ACC-06][NOT-10] password recovery through the emailed link", testPasswordRecoveryByEmail)
+	t.Run("[ACC-05][ACC-06][NOT-10][651-AC-02][ACC-E7] password recovery through the emailed link, which serves once", testPasswordRecoveryByEmail)
 }
 
 func testPasswordRecoveryByEmail(t *testing.T) {
 	u := signUp(t, "Olvidadiza")
 
+	// ACC-05: the answer is the same, and the email arrives afterwards (the request does not wait).
 	r := do(t, http.MethodPost, "/api/v1/users/forgot-password", "", map[string]any{"email": u.Email})
 	expect(t, r, http.StatusOK, "forgot password")
+	unknown := do(t, http.MethodPost, "/api/v1/users/forgot-password", "", map[string]any{
+		"email": strings.ToLower(unique("nadie")) + "@example.com",
+	})
+	expect(t, unknown, http.StatusOK, "forgot password of an unknown email")
+	if string(r.Raw) != string(unknown.Raw) {
+		t.Fatalf("forgot password: want the same answer for an unknown email, got %s and %s", r.Raw, unknown.Raw)
+	}
 
 	body := mailTo(t, u.Email, "Recuperación de contraseña")
 	m := resetToken.FindStringSubmatch(body)
@@ -119,4 +127,12 @@ func testPasswordRecoveryByEmail(t *testing.T) {
 	})
 	expect(t, r, http.StatusOK, "reset password")
 	logIn(t, u.Email, "nueva-clave-456")
+
+	r = do(t, http.MethodPost, "/api/v1/users/reset-password", "", map[string]any{
+		"token": m[1], "password": "otra-clave-789",
+	})
+	expect(t, r, http.StatusBadRequest, "a used reset link")
+	if code := r.Body["code"]; code != "INVALID_RESET_TOKEN" {
+		t.Fatalf("a used link answers INVALID_RESET_TOKEN, got %v", code)
+	}
 }

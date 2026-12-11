@@ -1016,13 +1016,3 @@ func TestApplyIncentiveSystem_PenaltyUsesItsOwnMagnitude(t *testing.T) {
 	assert.Equal(t, -4, adjusted[4].Adjustment)
 	assert.Equal(t, AdjustmentNonEvaluator, adjusted[4].AdjustmentReason)
 }
-
-func TestAttachmentResult_WithoutEvaluatorDetail(t *testing.T) {
-	r := AttachmentResult{Adjustment: 3, AdjustmentReason: AdjustmentGoodEvaluator, NonEvaluator: true, Excluded: true, AdjustedRank: 2}
-	clean := r.WithoutEvaluatorDetail()
-	assert.Zero(t, clean.Adjustment)
-	assert.Empty(t, clean.AdjustmentReason)
-	assert.False(t, clean.NonEvaluator)
-	assert.True(t, clean.Excluded, "exclusion is public: the proposal is out of the ranking")
-	assert.Equal(t, 2, clean.AdjustedRank)
-}

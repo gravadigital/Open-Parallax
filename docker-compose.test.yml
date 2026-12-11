@@ -6,8 +6,9 @@
 # systems that have no local version:
 #   - fake-google: Google's tokeninfo/userinfo, so the Google sign-in runs with no real
 #     account (services/api/e2e/fakegoogle). The api is pointed at it by configuration.
-#   - the api trusts any X-Forwarded-For (each test is its own client for the verification
-#     limit) and allows another verification link after 3 seconds instead of 60.
+#   - the api trusts any X-Forwarded-For, and lets the browser send it (each test, its
+#     browser included, is its own client for the attempt limits), allows another verification link after 3 seconds instead of 60, and allows
+#     100 logins, registrations and recoveries per client and minute instead of 10, 5 and 3.
 #   - e2e-seed: the user with the global role admin, which only exists by writing
 #     users.role in the database (infra/e2e/seed.sql).
 # Email goes to Mailpit and files to Garage, as in `make up`.
@@ -25,11 +26,18 @@ services:
       GOOGLE_CLIENT_ID: e2e-google-client
       GOOGLE_TOKENINFO_URL: http://fake-google:8080/tokeninfo
       GOOGLE_USERINFO_URL: http://fake-google:8080/userinfo
-      # Each test is a client of its own for the verification limit (ACC-E24): it sends its
-      # X-Forwarded-For, which the api trusts only here.
+      # Each test is a client of its own for the attempt limits (ACC-E24 to ACC-E27): it sends
+      # its X-Forwarded-For, which the api trusts only here, also from the browser (CORS).
       TRUSTED_PROXIES: 0.0.0.0/0,::/0
+      CORS_ALLOW_HEADERS: Origin,Content-Length,Content-Type,Authorization,X-Forwarded-For
       # A few seconds, so a test can ask for another link without waiting a minute (ACC-14).
       EMAIL_VERIFICATION_RESEND_INTERVAL_SECONDS: 3
+      # The suites sign up, sign in and recover many times per minute from one address (the
+      # browser, and the requests without X-Forwarded-For): room for them, and a value the
+      # tests of the limits (ACC-E25 to ACC-E27) use up on purpose.
+      LOGIN_RATE_LIMIT_PER_MINUTE: 100
+      REGISTRATION_RATE_LIMIT_PER_MINUTE: 100
+      PASSWORD_RECOVERY_RATE_LIMIT_PER_MINUTE: 100
     depends_on:
       fake-google:
         condition: service_started

@@ -43,7 +43,7 @@ type mockEventRepository struct {
 	pauseErr          error
 	stageUpdates      int // calls to UpdateStageWithEstimatedDate
 	updateErr         error
-	updated           []*event.Event // events received by Update
+	updated           []*event.Event // events written by UpdateDetails
 	participantCounts map[string]int // answers CountParticipantsByEventIDs
 	countCalls        [][]string     // arguments of each CountParticipantsByEventIDs call
 	countErr          error
@@ -125,13 +125,36 @@ func (m *mockEventRepository) CountParticipantsByEventIDs(eventIDs []string) (ma
 	return out, nil
 }
 
-func (m *mockEventRepository) Update(e *event.Event) error {
+// UpdateDetails applies changes to the stored event with the same stage rule as the repository.
+func (m *mockEventRepository) UpdateDetails(eventID string, changes postgres.EventChanges) (*event.Event, error) {
 	if m.updateErr != nil {
-		return m.updateErr
+		return nil, m.updateErr
+	}
+	e, ok := m.events[eventID]
+	if !ok {
+		return nil, fmt.Errorf("event not found: %s", eventID)
+	}
+	if changes.EditsEventData() && e.Stage != event.StageCreation && e.Stage != event.StageParticipation {
+		return nil, &postgres.EventDataNotEditableError{Stage: e.Stage}
+	}
+	if changes.Name != nil {
+		e.Name = *changes.Name
+	}
+	if changes.Description != nil {
+		e.Description = *changes.Description
+	}
+	if changes.Organizer != nil {
+		e.Organizer = *changes.Organizer
+	}
+	if changes.MaxParticipants != nil {
+		max := *changes.MaxParticipants
+		e.MaxParticipants = &max
+	}
+	if changes.CoverColor != nil {
+		e.CoverColor = *changes.CoverColor
 	}
 	m.updated = append(m.updated, e)
-	m.events[e.ID.String()] = e
-	return nil
+	return e, nil
 }
 
 func (m *mockEventRepository) Delete(id string) error {
@@ -326,11 +349,6 @@ func (m *mockUserRepository) GetAllPaginated(params postgres.PaginationParams) (
 	return &postgres.PaginatedResult{}, nil
 }
 
-func (m *mockUserRepository) Update(u *participant.User) error {
-	m.addUser(u)
-	return nil
-}
-
 // LinkGoogleIdentity mirrors the real conditional write: it links and removes the password only
 // when the account has no Google identity yet (GAR-18).
 func (m *mockUserRepository) LinkGoogleIdentity(userID uuid.UUID, googleID string, now time.Time) (bool, error) {
@@ -377,18 +395,20 @@ func (m *mockUserRepository) UsernameExists(username string) (bool, error) {
 	return false, nil
 }
 
-func (m *mockUserRepository) GetByResetToken(token string) (*participant.User, error) {
-	u, ok := m.resetTokenIndex[token]
+// GetByResetTokenHash mirrors the real repository: the index is keyed by the hash of the token,
+// never by the token (GAR-22).
+func (m *mockUserRepository) GetByResetTokenHash(tokenHash string) (*participant.User, error) {
+	u, ok := m.resetTokenIndex[tokenHash]
 	if !ok {
-		return nil, fmt.Errorf("no user with reset token: %s", token)
+		return nil, fmt.Errorf("no user with reset token hash: %s", tokenHash)
 	}
 	return u, nil
 }
 
 func (m *mockUserRepository) SavePasswordResetToken(u *participant.User) error {
 	m.addUser(u)
-	if u.PasswordResetToken != nil {
-		m.resetTokenIndex[*u.PasswordResetToken] = u
+	if u.PasswordResetTokenHash != nil {
+		m.resetTokenIndex[*u.PasswordResetTokenHash] = u
 	}
 	return nil
 }
@@ -398,8 +418,11 @@ func (m *mockUserRepository) SavePasswordResetToken(u *participant.User) error {
 // how a password reset is actually saved - see
 // PostgresUserRepository.ClearPasswordResetToken).
 func (m *mockUserRepository) ClearPasswordResetToken(u *participant.User, now time.Time) error {
-	if u.PasswordResetToken != nil {
-		delete(m.resetTokenIndex, *u.PasswordResetToken)
+	// The link is consumed whatever the struct says now: the handler clears it before saving.
+	for hash, indexed := range m.resetTokenIndex {
+		if indexed == u {
+			delete(m.resetTokenIndex, hash)
+		}
 	}
 	if u.EmailVerifiedAt == nil {
 		u.EmailVerifiedAt = &now
@@ -479,6 +502,7 @@ type mockAttachmentRepository struct {
 	attachments   map[string]*attachment.Attachment
 	byEvent       map[string][]*attachment.Attachment
 	getByEventErr error
+	getByIDErr    error
 	createErr     error
 	// lookupSeesNothing hides saved proposals from GetByParticipantAndEventIDs, as when two uploads
 	// race past the Go check; Create still enforces one per participant and event, like the database.
@@ -512,6 +536,9 @@ func (m *mockAttachmentRepository) Create(a *attachment.Attachment) error {
 }
 
 func (m *mockAttachmentRepository) GetByID(id string) (*attachment.Attachment, error) {
+	if m.getByIDErr != nil {
+		return nil, m.getByIDErr
+	}
 	a, ok := m.attachments[id]
 	if !ok {
 		return nil, fmt.Errorf("attachment not found: %s", id)
@@ -932,10 +959,6 @@ func (m *mockVotingResultsRepository) Update(results *vote.VotingResults) error 
 func (m *mockVotingResultsRepository) Delete(eventID string) error {
 	delete(m.byEvent, eventID)
 	return nil
-}
-
-func (m *mockVotingResultsRepository) CalculateResults(eventID string) (*vote.VotingResults, error) {
-	return nil, fmt.Errorf("not implemented")
 }
 
 func (m *mockVotingResultsRepository) GetRankingByEvent(eventID string) ([]vote.AttachmentResult, error) {

@@ -91,7 +91,7 @@ func TestUnverifiedParticipantKeepsTakingPart(t *testing.T) {
 
 		w, c := buildMultipartUpload(t,
 			gin.Params{{Key: "event_id", Value: e.ID.String()}, {Key: "participant_id", Value: p.ID.String()}},
-			"photo.jpg", "image/jpeg", []byte("fake image bytes"))
+			"photo.jpg", "image/jpeg", jpegContent)
 		s.handler.UploadAttachment(c)
 		require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	})

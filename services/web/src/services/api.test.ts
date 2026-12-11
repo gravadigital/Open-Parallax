@@ -8,6 +8,7 @@ import {
   AttachmentService,
   VoteDraftService,
   NotificationService,
+  GoogleAuthService,
   neutralFilename,
   extensionForMime,
 } from "./api";
@@ -732,5 +733,29 @@ describe("EventService: color de portada (S-021)", () => {
     expect(options.method).toBe("PATCH");
     expect(options.body).toBe('{"cover_color":"sky"}');
     expect(event.cover_color).toBe("sky");
+  });
+});
+
+describe("GoogleAuthService (#646)", () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+    jest.clearAllMocks();
+  });
+
+  it("[646-AC-01] registering with Google writes neither the chosen name nor the email to the console", async () => {
+    const log = jest.spyOn(console, "log").mockImplementation(() => undefined);
+    const info = jest.spyOn(console, "info").mockImplementation(() => undefined);
+    mockedApiRequest.mockResolvedValue({
+      token: "jwt-token",
+      user: { id: "u-1", email: "ana@example.com", username: "Ana Elegida", email_verified: true },
+    });
+    const result = await GoogleAuthService.register("google-token", "Ana Elegida");
+    expect(result.user).toMatchObject({ id: "u-1", name: "Ana Elegida", email: "ana@example.com" });
+    const written = [...log.mock.calls, ...info.mock.calls]
+      .map((args) => args.map((a) => (typeof a === "string" ? a : JSON.stringify(a))).join(" "))
+      .join("\n");
+    expect(written).not.toContain("Ana Elegida");
+    expect(written).not.toContain("ana@example.com");
+    expect(written).not.toContain("google-token");
   });
 });

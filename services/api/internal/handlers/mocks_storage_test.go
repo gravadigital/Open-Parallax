@@ -13,16 +13,18 @@ var _ storage.FileStorage = (*mockFileStorage)(nil)
 
 // mockFileStorage is an in-memory implementation of storage.FileStorage.
 type mockFileStorage struct {
-	files       map[string][]byte
-	putErr      error
-	getErr      error
-	deleteErr   error
-	deletedKeys []string
-	onPut       func(key string)
+	files map[string][]byte
+	// contentTypes holds the content type each file was stored with.
+	contentTypes map[string]string
+	putErr       error
+	getErr       error
+	deleteErr    error
+	deletedKeys  []string
+	onPut        func(key string)
 }
 
 func newMockFileStorage() *mockFileStorage {
-	return &mockFileStorage{files: make(map[string][]byte)}
+	return &mockFileStorage{files: make(map[string][]byte), contentTypes: make(map[string]string)}
 }
 
 func (m *mockFileStorage) Put(ctx context.Context, key string, reader io.Reader, size int64, contentType string) (string, error) {
@@ -34,6 +36,9 @@ func (m *mockFileStorage) Put(ctx context.Context, key string, reader io.Reader,
 		return "", err
 	}
 	m.files[key] = data
+	if m.contentTypes != nil {
+		m.contentTypes[key] = contentType
+	}
 	if m.onPut != nil {
 		m.onPut(key)
 	}

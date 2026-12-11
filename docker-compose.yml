@@ -117,7 +117,11 @@ services:
       EMAIL_VERIFICATION_TTL_HOURS: ${EMAIL_VERIFICATION_TTL_HOURS:-24}
       EMAIL_VERIFICATION_RESEND_INTERVAL_SECONDS: ${EMAIL_VERIFICATION_RESEND_INTERVAL_SECONDS:-60}
       EMAIL_VERIFICATION_RATE_LIMIT_PER_MINUTE: ${EMAIL_VERIFICATION_RATE_LIMIT_PER_MINUTE:-20}
-      # Proxies cuyo X-Forwarded-For identifica al cliente en el límite de intentos.
+      # Límites de intentos por cliente y minuto al iniciar sesión, registrarse y recuperar.
+      LOGIN_RATE_LIMIT_PER_MINUTE: ${LOGIN_RATE_LIMIT_PER_MINUTE:-10}
+      REGISTRATION_RATE_LIMIT_PER_MINUTE: ${REGISTRATION_RATE_LIMIT_PER_MINUTE:-5}
+      PASSWORD_RECOVERY_RATE_LIMIT_PER_MINUTE: ${PASSWORD_RECOVERY_RATE_LIMIT_PER_MINUTE:-3}
+      # Proxies cuyo X-Forwarded-For identifica al cliente en los límites de intentos.
       # Vacío: ninguno, el cliente es la dirección que se conecta.
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
       # La api siempre negocia STARTTLS y verifica el certificado: confía además en el

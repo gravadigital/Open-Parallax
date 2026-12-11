@@ -149,5 +149,11 @@ El despliegue a servidores vive en otro repositorio. Lo que necesita una instala
 - Desde #648 la api reconoce el tipo de cada propuesta nueva en su contenido y rechaza la que no
   coincide con el tipo declarado. Las propuestas ya guardadas no se revisan: se siguen descargando
   con el tipo con que se guardaron, ahora siempre como adjunto y con `X-Content-Type-Options: nosniff`.
+- Desde #742 la api guarda el nombre del archivo de cada propuesta nueva sin los espacios de los
+  extremos y rechaza uno de más de 255 caracteres (`INVALID_FILENAME`). Las propuestas ya guardadas
+  conservan su nombre: una con un nombre muy largo se sigue descargando con ese nombre, y el
+  encabezado `Content-Disposition` de esa descarga puede superar el límite de encabezados de un proxy
+  inverso, que la rechazaría. Para ver si hay alguna:
+  `SELECT id, event_id, char_length(original_name) FROM attachments WHERE char_length(btrim(original_name)) > 255;`
 - El primer usuario se crea desde la web («Crear cuenta»). El rol admin se asigna escribiendo
   `users.role` en la base; es el único rol global además de `participant`.

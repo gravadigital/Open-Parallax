@@ -2,7 +2,7 @@ openapi: 3.0.3
 
 info:
   title: OpenParallax API
-  version: 1.17.0
+  version: 1.18.0
   description: |
     API de OpenParallax, plataforma de asignación de recursos escasos por revisión distribuida entre pares.
 
@@ -1436,8 +1436,8 @@ paths:
   /api/v1/events/{event_id}/participant/{participant_id}/attachment:
     post:
       operationId: uploadProposal
-      x-requirements: [INS-05, INS-11]
-      x-origin: '#715'
+      x-requirements: [INS-05, INS-11, INS-13]
+      x-origin: '#742'
       tags: [attachment]
       summary: Subir la propuesta de un participante
       description: |
@@ -1453,6 +1453,13 @@ paths:
         binarios (0x00-0x08, 0x0B, 0x0E-0x1A, 0x1C-0x1F) o con BOM de UTF-16. El reconocido tiene que
         ser igual al declarado; es el que se guarda, se devuelve en `mime_type` y se sirve al
         descargar. Un archivo vacío solo controla el tipo declarado (INS-E20).
+
+        **Nombre (INS-05, INS-E11):** el `filename` de la parte `file` se toma sin los espacios de
+        los extremos y admite hasta 255 caracteres (puntos de código, no bytes); vacío sin esos
+        espacios, más largo o con `..` responde `400 INVALID_FILENAME`. Ese nombre es el que se
+        guarda y el que devuelven la respuesta (`filename`), el listado (`original_name`) y la
+        descarga. Las propuestas guardadas antes conservan el nombre con que se subieron. La web,
+        cuando el navegador no le da tipo a un archivo, declara el de su extensión (INS-13).
 
         **Tamaño (INS-E10):** el cuerpo del pedido admite `MAX_FILE_SIZE` más 64 KiB para la
         descripción y el resto del formulario. Un pedido cuyo `Content-Length` supera eso se
@@ -1481,6 +1488,8 @@ paths:
                     text/plain, application/msword,
                     application/vnd.openxmlformats-officedocument.wordprocessingml.document.
                     Tamaño máximo según MAX_FILE_SIZE (10MB por defecto).
+                    El `filename` de la parte admite hasta 255 caracteres sin los espacios de los
+                    extremos, que se quitan.
       responses:
         '201':
           description: Propuesta cargada
@@ -1493,7 +1502,7 @@ paths:
                     type: object
                     properties:
                       id: { type: string, format: uuid }
-                      filename: { type: string, description: Nombre original del archivo }
+                      filename: { type: string, maxLength: 255, description: Nombre original del archivo, sin los espacios de los extremos }
                       size: { type: integer, format: int64 }
                       mime_type: { type: string }
                       description: { type: string, description: Vacío si no se envió }
@@ -1513,7 +1522,8 @@ paths:
             pedido; ausente si el pedido no lo anuncia),
             `INVALID_FILE_TYPE` (+ `received_type`: el tipo declarado; `detected_type`: el reconocido
             en el contenido, `null` si no es ninguno de los permitidos; `allowed_types` con
-            descripciones legibles y orden no determinístico), `INVALID_FILENAME`.
+            descripciones legibles y orden no determinístico), `INVALID_FILENAME` (el nombre, sin los
+            espacios de los extremos, queda vacío, supera los 255 caracteres o contiene `..`).
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '401':
           $ref: '#/components/responses/MiddlewareUnauthorized'

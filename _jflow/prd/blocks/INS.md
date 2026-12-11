@@ -4,7 +4,7 @@ name: Inscripción y propuestas
 surfaces: [Web]
 covers: Inscribirse en un evento, subir, reemplazar y eliminar la propuesta, y ver y descargar las propuestas
 entities: [Inscripción, Propuesta, Usuario]
-last_requirement: INS-12
+last_requirement: INS-13
 last_failure: INS-E23
 ---
 
@@ -18,13 +18,14 @@ last_failure: INS-E23
 | INS-02 | En la web, inscribirse pide sesión: sin ella, «Participar» lleva a iniciar sesión y después vuelve al evento | U-02 | #639 |
 | INS-03 | No se inscribe con el evento pausado, con el cupo completo, al autor, a quien ya está inscrito ni a una cuenta sin el email verificado. La etapa y la pausa se controlan antes de leer la cuenta; el autor, la inscripción previa, la verificación y el cupo, después | — | #639 |
 | INS-04 | El autor del evento y los administradores listan los inscritos de un evento, sin el autor, con identificador, nombre, email, rol en el evento (siempre participante) y la fecha de alta de la cuenta (no la de la inscripción); un evento en Creación ajeno no existe | U-03 | #639 |
-| INS-05 | Un inscrito sube su propuesta durante Participación, con el evento sin pausar: un archivo de hasta **tamaño máximo de propuesta**, de tipo JPG, PNG, GIF, WebP, PDF, TXT, DOC o DOCX, con una descripción opcional de hasta 1000 bytes (una letra con tilde cuenta dos), sin espacios en los extremos. Tiene a lo sumo una por evento (INV-13). El autor no sube | U-02 | #662 |
+| INS-05 | Un inscrito sube su propuesta durante Participación, con el evento sin pausar: un archivo de hasta **tamaño máximo de propuesta**, de tipo JPG, PNG, GIF, WebP, PDF, TXT, DOC o DOCX, con un nombre de hasta 255 caracteres sin contar los espacios de los extremos, que se quitan, y una descripción opcional de hasta 1000 bytes (una letra con tilde cuenta dos), sin espacios en los extremos. El nombre sin esos espacios es el que se guarda, se devuelve, se lista y se usa al descargar. Tiene a lo sumo una por evento (INV-13). El autor no sube | U-02 | #742 |
 | INS-07 | El dueño elimina su propuesta durante Participación, también con el evento pausado; la web la reemplaza eliminándola y subiendo la nueva, y si la subida falla queda sin propuesta | U-02 | initial |
 | INS-08 | El autor y los administradores ven todas las propuestas del evento; cada inscrito, solo la suya. Un evento inexistente o en Creación ajeno responde 404 (EVE-E22) | U-03 | #654 |
 | INS-09 | Descargan una propuesta su dueño, el autor y los administradores, con su nombre original, y un evaluador que la tiene asignada, durante Votación o Resultados, con un nombre neutro («propuesta-N») | U-02 | initial |
 | INS-10 | En la web, si la cuenta no verificó su email, «Participar» muestra «Confirma tu email para inscribirte. Te enviamos un enlace a {email}.», con «Reenviar enlace» | U-02 | #639 |
 | INS-11 | El tipo de la propuesta se reconoce en su contenido, no en lo que declara quien la sube: JPG, PNG, GIF, WebP y PDF por la firma con que empieza el archivo; DOCX, un ZIP cuyo índice de contenidos declara un documento de Word; DOC, un documento compuesto de Office (OLE2) que contiene un documento de Word; TXT, un contenido sin bytes de control binarios, o con la marca de UTF-16 al comienzo. El tipo reconocido tiene que ser el declarado, y es el que se guarda y con el que se descarga. Un archivo vacío no tiene contenido que reconocer: se controla solo el tipo declarado (INS-E20) | — | #648 |
 | INS-12 | Una propuesta se descarga siempre como archivo adjunto, con el tipo permitido con que se guardó (como binario genérico si no fuera uno permitido), indicando al navegador que no deduzca otro tipo, y con su nombre escapado: cualquier carácter del nombre llega como parte del nombre, sin alterar el resto de la respuesta | — | #648 |
+| INS-13 | En la web, un archivo al que el navegador no le da tipo se acepta o rechaza por su extensión (JPG o JPEG, PNG, GIF, WebP, PDF, TXT, DOC o DOCX), y al subirlo la web declara el tipo que corresponde a esa extensión, que la api controla como cualquier otro (INS-11) | U-02 | #742 |
 
 ## Failure conditions
 
@@ -39,7 +40,7 @@ last_failure: INS-E23
 | INS-E8 | La subida no trae archivo | `400 NO_FILE` | initial |
 | INS-E9 | La descripción supera los 1000 bytes | `400 DESCRIPTION_TOO_LONG` | initial |
 | INS-E10 | El archivo supera el **tamaño máximo de propuesta** | `400 FILE_TOO_LARGE`, con el máximo y el tamaño del archivo; si el pedido anuncia más que el máximo más el margen del formulario, o lo supera mientras se lee, se rechaza sin recibir el resto e informa el tamaño que anuncia el pedido, si lo anuncia; la web lo rechaza antes: «El archivo supera los 10 MB.» | #648 |
-| INS-E11 | El tipo reconocido en el contenido no está permitido o no es el declarado, o el nombre del archivo no es válido | `400 INVALID_FILE_TYPE` (con el tipo declarado, el reconocido y los permitidos) o `INVALID_FILENAME`; la web rechaza antes los tipos no permitidos: «Ese formato no está permitido. Usa JPG, PNG, GIF, WebP, PDF, TXT, DOC o DOCX.» | #648 |
+| INS-E11 | El tipo reconocido en el contenido no está permitido o no es el declarado, o el nombre del archivo no es válido: sin los espacios de los extremos queda vacío, supera los 255 caracteres o contiene «..» | `400 INVALID_FILE_TYPE` (con el tipo declarado, el reconocido y los permitidos) o `INVALID_FILENAME`; la web rechaza antes los tipos no permitidos: «Ese formato no está permitido. Usa JPG, PNG, GIF, WebP, PDF, TXT, DOC o DOCX.», y los nombres de más de 255 caracteres: «El nombre del archivo es demasiado largo. Usa uno de hasta 255 caracteres.» | #742 |
 | INS-E12 | El autor intenta subir o eliminar una propuesta propia | `403 CREATOR_CANNOT_UPLOAD` o `CREATOR_CANNOT_DELETE` | initial |
 | INS-E13 | Quien figura como dueño de la propuesta no está inscrito | `403 NOT_REGISTERED` | initial |
 | INS-E14 | El participante no existe | `404 PARTICIPANT_NOT_FOUND` | initial |

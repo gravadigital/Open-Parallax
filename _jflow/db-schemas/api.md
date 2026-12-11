@@ -18,7 +18,7 @@ the deviations are listed in the adoption report.
 
 | Decision | Value |
 |---|---|
-| Concurrency | No aplica: sin columna de versión. El ranking bloquea la fila de la asignación (GAR-08); el enlace de recuperación se guarda con una escritura condicional sobre su vencimiento, para que quede el del último pedido (GAR-24) |
+| Concurrency | No aplica: sin columna de versión. El ranking bloquea la fila de la asignación (GAR-08); el enlace de recuperación se guarda con una escritura condicional sobre el momento del último pedido que guardó uno, para que quede el del último pedido (GAR-24) |
 | Multi-tenancy | No aplica: una sola instalación |
 | History | No se guarda historia: los votos se reemplazan al reenviar el ranking y los resultados al recalcular |
 | Deletion | Borrado físico; no hay `deleted_at`. Las notificaciones se borran a los 90 días |
@@ -68,6 +68,7 @@ Table users {
   google_id varchar [unique, note: 'identidad de Google · dato personal']
   password_reset_token_hash varchar(64) [unique, note: 'token de recuperación (hash SHA-256, GAR-22)']
   password_reset_expires_at timestamptz [note: 'vencimiento del token de recuperación']
+  password_reset_requested_at timestamptz [note: 'último pedido de recuperación que guardó un enlace; no se borra al usarlo (GAR-24)']
   email_verified_at timestamptz [note: 'email verificado']
   email_verification_token_hash varchar(64) [unique, note: 'token de verificación (hash SHA-256)']
   email_verification_expires_at timestamptz [note: 'vencimiento del token de verificación']

@@ -9,7 +9,7 @@
 > definición del producto (`_jflow/`) y en Jiku.
 >
 > Actualizado el 2026-12-11: se revisaron de nuevo todos los puntos contra Jiku y el historial de
-> cambios, y se agregaron las notas que faltaban para lo corregido antes del 2026-12-10.
+> cambios, y se agregaron las notas que faltaban en los puntos ya corregidos.
 
 ## Resumen
 
@@ -149,7 +149,7 @@ No son de seguridad, así que no se cargaron en Jiku. La definición los documen
 - **Dónde:** NOT-11; `services/api/internal/email/email_service.go:147-166,209-219`.
 - **Gravedad sugerida:** media.
 - **Actualizado el 2026-12-10:** el email de recuperación ya no se manda dentro del pedido: la respuesta no espera el envío, que sale en segundo plano y, si falla, queda registrado (#643). Esta nota no cubre el resto del punto.
-- **Actualizado el 2026-12-11:** corregido también el asunto, que ya viaja codificado (RFC 2047), y los emails llevan fecha e identificador propios (#716); siguen sin corregir el éxito informado aunque fallen todos los destinatarios, el servidor sin STARTTLS y los avisos sin reintento.
+- **Actualizado el 2026-12-11:** corregido también el asunto, que ya viaja codificado (RFC 2047), y los emails llevan fecha e identificador propios (#716); siguen sin corregir la falta de un tiempo límite con el servidor SMTP (el email de verificación todavía se manda dentro del pedido), el éxito informado aunque fallen todos los destinatarios, el servidor sin STARTTLS y los avisos sin reintento.
 
 ### B-09 Textos con voseo
 

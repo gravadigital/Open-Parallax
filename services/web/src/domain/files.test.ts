@@ -8,6 +8,7 @@ import {
   MAX_FILE_NAME_CHARS,
   formatFileSize,
   fileTypeLabel,
+  trimLikeApi,
 } from './files';
 
 describe('files', () => {
@@ -71,6 +72,21 @@ describe('files', () => {
     });
     // An astral character is one character, though it is two UTF-16 units.
     expect(validateFile({ name: `${'😀'.repeat(251)}.pdf`, type: 'application/pdf', size: 10 })).toEqual({ ok: true });
+  });
+
+  it('[INS-05] the name is trimmed exactly as the api trims it (Go unicode.IsSpace): U+0085 yes, U+FEFF no', () => {
+    expect(trimLikeApi('\u0085\u00A0\t propuesta.pdf \u3000\u2028\r\n')).toBe('propuesta.pdf');
+    expect(trimLikeApi('\uFEFFpropuesta.pdf\uFEFF')).toBe('\uFEFFpropuesta.pdf\uFEFF');
+    expect(trimLikeApi('mi propuesta.pdf')).toBe('mi propuesta.pdf');
+  });
+
+  it('[INS-E11] at the 255 limit, U+0085 at the edges does not count and U+FEFF does, as in the api', () => {
+    const name255 = `${'a'.repeat(251)}.pdf`;
+    expect(validateFile({ name: `\u0085${name255}`, type: 'application/pdf', size: 10 })).toEqual({ ok: true });
+    expect(validateFile({ name: `\uFEFF${name255}`, type: 'application/pdf', size: 10 })).toEqual({
+      ok: false,
+      reason: 'name_too_long',
+    });
   });
 
   it('[INS-E11] the type is checked before the size, and the size before the name', () => {

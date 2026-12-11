@@ -15,7 +15,7 @@ import (
 func TestRegistrationNeedsTheSessionsVerifiedAccount(t *testing.T) {
 	t.Run("[INS-01][INS-E21][INS-E22][GAR-19][INV-14][ACC-01][NOT-12][ACC-13][ACC-E17][ACC-E19][ACC-E20] only the session's account registers, once its email is verified with the emailed link", testRegistrationNeedsTheSessionsVerifiedAccount)
 	t.Run("[ACC-14] another link replaces the previous one", testAnotherVerificationLink)
-	t.Run("[ACC-E24] a client over the verification attempts per minute gets 429 TOO_MANY_REQUESTS", testVerificationAttemptsLimit)
+	t.Run("[ACC-E24] a client over the verification attempts per minute gets 429 TOO_MANY_REQUESTS with Retry-After on verifying and on asking for another link, and nothing is verified or sent", testVerificationAttemptsLimit)
 	t.Run("[INS-04][INS-E23][ACC-08][ACC-E23] the participants with their emails and the data of an account are not for everyone", testPersonalDataScope)
 	t.Run("[ACC-06][ACC-15][INV-15][GAR-20][ACC-E13][INS-E21] defining the password with the reset link invalidates the sessions issued before", testResetInvalidatesSessions)
 	t.Run("[ACC-04][ACC-15][INV-15][GAR-20][GAR-18] linking Google invalidates the sessions issued before and verifies the email", testGoogleLinkInvalidatesSessions)
@@ -162,19 +162,33 @@ func testAnotherVerificationLink(t *testing.T) {
 }
 
 func testVerificationAttemptsLimit(t *testing.T) {
+	// The account comes from the test's own client: the suite's shared one is near its
+	// registrations per minute.
 	client := newClientAddress()
+	email := strings.ToLower(unique("AnaVerifica")) + "@example.com"
+	r := doFrom(t, client, http.MethodPost, "/api/v1/users", "", map[string]any{
+		"name": "AnaVerifica", "email": email, "password": "e2e-password-123",
+	})
+	expect(t, r, http.StatusCreated, "sign up AnaVerifica")
+	ana := user{ID: str(r.Body, "user", "id"), Email: email, Token: str(r.Body, "token")}
+	token := verificationToken(t, ana.Email, 0)
 	for i := 0; i < 20; i++ {
 		r := doFrom(t, client, http.MethodPost, "/api/v1/users/verify-email", "", map[string]any{"token": strings.Repeat("0", 64)})
 		expect(t, r, http.StatusBadRequest, "a wrong link within the limit")
 	}
-	r := doFrom(t, client, http.MethodPost, "/api/v1/users/verify-email", "", map[string]any{"token": strings.Repeat("0", 64)})
-	expect(t, r, http.StatusTooManyRequests, "the attempt over the limit")
-	if str(r.Body, "code") != "TOO_MANY_REQUESTS" {
-		t.Fatalf("over the limit: want TOO_MANY_REQUESTS, got %s", r.Raw)
+	// Ana's own link, over the limit, does not verify her email.
+	r = doFrom(t, client, http.MethodPost, "/api/v1/users/verify-email", "", map[string]any{"token": token})
+	expectOverTheLimit(t, r, "verifying over the limit")
+	// Asking for another link shares the count: refused by the limit (not by the interval between
+	// links), and nothing is sent.
+	r = doFrom(t, client, http.MethodPost, "/api/v1/users/verification-email", ana.Token, nil)
+	expectOverTheLimit(t, r, "another link over the limit")
+	if n := mailCount(t, ana.Email, "Confirma tu email"); n != 1 {
+		t.Fatalf("over the limit: want only the sign-up verification email, Mailpit has %d", n)
 	}
-	// Another client is not affected.
-	r = doFrom(t, newClientAddress(), http.MethodPost, "/api/v1/users/verify-email", "", map[string]any{"token": strings.Repeat("0", 64)})
-	expect(t, r, http.StatusBadRequest, "another client")
+	// Another client is not affected, and the link was not used up.
+	r = doFrom(t, newClientAddress(), http.MethodPost, "/api/v1/users/verify-email", "", map[string]any{"token": token})
+	expect(t, r, http.StatusOK, "the same link from another client")
 }
 
 func testPersonalDataScope(t *testing.T) {

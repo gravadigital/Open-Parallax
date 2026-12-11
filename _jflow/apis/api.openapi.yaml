@@ -2,7 +2,7 @@ openapi: 3.0.3
 
 info:
   title: OpenParallax API
-  version: 1.14.2
+  version: 1.15.0
   description: |
     API de OpenParallax, plataforma de asignación de recursos escasos por revisión distribuida entre pares.
 
@@ -2283,12 +2283,11 @@ paths:
           `adjusted_ranking` con `global_rank`, `adjustment`, `adjustment_reason`,
           `non_evaluator`, `unevaluated` y `excluded`.
         - **Cualquier otro (sin sesión u otra cuenta):** sin `global_ranking`. En
-          `adjusted_ranking`, primero las propuestas con posición, en su orden, con
-          `mbc_score`, `vote_count` y `average_rank` pero sin `global_rank`; después las que no
-          tienen posición (`adjusted_rank` 0), ordenadas por `attachment_id` y con solo
-          `attachment_id`, `filename`, `participant_id`, `participant_name` y `adjusted_rank`:
-          una propuesta excluida por no evaluar se ve igual que una sin votos (RES-05, DEC-28).
-          La propuesta propia del usuario autenticado llega completa, en su lugar de esa lista.
+          `adjusted_ranking`, solo las propuestas con posición, en su orden, con `mbc_score`,
+          `vote_count` y `average_rank` pero sin `global_rank`. Las propuestas sin posición
+          (excluidas por no evaluar o sin votos) no llegan (RES-05, DEC-30), salvo la propia del
+          usuario autenticado, que llega completa al final; la suya con posición también llega
+          completa, en su lugar.
 
         No incluye la calidad Q de los evaluadores (`participant_qualities`): el Q de cada
         persona no es público. `total_participants` llega a todos; `total_votes`, solo al autor
@@ -2330,7 +2329,7 @@ paths:
                         items: { $ref: '#/components/schemas/AttachmentResult' }
                       adjusted_ranking:
                         type: array
-                        description: 'Para quien no es el autor ni admin, con los campos reducidos que dice la descripción (RES-05)'
+                        description: 'Para quien no es el autor ni admin, solo las propuestas con posición y los campos que dice la descripción (RES-05)'
                         items: { $ref: '#/components/schemas/AttachmentResult' }
                       total_participants: { type: integer }
                       total_votes: { type: integer, description: Solo para el autor del evento y los admins (DEC-29) }
@@ -2961,8 +2960,8 @@ components:
       type: object
       description: |
         Resultado de una propuesta en el ranking. En el GET público, a quien no es el autor del
-        evento, un admin ni el dueño de la propuesta le llegan solo algunos campos (ver
-        `getResults`).
+        evento, un admin ni el dueño de la propuesta le llegan solo las propuestas con posición y
+        sin el detalle de los ajustes (ver `getResults`).
       properties:
         attachment_id: { type: string, format: uuid }
         filename: { type: string }
@@ -2971,11 +2970,11 @@ components:
         mbc_score:
           type: number
           format: double
-          description: 'Puntaje Modified Borda Count normalizado en [0,1]. Sin posición en G′ y sin el detalle: se omite'
+          description: 'Puntaje Modified Borda Count normalizado en [0,1]'
         global_rank: { type: integer, description: 'Posición por puntaje MBC. Solo con el detalle (autor, admin, dueño)' }
         adjusted_rank: { type: integer, description: 'Posición tras aplicar incentivos por calidad; 0 = sin posición (`unevaluated` o `excluded`)' }
-        vote_count: { type: integer, description: Sin posición en G′ y sin el detalle se omite }
-        average_rank: { type: number, format: double, description: Sin posición en G′ y sin el detalle se omite }
+        vote_count: { type: integer }
+        average_rank: { type: number, format: double }
         unevaluated:
           type: boolean
           description: 'Nadie la votó: sin posición en G ni en G′ (`global_rank` y `adjusted_rank` 0), al final de la lista (se omite si es false). Solo con el detalle'
@@ -2999,4 +2998,4 @@ components:
             Fuera del ranking ajustado porque su autor no evaluó (sanción `exclusion`). Va al
             final de `adjusted_ranking` con `adjusted_rank` 0; en `global_ranking` conserva su
             posición, porque los votos que recibió son válidos. Se omite si es false. Solo con el
-            detalle: a los demás la propuesta les llega solo «sin posición» (DEC-28).
+            detalle: a los demás la propuesta no les llega (DEC-30).

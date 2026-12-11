@@ -60,8 +60,12 @@ type EventRepository interface {
 	CountParticipantsByEventIDs(eventIDs []string) (map[string]int, error)
 	// UpdateDetails writes only the fields of an edit (EVE-05) and returns the event as stored. With
 	// changes to the event data and the event out of creation and participation it writes nothing and
-	// returns *EventDataNotEditableError (EVE-E9).
+	// returns *EventDataNotEditableError (EVE-E9); with a new capacity lower than the registered
+	// participants, *CapacityBelowRegisteredError (EVE-E10). It locks the event row (GAR-12).
 	UpdateDetails(eventID string, changes EventChanges) (*event.Event, error)
+	// RegisterParticipant registers the account in the event under the event row's lock (GAR-12):
+	// ErrAlreadyRegistered if it already is, *CapacityReachedError if the event is full.
+	RegisterParticipant(eventID, userID string) error
 	Delete(id string) error
 	UpdateStage(eventID string, stage event.Stage) error
 	UpdateStageWithEstimatedDate(eventID string, stage event.Stage, estimatedDate *time.Time) error

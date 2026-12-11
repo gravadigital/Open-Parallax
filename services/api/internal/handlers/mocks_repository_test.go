@@ -48,8 +48,13 @@ type mockEventRepository struct {
 	countCalls        [][]string     // arguments of each CountParticipantsByEventIDs call
 	countErr          error
 	listCalls         int // calls to GetByAuthor or GetUserParticipatingEvents
-	// added records the registrations saved by AddParticipantWithRole, per event.
+	// added records the registrations saved by AddParticipantWithRole or RegisterParticipant, per event.
 	added map[string][]string
+	// registerErr is what RegisterParticipant answers instead of registering: the refusals it finds
+	// under the event row's lock (GAR-12) or a failure.
+	registerErr error
+	// detailsErr is what UpdateDetails answers after the stage rule, instead of writing.
+	detailsErr error
 }
 
 func newMockEventRepository() *mockEventRepository {
@@ -137,6 +142,9 @@ func (m *mockEventRepository) UpdateDetails(eventID string, changes postgres.Eve
 	if changes.EditsEventData() && e.Stage != event.StageCreation && e.Stage != event.StageParticipation {
 		return nil, &postgres.EventDataNotEditableError{Stage: e.Stage}
 	}
+	if m.detailsErr != nil {
+		return nil, m.detailsErr
+	}
 	if changes.Name != nil {
 		e.Name = *changes.Name
 	}
@@ -201,6 +209,18 @@ func (m *mockEventRepository) AddParticipant(eventID, userID string) error {
 func (m *mockEventRepository) AddParticipantWithRole(eventID, userID string, role event.EventParticipantRole) error {
 	if m.addParticipantErr != nil {
 		return m.addParticipantErr
+	}
+	if m.added == nil {
+		m.added = map[string][]string{}
+	}
+	m.added[eventID] = append(m.added[eventID], userID)
+	return nil
+}
+
+// RegisterParticipant records the registration, or answers registerErr.
+func (m *mockEventRepository) RegisterParticipant(eventID, userID string) error {
+	if m.registerErr != nil {
+		return m.registerErr
 	}
 	if m.added == nil {
 		m.added = map[string][]string{}

@@ -1202,28 +1202,29 @@ func (h *EventHandler) RegisterParticipant(c *gin.Context) {
 		return
 	}
 
-	// Use max_participants from event configuration (default: 20)
-	maxParticipants := 20 // Default value
-	if eventObj.MaxParticipants != nil && *eventObj.MaxParticipants > 0 {
-		maxParticipants = *eventObj.MaxParticipants
-	}
-
+	maxParticipants := event.CapacityOf(eventObj.MaxParticipants)
 	if len(currentParticipants) >= maxParticipants {
-		h.log.Warn("maximum participants reached",
-			"event_id", eventID,
-			"current_count", len(currentParticipants),
-			"max_participants", maxParticipants)
-		c.JSON(http.StatusBadRequest, gin.H{
-			"error":            "Maximum number of participants reached for this event",
-			"code":             "MAX_PARTICIPANTS_REACHED",
-			"current_count":    len(currentParticipants),
-			"max_participants": maxParticipants,
-		})
+		h.respondCapacityReached(c, eventID, len(currentParticipants), maxParticipants)
 		return
 	}
 
-	// Add participant to event with 'participant' role
-	if err := h.eventRepo.AddParticipantWithRole(eventID, existingUser.ID.String(), event.RoleParticipant); err != nil {
+	// The registration is saved under the event row's lock, with the previous registration and the
+	// capacity checked again there: a registration or a capacity edit committed since the checks
+	// above is taken into account (GAR-12).
+	err = h.eventRepo.RegisterParticipant(eventID, existingUser.ID.String())
+	var full *postgres.CapacityReachedError
+	switch {
+	case errors.Is(err, postgres.ErrAlreadyRegistered):
+		h.log.Warn("duplicate registration attempt", "event_id", eventID, "user_id", existingUser.ID.String())
+		c.JSON(http.StatusConflict, gin.H{
+			"error": "Participant is already registered for this event",
+			"code":  "ALREADY_REGISTERED",
+		})
+		return
+	case errors.As(err, &full):
+		h.respondCapacityReached(c, eventID, full.Count, full.Capacity)
+		return
+	case err != nil:
 		h.log.Error("failed to register participant",
 			"event_id", eventID,
 			"user_id", existingUser.ID.String(),
@@ -1255,6 +1256,17 @@ func (h *EventHandler) RegisterParticipant(c *gin.Context) {
 		},
 		"message": "Participant registered successfully",
 		"code":    "PARTICIPANT_REGISTERED",
+	})
+}
+
+// respondCapacityReached answers 400 MAX_PARTICIPANTS_REACHED with the count and the capacity (INS-E6).
+func (h *EventHandler) respondCapacityReached(c *gin.Context, eventID string, count, capacity int) {
+	h.log.Warn("maximum participants reached", "event_id", eventID, "current_count", count, "max_participants", capacity)
+	c.JSON(http.StatusBadRequest, gin.H{
+		"error":            "Maximum number of participants reached for this event",
+		"code":             "MAX_PARTICIPANTS_REACHED",
+		"current_count":    count,
+		"max_participants": capacity,
 	})
 }
 
@@ -1625,6 +1637,15 @@ func (r UpdateEventRequest) editsEventData() bool {
 	return postgres.EventChanges{Name: r.Name, Description: r.Description, Organizer: r.Organizer, MaxParticipants: r.MaxParticipants}.EditsEventData()
 }
 
+// respondCapacityBelowRegistered answers 400 MAX_PARTICIPANTS_BELOW_REGISTERED with the count (EVE-E10).
+func respondCapacityBelowRegistered(c *gin.Context, count int) {
+	c.JSON(http.StatusBadRequest, gin.H{
+		"error":         "max_participants cannot be lower than the registered participants",
+		"code":          "MAX_PARTICIPANTS_BELOW_REGISTERED",
+		"current_count": count,
+	})
+}
+
 // respondInvalidCoverColor answers 400 INVALID_COVER_COLOR listing the accepted identifiers.
 func respondInvalidCoverColor(c *gin.Context) {
 	palette := event.CoverColors()
@@ -1746,11 +1767,7 @@ func (h *EventHandler) UpdateEvent(c *gin.Context) {
 			return
 		}
 		if *req.MaxParticipants < len(participants) {
-			c.JSON(http.StatusBadRequest, gin.H{
-				"error":         "max_participants cannot be lower than the registered participants",
-				"code":          "MAX_PARTICIPANTS_BELOW_REGISTERED",
-				"current_count": len(participants),
-			})
+			respondCapacityBelowRegistered(c, len(participants))
 			return
 		}
 	}
@@ -1777,7 +1794,8 @@ func (h *EventHandler) UpdateEvent(c *gin.Context) {
 	}
 
 	// Only the edited fields are written, with the stage checked again under the event row's lock:
-	// a cancellation, pause, stage change or new close committed since the read above is kept.
+	// a cancellation, pause, stage change or new close committed since the read above is kept. A new
+	// capacity is checked again there against the registered participants (GAR-12).
 	changes := postgres.EventChanges{
 		Name:            req.Name,
 		Description:     req.Description,
@@ -1797,6 +1815,12 @@ func (h *EventHandler) UpdateEvent(c *gin.Context) {
 			"code":          "INVALID_UPDATE_STAGE",
 			"current_stage": notEditable.Stage.String(),
 		})
+		return
+	}
+	var belowRegistered *postgres.CapacityBelowRegisteredError
+	if errors.As(err, &belowRegistered) {
+		h.log.Warn("participants registered before the capacity was lowered", "event_id", eventID, "current_count", belowRegistered.Count)
+		respondCapacityBelowRegistered(c, belowRegistered.Count)
 		return
 	}
 	if err != nil {

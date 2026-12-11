@@ -22,6 +22,10 @@ var ErrGoogleIdentityAlreadyLinked = errors.New("account already has a google id
 // identity already has one, with another email (ACC-E29).
 var ErrGoogleIdentityAlreadyExists = errors.New("an account with this google identity already exists")
 
+// ErrUsernameAlreadyExists is returned by Create when the name chosen for a Google account is
+// already used by another account (ACC-11, ACC-E11), also one saved at the same time.
+var ErrUsernameAlreadyExists = errors.New("an account with this name already exists")
+
 // PostgresUserRepository implements UserRepository using GORM
 type PostgresUserRepository struct {
 	db  *gorm.DB
@@ -45,17 +49,37 @@ func (r *PostgresUserRepository) Create(user *participant.User) error {
 		return fmt.Errorf("user validation failed: %w", err)
 	}
 
-	// Check if user with email already exists
-	var existingUser participant.User
-	if err := r.db.Where("email = ?", user.Email).First(&existingUser).Error; err == nil {
-		r.log.Warn("User with email already exists")
-		return ErrEmailAlreadyExists
-	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
-		r.log.Error("Failed to check existing user", "error", err)
-		return fmt.Errorf("failed to check existing user: %w", err)
-	}
+	err := r.db.Transaction(func(tx *gorm.DB) error {
+		// The name of a Google account cannot be another account's (ACC-11) and no index enforces
+		// it, since accounts with a password may share names: two Google registrations of the same
+		// name are serialised by a lock on the name, and the second sees the first one's account.
+		if user.GoogleID != nil {
+			if err := tx.Exec(`SELECT pg_advisory_xact_lock(hashtextextended(?, 0))`, "account-name:"+user.Name).Error; err != nil {
+				return fmt.Errorf("lock the account name: %w", err)
+			}
+			var named int64
+			if err := tx.Model(&participant.User{}).Where("name = ?", user.Name).Count(&named).Error; err != nil {
+				return fmt.Errorf("failed to check username existence: %w", err)
+			}
+			if named > 0 {
+				return ErrUsernameAlreadyExists
+			}
+		}
 
-	if err := r.db.Create(user).Error; err != nil {
+		// Check if user with email already exists
+		var existingUser participant.User
+		if err := tx.Where("email = ?", user.Email).First(&existingUser).Error; err == nil {
+			return ErrEmailAlreadyExists
+		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return fmt.Errorf("failed to check existing user: %w", err)
+		}
+		return tx.Create(user).Error
+	})
+	if errors.Is(err, ErrUsernameAlreadyExists) || errors.Is(err, ErrEmailAlreadyExists) {
+		r.log.Warn("account not created", "reason", err)
+		return err
+	}
+	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == uniqueViolation {
 			// A simultaneous registration committed first: the unique indexes refused it (GAR-10).

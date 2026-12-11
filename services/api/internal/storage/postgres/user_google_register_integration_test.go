@@ -177,3 +177,46 @@ func TestCreateGoogleAccountThatAlreadyExists(t *testing.T) {
 		assert.Equal(t, 1, created)
 	})
 }
+
+func TestCreateGoogleAccountsWithTheSameName(t *testing.T) {
+	db := connectUserLinkTestDB(t)
+	repo := NewPostgresUserRepository(db)
+
+	t.Run("[ACC-11][ACC-E11] simultaneous Google registrations with the same name create one account; the others are refused as a name in use", func(t *testing.T) {
+		name := "Nombre " + uuid.NewString()[:8]
+		t.Cleanup(func() { db.Exec(`DELETE FROM users WHERE name = ?`, name) })
+		users := make([]*participant.User, 8)
+		for i := range users {
+			users[i] = newGoogleAccount(uuid.NewString()+"@example.com", "g-"+uuid.NewString())
+			users[i].Name = name
+		}
+
+		errs := createAllAtOnce(repo, users)
+
+		created := 0
+		for _, err := range errs {
+			if err == nil {
+				created++
+				continue
+			}
+			assert.ErrorIs(t, err, ErrUsernameAlreadyExists)
+		}
+		assert.Equal(t, 1, created)
+		var count int64
+		require.NoError(t, db.Raw(`SELECT COUNT(*) FROM users WHERE name = ?`, name).Scan(&count).Error)
+		assert.Equal(t, int64(1), count)
+	})
+
+	t.Run("[ACC-11] accounts with a password may share a name, but a Google registration with it is refused", func(t *testing.T) {
+		name := "Nombre " + uuid.NewString()[:8]
+		t.Cleanup(func() { db.Exec(`DELETE FROM users WHERE name = ?`, name) })
+		for i := 0; i < 2; i++ {
+			u := &participant.User{Name: name, Email: uuid.NewString() + "@example.com", Role: participant.RoleParticipant}
+			require.NoError(t, u.SetPassword("password-123"))
+			require.NoError(t, repo.CreateWithEmailVerification(u, nil, nil))
+		}
+		google := newGoogleAccount(uuid.NewString()+"@example.com", "g-"+uuid.NewString())
+		google.Name = name
+		assert.ErrorIs(t, repo.Create(google), ErrUsernameAlreadyExists)
+	})
+}

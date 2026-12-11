@@ -456,19 +456,24 @@ func (r *PostgresUserRepository) UsernameExists(username string) (bool, error) {
 	return exists, nil
 }
 
-// SavePasswordResetToken saves the reset link of the account: the hash of its token and its
-// expiry, never the token (GAR-22). A new link replaces the previous one (ACC-05), but only if the
-// previous one expires before it: the links are saved after the answer, possibly out of order, and the
-// expiry counts from the moment the request arrived, so the link of the last request is the one
-// that stays (GAR-24). The condition is in the same UPDATE, so two concurrent saves are decided by
-// the database. saved is false when the account already has a link of a later request (or no
-// longer exists): this one was discarded.
-func (r *PostgresUserRepository) SavePasswordResetToken(userID uuid.UUID, tokenHash string, expiresAt time.Time) (saved bool, err error) {
+// SavePasswordResetToken saves the reset link of the account: the hash of its token, its expiry,
+// never the token (GAR-22), and requestedAt, the moment its request arrived. A new link replaces the
+// previous one (ACC-05), but only if it comes from a request later than the last one that saved a
+// link: the links are saved after the answer, possibly out of order, so the link of the last
+// request is the one that stays (GAR-24). That moment is kept when the link is used
+// (ClearPasswordResetToken does not clear it), so an earlier request processed after the later link
+// was used is refused too. The condition is in the same UPDATE, so two concurrent saves are decided
+// by the database. saved is false when the account already saved the link of a later request (or
+// no longer exists): this one was discarded.
+func (r *PostgresUserRepository) SavePasswordResetToken(userID uuid.UUID, tokenHash string, requestedAt, expiresAt time.Time) (saved bool, err error) {
+	// The precision the database keeps, so the moment compares exactly once saved.
+	requestedAt = requestedAt.Truncate(time.Microsecond)
 	res := r.db.Exec(`
 		UPDATE users
-		SET password_reset_token_hash = ?, password_reset_expires_at = ?, updated_at = NOW()
-		WHERE id = ? AND (password_reset_expires_at IS NULL OR password_reset_expires_at < ?)`,
-		tokenHash, expiresAt, userID, expiresAt)
+		SET password_reset_token_hash = ?, password_reset_expires_at = ?, password_reset_requested_at = ?,
+		    updated_at = NOW()
+		WHERE id = ? AND (password_reset_requested_at IS NULL OR password_reset_requested_at < ?)`,
+		tokenHash, expiresAt, requestedAt, userID, requestedAt)
 	if res.Error != nil {
 		return false, res.Error
 	}
@@ -477,7 +482,8 @@ func (r *PostgresUserRepository) SavePasswordResetToken(userID uuid.UUID, tokenH
 
 // ClearPasswordResetToken clears the token fields and saves the new password hash, and in the same
 // write marks the email verified and invalidates the sessions issued before now (ACC-06, ACC-15,
-// INV-15, GAR-20): the reset link proved the email belongs to whoever sets the password.
+// INV-15, GAR-20): the reset link proved the email belongs to whoever sets the password. The moment
+// of the request that saved the link stays, so a link of an earlier request is still refused (GAR-24).
 func (r *PostgresUserRepository) ClearPasswordResetToken(user *participant.User, now time.Time) error {
 	return r.db.Exec(`
 		UPDATE users

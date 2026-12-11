@@ -597,13 +597,14 @@ func (h *UserHandler) sendPasswordReset(email string, requestedAt time.Time) {
 		h.log.Error("failed to generate password reset token", "user_id", user.ID, "error", err)
 		return
 	}
-	saved, err := h.userRepo.SavePasswordResetToken(user.ID, tokenHash, expiresAt)
+	saved, err := h.userRepo.SavePasswordResetToken(user.ID, tokenHash, requestedAt, expiresAt)
 	if err != nil {
 		h.log.Error("failed to save password reset token", "user_id", user.ID, "error", err)
 		return
 	}
 	if !saved {
-		// The account already has the link of a later request: this one is not sent (GAR-24).
+		// The account already saved the link of a later request, used or not: this one is not sent
+		// (GAR-24).
 		h.log.Info("password reset link discarded: a later request already saved one", "user_id", user.ID)
 		return
 	}

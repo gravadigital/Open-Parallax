@@ -1622,7 +1622,7 @@ type UpdateEventRequest struct {
 // editsEventData reports whether the request changes any field other than the cover color.
 // Only those fields are subject to the creation/participation stage rule.
 func (r UpdateEventRequest) editsEventData() bool {
-	return r.Name != nil || r.Description != nil || r.Organizer != nil || r.MaxParticipants != nil
+	return postgres.EventChanges{Name: r.Name, Description: r.Description, Organizer: r.Organizer, MaxParticipants: r.MaxParticipants}.EditsEventData()
 }
 
 // respondInvalidCoverColor answers 400 INVALID_COVER_COLOR listing the accepted identifiers.
@@ -1774,22 +1774,32 @@ func (h *EventHandler) UpdateEvent(c *gin.Context) {
 				return
 			}
 		}
-		existingEvent.Name = *req.Name
-	}
-	if req.Description != nil {
-		existingEvent.Description = *req.Description
-	}
-	if req.Organizer != nil {
-		existingEvent.Organizer = *req.Organizer
-	}
-	if req.MaxParticipants != nil {
-		existingEvent.MaxParticipants = req.MaxParticipants
-	}
-	if req.CoverColor != nil {
-		existingEvent.CoverColor = event.CoverColor(*req.CoverColor)
 	}
 
-	if err := h.eventRepo.Update(existingEvent); err != nil {
+	// Only the edited fields are written, with the stage checked again under the event row's lock:
+	// a cancellation, pause, stage change or new close committed since the read above is kept.
+	changes := postgres.EventChanges{
+		Name:            req.Name,
+		Description:     req.Description,
+		Organizer:       req.Organizer,
+		MaxParticipants: req.MaxParticipants,
+	}
+	if req.CoverColor != nil {
+		color := event.CoverColor(*req.CoverColor)
+		changes.CoverColor = &color
+	}
+	updatedEvent, err := h.eventRepo.UpdateDetails(eventID, changes)
+	var notEditable *postgres.EventDataNotEditableError
+	if errors.As(err, &notEditable) {
+		h.log.Warn("event left creation/participation before the update", "event_id", eventID, "current_stage", notEditable.Stage)
+		c.JSON(http.StatusConflict, gin.H{
+			"error":         "Event can only be updated during creation or participation stage",
+			"code":          "INVALID_UPDATE_STAGE",
+			"current_stage": notEditable.Stage.String(),
+		})
+		return
+	}
+	if err != nil {
 		h.log.Error("failed to update event", "event_id", eventID, "error", err)
 		c.JSON(http.StatusInternalServerError, gin.H{
 			"error": "Failed to update event",
@@ -1798,7 +1808,7 @@ func (h *EventHandler) UpdateEvent(c *gin.Context) {
 		return
 	}
 
-	detail, _ := h.buildEventDetail(existingEvent)
+	detail, _ := h.buildEventDetail(updatedEvent)
 	h.log.Info("event updated", "event_id", eventID)
 	c.JSON(http.StatusOK, gin.H{
 		"data":    detail,

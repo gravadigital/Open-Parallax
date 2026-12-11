@@ -58,7 +58,10 @@ type EventRepository interface {
 	// CountParticipantsByEventIDs counts registered participants per event, the author excluded.
 	// Events without participants may be absent from the map.
 	CountParticipantsByEventIDs(eventIDs []string) (map[string]int, error)
-	Update(event *event.Event) error
+	// UpdateDetails writes only the fields of an edit (EVE-05) and returns the event as stored. With
+	// changes to the event data and the event out of creation and participation it writes nothing and
+	// returns *EventDataNotEditableError (EVE-E9).
+	UpdateDetails(eventID string, changes EventChanges) (*event.Event, error)
 	Delete(id string) error
 	UpdateStage(eventID string, stage event.Stage) error
 	UpdateStageWithEstimatedDate(eventID string, stage event.Stage, estimatedDate *time.Time) error

@@ -172,12 +172,10 @@ func TestEventUpdate_OldEventIsEditable(t *testing.T) {
 	require.NoError(t, tx.Exec(`ALTER TABLE events ENABLE TRIGGER enforce_future_start_date`).Error)
 
 	repo := NewPostgresEventRepository(tx)
-	evt, err := repo.GetByID(eventID.String())
-	require.NoError(t, err)
-	evt.Name = "Evento viejo renombrado"
-	evt.CoverColor = event.CoverColorMint
+	name, color := "Evento viejo renombrado", event.CoverColorMint
 
-	require.NoError(t, repo.Update(evt))
+	_, err := repo.UpdateDetails(eventID.String(), EventChanges{Name: &name, CoverColor: &color})
+	require.NoError(t, err)
 	require.NoError(t, repo.UpdateStage(eventID.String(), event.StageVoting))
 	require.NoError(t, repo.PauseEvent(eventID.String(), true))
 	require.NoError(t, repo.CancelEvent(eventID.String()))

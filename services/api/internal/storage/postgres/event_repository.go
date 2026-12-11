@@ -302,22 +302,93 @@ func (r *PostgresEventRepository) RemoveParticipant(eventID, userID string) erro
 	return nil
 }
 
-func (r *PostgresEventRepository) Update(event *event.Event) error {
-	r.log.Debug("updating event", "event_id", event.ID, "name", event.Name)
+// ErrEventDataNotEditable means the event was no longer in creation or participation when its row
+// was locked, so its data could not be edited (EVE-E9).
+var ErrEventDataNotEditable = errors.New("the event data can only be edited in creation or participation")
 
-	// Validate event before updating
-	if err := event.Validate(); err != nil {
-		r.log.Error("event validation failed", "event_id", event.ID, "error", err)
-		return fmt.Errorf("event validation failed: %w", err)
+// EventDataNotEditableError is ErrEventDataNotEditable with the stage the event was found in once
+// its row was locked, for a caller that answers it.
+type EventDataNotEditableError struct{ Stage event.Stage }
+
+func (e *EventDataNotEditableError) Error() string {
+	return fmt.Sprintf("%s (current: %s)", ErrEventDataNotEditable, e.Stage)
+}
+
+func (e *EventDataNotEditableError) Unwrap() error { return ErrEventDataNotEditable }
+
+// EventChanges are the fields an edit of the event writes (EVE-05); a nil field is not written.
+type EventChanges struct {
+	Name            *string
+	Description     *string
+	Organizer       *string
+	MaxParticipants *int
+	CoverColor      *event.CoverColor
+}
+
+// EditsEventData reports whether the changes touch a field other than the cover color: only those
+// are subject to the creation/participation rule (EVE-05, EVE-E9).
+func (c EventChanges) EditsEventData() bool {
+	return c.Name != nil || c.Description != nil || c.Organizer != nil || c.MaxParticipants != nil
+}
+
+func (c EventChanges) columns() map[string]interface{} {
+	columns := map[string]interface{}{}
+	if c.Name != nil {
+		columns["name"] = *c.Name
+	}
+	if c.Description != nil {
+		columns["description"] = *c.Description
+	}
+	if c.Organizer != nil {
+		columns["organizer"] = *c.Organizer
+	}
+	if c.MaxParticipants != nil {
+		columns["max_participants"] = *c.MaxParticipants
+	}
+	if c.CoverColor != nil {
+		columns["cover_color"] = string(*c.CoverColor)
+	}
+	return columns
+}
+
+// UpdateDetails writes only the columns of changes. An edit reads the event before it writes; by
+// writing just its own fields, a cancellation, a pause, a stage change or a new close committed in
+// between is kept (#748). The event row is locked first and its stage checked again, so a stage
+// change cannot slip between the creation/participation check and the write: with changes to the
+// event data and the event out of those stages it writes nothing and returns
+// *EventDataNotEditableError. It returns the event as stored after the write.
+func (r *PostgresEventRepository) UpdateDetails(eventID string, changes EventChanges) (*event.Event, error) {
+	r.log.Debug("updating event details", "event_id", eventID)
+
+	id, err := uuid.Parse(eventID)
+	if err != nil {
+		r.log.Error("invalid event ID format", "event_id", eventID, "error", err)
+		return nil, errors.New("invalid event ID format")
 	}
 
-	if err := r.db.Save(event).Error; err != nil {
-		r.log.Error("failed to update event", "event_id", event.ID, "error", err)
-		return fmt.Errorf("failed to update event: %w", err)
+	var updated event.Event
+	err = r.db.Transaction(func(tx *gorm.DB) error {
+		stage, err := lockEventStage(tx, id)
+		if err != nil {
+			return err
+		}
+		if changes.EditsEventData() && stage != event.StageCreation && stage != event.StageParticipation {
+			return &EventDataNotEditableError{Stage: stage}
+		}
+		if columns := changes.columns(); len(columns) > 0 {
+			if err := tx.Model(&event.Event{}).Where("id = ?", id).Updates(columns).Error; err != nil {
+				return fmt.Errorf("update event details: %w", err)
+			}
+		}
+		return tx.First(&updated, id).Error
+	})
+	if err != nil {
+		r.log.Error("failed to update event details", "event_id", eventID, "error", err)
+		return nil, err
 	}
 
-	r.log.Info("event updated successfully", "event_id", event.ID, "name", event.Name)
-	return nil
+	r.log.Info("event details updated successfully", "event_id", eventID)
+	return &updated, nil
 }
 
 func (r *PostgresEventRepository) Delete(id string) error {

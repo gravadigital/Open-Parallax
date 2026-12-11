@@ -43,7 +43,7 @@ type mockEventRepository struct {
 	pauseErr          error
 	stageUpdates      int // calls to UpdateStageWithEstimatedDate
 	updateErr         error
-	updated           []*event.Event // events received by Update
+	updated           []*event.Event // events written by UpdateDetails
 	participantCounts map[string]int // answers CountParticipantsByEventIDs
 	countCalls        [][]string     // arguments of each CountParticipantsByEventIDs call
 	countErr          error
@@ -125,13 +125,36 @@ func (m *mockEventRepository) CountParticipantsByEventIDs(eventIDs []string) (ma
 	return out, nil
 }
 
-func (m *mockEventRepository) Update(e *event.Event) error {
+// UpdateDetails applies changes to the stored event with the same stage rule as the repository.
+func (m *mockEventRepository) UpdateDetails(eventID string, changes postgres.EventChanges) (*event.Event, error) {
 	if m.updateErr != nil {
-		return m.updateErr
+		return nil, m.updateErr
+	}
+	e, ok := m.events[eventID]
+	if !ok {
+		return nil, fmt.Errorf("event not found: %s", eventID)
+	}
+	if changes.EditsEventData() && e.Stage != event.StageCreation && e.Stage != event.StageParticipation {
+		return nil, &postgres.EventDataNotEditableError{Stage: e.Stage}
+	}
+	if changes.Name != nil {
+		e.Name = *changes.Name
+	}
+	if changes.Description != nil {
+		e.Description = *changes.Description
+	}
+	if changes.Organizer != nil {
+		e.Organizer = *changes.Organizer
+	}
+	if changes.MaxParticipants != nil {
+		max := *changes.MaxParticipants
+		e.MaxParticipants = &max
+	}
+	if changes.CoverColor != nil {
+		e.CoverColor = *changes.CoverColor
 	}
 	m.updated = append(m.updated, e)
-	m.events[e.ID.String()] = e
-	return nil
+	return e, nil
 }
 
 func (m *mockEventRepository) Delete(id string) error {

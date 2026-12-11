@@ -182,7 +182,7 @@ func TestCreateGoogleAccountsWithTheSameName(t *testing.T) {
 	db := connectUserLinkTestDB(t)
 	repo := NewPostgresUserRepository(db)
 
-	t.Run("[ACC-11][ACC-E11] simultaneous Google registrations with the same name create one account; the others are refused as a name in use", func(t *testing.T) {
+	t.Run("[ACC-11][ACC-E11][GAR-26] simultaneous Google registrations with the same name create one account; the others are refused as a name in use", func(t *testing.T) {
 		name := "Nombre " + uuid.NewString()[:8]
 		t.Cleanup(func() { db.Exec(`DELETE FROM users WHERE name = ?`, name) })
 		users := make([]*participant.User, 8)

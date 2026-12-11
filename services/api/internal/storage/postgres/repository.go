@@ -63,8 +63,10 @@ type EventRepository interface {
 	// returns *EventDataNotEditableError (EVE-E9); with a new capacity lower than the registered
 	// participants, *CapacityBelowRegisteredError (EVE-E10). It locks the event row (GAR-12).
 	UpdateDetails(eventID string, changes EventChanges) (*event.Event, error)
-	// RegisterParticipant registers the account in the event under the event row's lock (GAR-12):
-	// ErrAlreadyRegistered if it already is, *CapacityReachedError if the event is full.
+	// RegisterParticipant registers the account in the event under the event row's lock (GAR-12,
+	// GAR-25): *RegistrationStageError if the event is out of participation, ErrEventPausedOnRegistration
+	// if it is paused, ErrAlreadyRegistered if the account already is registered, *CapacityReachedError
+	// if the event is full.
 	RegisterParticipant(eventID, userID string) error
 	Delete(id string) error
 	UpdateStage(eventID string, stage event.Stage) error

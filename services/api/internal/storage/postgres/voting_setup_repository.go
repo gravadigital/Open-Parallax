@@ -40,10 +40,19 @@ func NewPostgresVotingSetupRepository(db *gorm.DB) VotingSetupRepository {
 // OpenVoting moves the event to voting, stores the configuration (replacing one
 // created earlier through the deprecated endpoint) and inserts the assignments.
 // The configuration goes before the assignments because the assignment trigger
-// reads it.
+// reads it. The event row is locked first, so opening the voting waits for a registration in
+// progress and a registration that comes after it finds the event in voting (GAR-25).
 func (r *PostgresVotingSetupRepository) OpenVoting(eventID string, estimatedDate *time.Time, config *vote.VotingConfiguration, assignments []*vote.Assignment) error {
+	id, err := uuid.Parse(eventID)
+	if err != nil {
+		return fmt.Errorf("open voting: invalid event id: %w", err)
+	}
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		txc := NewTransactionContainer(tx)
+
+		if _, err := lockEventStage(tx, id); err != nil {
+			return fmt.Errorf("open voting: %w", err)
+		}
 
 		if err := txc.Events().UpdateStageWithEstimatedDate(eventID, event.StageVoting, estimatedDate); err != nil {
 			return fmt.Errorf("open voting: update stage: %w", err)

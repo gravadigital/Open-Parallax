@@ -272,6 +272,7 @@ type mockUserRepository struct {
 	getParticipantsErr error
 	getByIDErr         error
 	usernameExistsFn   func(username string) (bool, error)
+	createErr          error
 	// linkGoogleIdentityFn replaces LinkGoogleIdentity, to simulate a concurrent link.
 	linkGoogleIdentityFn func(u *participant.User, googleID string) (bool, error)
 	// getByEmailFn replaces GetByEmail (getByEmail is the default), to hold or fail the lookup.
@@ -300,8 +301,23 @@ func (m *mockUserRepository) setEventParticipants(eventID string, users []*parti
 
 // Create mimics GORM's BeforeCreate hook (participant.User.BeforeCreate),
 // which assigns a UUID when one hasn't been set. The real handler relies on
-// that hook rather than generating the ID itself.
+// that hook rather than generating the ID itself. Like the real repository, it
+// refuses an email that has an account first (ACC-E15), then a Google identity
+// that has one (ACC-E29); createErr replaces it with an internal failure.
 func (m *mockUserRepository) Create(u *participant.User) error {
+	if m.createErr != nil {
+		return m.createErr
+	}
+	if _, ok := m.byEmail[u.Email]; ok {
+		return postgres.ErrEmailAlreadyExists
+	}
+	if u.GoogleID != nil {
+		for _, other := range m.users {
+			if other.GoogleID != nil && *other.GoogleID == *u.GoogleID {
+				return postgres.ErrGoogleIdentityAlreadyExists
+			}
+		}
+	}
 	if u.ID == uuid.Nil {
 		u.ID = uuid.New()
 	}

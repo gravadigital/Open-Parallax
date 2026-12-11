@@ -207,6 +207,24 @@ func (h *GoogleAuthHandler) RegisterGoogleUser(c *gin.Context) {
 	}
 
 	if err := h.userRepo.Create(newUser); err != nil {
+		// The email is checked first, as the password register does (ACC-E15, ACC-E3); then the
+		// Google identity (ACC-E29). Both also when the other account is saved at the same time.
+		if errors.Is(err, postgres.ErrEmailAlreadyExists) {
+			h.log.Warn("google registration refused: the email already has an account")
+			c.JSON(http.StatusConflict, gin.H{
+				"error": "User with this email already exists",
+				"code":  "EMAIL_ALREADY_EXISTS",
+			})
+			return
+		}
+		if errors.Is(err, postgres.ErrGoogleIdentityAlreadyExists) {
+			h.log.Warn("google registration refused: the google identity already has an account")
+			c.JSON(http.StatusConflict, gin.H{
+				"error": "An account with this Google identity already exists",
+				"code":  "GOOGLE_IDENTITY_ALREADY_EXISTS",
+			})
+			return
+		}
 		h.log.Error("failed to create google user", "error", err)
 		c.JSON(http.StatusInternalServerError, gin.H{
 			"error": "Failed to create user",

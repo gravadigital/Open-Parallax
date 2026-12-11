@@ -18,6 +18,10 @@ import (
 // Google identity, linked before or by a simultaneous sign-in (GAR-18).
 var ErrGoogleIdentityAlreadyLinked = errors.New("account already has a google identity linked")
 
+// ErrGoogleIdentityAlreadyExists is returned by Create when the email has no account but the Google
+// identity already has one, with another email (ACC-E29).
+var ErrGoogleIdentityAlreadyExists = errors.New("an account with this google identity already exists")
+
 // PostgresUserRepository implements UserRepository using GORM
 type PostgresUserRepository struct {
 	db  *gorm.DB
@@ -44,7 +48,7 @@ func (r *PostgresUserRepository) Create(user *participant.User) error {
 	// Check if user with email already exists
 	var existingUser participant.User
 	if err := r.db.Where("email = ?", user.Email).First(&existingUser).Error; err == nil {
-		r.log.Error("User with email already exists")
+		r.log.Warn("User with email already exists")
 		return ErrEmailAlreadyExists
 	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 		r.log.Error("Failed to check existing user", "error", err)
@@ -52,12 +56,44 @@ func (r *PostgresUserRepository) Create(user *participant.User) error {
 	}
 
 	if err := r.db.Create(user).Error; err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == uniqueViolation {
+			// A simultaneous registration committed first: the unique indexes refused it (GAR-10).
+			return r.existingAccountError(user, err)
+		}
 		r.log.Error("Failed to create user", "error", err)
 		return fmt.Errorf("failed to create user: %w", err)
 	}
 
 	r.log.Info("User created successfully", "id", user.ID)
 	return nil
+}
+
+// existingAccountError tells which account the unique indexes found when a create was refused:
+// the email is checked first (ACC-E15), then the Google identity (ACC-E29). Whichever index the
+// database checked first, the answer is the same.
+func (r *PostgresUserRepository) existingAccountError(user *participant.User, createErr error) error {
+	var count int64
+	if err := r.db.Model(&participant.User{}).Where("email = ?", user.Email).Count(&count).Error; err != nil {
+		r.log.Error("Failed to check existing user", "error", err)
+		return fmt.Errorf("failed to check existing user: %w", err)
+	}
+	if count > 0 {
+		r.log.Warn("User with email already exists")
+		return ErrEmailAlreadyExists
+	}
+	if user.GoogleID != nil {
+		if err := r.db.Model(&participant.User{}).Where("google_id = ?", *user.GoogleID).Count(&count).Error; err != nil {
+			r.log.Error("Failed to check existing google identity", "error", err)
+			return fmt.Errorf("failed to check existing google identity: %w", err)
+		}
+		if count > 0 {
+			r.log.Warn("User with google identity already exists")
+			return ErrGoogleIdentityAlreadyExists
+		}
+	}
+	r.log.Error("Failed to create user", "error", createErr)
+	return fmt.Errorf("failed to create user: %w", createErr)
 }
 
 func (r *PostgresUserRepository) GetByID(id string) (*participant.User, error) {

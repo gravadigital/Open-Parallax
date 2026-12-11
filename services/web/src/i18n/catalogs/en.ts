@@ -1212,7 +1212,6 @@ export const en: Catalog = {
     MAX_PARTICIPANTS_REACHED: 'The event is full. There are no spots left.',
     MISSING_ESTIMATED_DATE: 'Provide the estimated closing date of the stage.',
     MISSING_EVENT_ID: 'The event identifier is missing.',
-    MISSING_PARAMETERS: 'Some required data is missing.',
     MISSING_VOTING_CONFIG: 'Set up voting before continuing.',
     M_EXCEEDS_EVALUABLE: 'The number of proposals to evaluate exceeds those available. Reduce that number.',
     NOTIFICATION_NOT_FOUND: "We couldn't find this notification.",

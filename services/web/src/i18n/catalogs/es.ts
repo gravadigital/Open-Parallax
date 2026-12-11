@@ -1212,7 +1212,6 @@ export const es = {
     MAX_PARTICIPANTS_REACHED: 'El cupo está completo. No quedan lugares en este evento.',
     MISSING_ESTIMATED_DATE: 'Indica la fecha estimada de cierre de la etapa.',
     MISSING_EVENT_ID: 'Falta el identificador del evento.',
-    MISSING_PARAMETERS: 'Faltan datos para completar la acción.',
     MISSING_VOTING_CONFIG: 'Configura la votación antes de continuar.',
     M_EXCEEDS_EVALUABLE: 'La cantidad de propuestas a evaluar supera las que hay disponibles. Reduce ese número.',
     NOTIFICATION_NOT_FOUND: 'No encontramos esta notificación.',

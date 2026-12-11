@@ -114,9 +114,10 @@ type UserRepository interface {
 	// the account already saved the link of a later request, used or not (GAR-24); saved says
 	// whether it did.
 	SavePasswordResetToken(userID uuid.UUID, tokenHash string, requestedAt, expiresAt time.Time) (saved bool, err error)
-	// ClearPasswordResetToken saves the new password, consumes the reset link, marks the email
-	// verified and invalidates the sessions issued before now, in one write (ACC-06, INV-15).
-	ClearPasswordResetToken(user *participant.User, now time.Time) error
+	// ClearPasswordResetToken saves the new password, consumes the reset link with tokenHash, marks
+	// the email verified and invalidates the sessions issued before now, in one write (ACC-06,
+	// INV-15); ErrResetTokenInvalid if the account no longer has that link (ACC-E7, GAR-24).
+	ClearPasswordResetToken(user *participant.User, tokenHash string, now time.Time) error
 }
 
 // AttachmentRepository define los métodos para interactuar con los archivos adjuntos

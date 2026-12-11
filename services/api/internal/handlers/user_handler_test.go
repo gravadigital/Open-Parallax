@@ -591,6 +591,37 @@ func TestForgotPassword_TheLastRequestKeepsItsLink(t *testing.T) {
 		assert.Contains(t, logs.String(), "password reset link discarded")
 	})
 
+	t.Run("[GAR-24][ACC-E7] a link used while a later request saves its own is refused, and the link of the later request stays and works", func(t *testing.T) {
+		s := newVerificationSet(true)
+		s.clock = time.Now()
+		s.userRepo.addUser(participant.NewParticipant("Ana", "User", "ana@example.com"))
+		performRequest(t, http.MethodPost, s.handler.ForgotPassword, nil, "", map[string]interface{}{"email": "ana@example.com"})
+		s.mailer.waitResetEmail(t)
+		s.handler.waitRecoveries()
+		s.mailer.mu.Lock()
+		earlier := s.mailer.resetURLs[0]
+		s.mailer.mu.Unlock()
+		// Between looking the earlier link up and consuming it, a later request saves its own.
+		s.userRepo.beforeClearResetToken = func() {
+			s.userRepo.beforeClearResetToken = nil
+			s.clock = s.clock.Add(time.Second)
+			performRequest(t, http.MethodPost, s.handler.ForgotPassword, nil, "", map[string]interface{}{"email": "ana@example.com"})
+			s.mailer.waitResetEmail(t)
+			s.handler.waitRecoveries()
+		}
+
+		w := performRequest(t, http.MethodPost, s.handler.ResetPassword, nil, "", map[string]interface{}{"token": resetToken(s, earlier), "password": "nueva-clave-456"})
+		assert.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+		assert.Equal(t, "INVALID_RESET_TOKEN", jsonBody(t, w)["code"], "the earlier link was replaced before it was consumed")
+
+		s.mailer.mu.Lock()
+		sent := append([]string(nil), s.mailer.resetURLs...)
+		s.mailer.mu.Unlock()
+		require.Len(t, sent, 2)
+		w = performRequest(t, http.MethodPost, s.handler.ResetPassword, nil, "", map[string]interface{}{"token": resetToken(s, sent[1]), "password": "otra-clave-789"})
+		assert.Equal(t, http.StatusOK, w.Code, "the link of the later request still works: %s", w.Body.String())
+	})
+
 	t.Run("[ACC-05][GAR-24] two requests processed in order: the second link replaces the first, which is refused", func(t *testing.T) {
 		s := newVerificationSet(true)
 		s.clock = time.Now()

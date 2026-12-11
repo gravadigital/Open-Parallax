@@ -297,6 +297,9 @@ type mockUserRepository struct {
 	// resetRequestedAt is the moment of the last recovery request that saved a link, per account;
 	// using the link does not clear it (GAR-24).
 	resetRequestedAt map[uuid.UUID]time.Time
+	// beforeClearResetToken runs at the start of ClearPasswordResetToken, to simulate what another
+	// request does between looking the link up and consuming it.
+	beforeClearResetToken func()
 }
 
 func newMockUserRepository() *mockUserRepository {
@@ -483,8 +486,15 @@ func (m *mockUserRepository) SavePasswordResetToken(userID uuid.UUID, tokenHash 
 // ClearPasswordResetToken mirrors the real repository: despite the name, it
 // also persists whatever PasswordHash is currently set on the user (that's
 // how a password reset is actually saved - see
-// PostgresUserRepository.ClearPasswordResetToken).
-func (m *mockUserRepository) ClearPasswordResetToken(u *participant.User, now time.Time) error {
+// PostgresUserRepository.ClearPasswordResetToken). It consumes the link only if
+// the account still has the one with tokenHash (ACC-E7, GAR-24).
+func (m *mockUserRepository) ClearPasswordResetToken(u *participant.User, tokenHash string, now time.Time) error {
+	if m.beforeClearResetToken != nil {
+		m.beforeClearResetToken()
+	}
+	if indexed, ok := m.resetTokenIndex[tokenHash]; !ok || indexed.ID != u.ID {
+		return postgres.ErrResetTokenInvalid
+	}
 	// The link is consumed whatever the struct says now: the handler clears it before saving.
 	for hash, indexed := range m.resetTokenIndex {
 		if indexed == u {

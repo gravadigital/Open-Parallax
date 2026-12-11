@@ -480,18 +480,33 @@ func (r *PostgresUserRepository) SavePasswordResetToken(userID uuid.UUID, tokenH
 	return res.RowsAffected == 1, nil
 }
 
-// ClearPasswordResetToken clears the token fields and saves the new password hash, and in the same
-// write marks the email verified and invalidates the sessions issued before now (ACC-06, ACC-15,
-// INV-15, GAR-20): the reset link proved the email belongs to whoever sets the password. The moment
-// of the request that saved the link stays, so a link of an earlier request is still refused (GAR-24).
-func (r *PostgresUserRepository) ClearPasswordResetToken(user *participant.User, now time.Time) error {
-	return r.db.Exec(`
+// ErrResetTokenInvalid: the account no longer has the reset link that was used: it was already
+// used, or a later request replaced it (ACC-E7).
+var ErrResetTokenInvalid = errors.New("invalid or expired reset token")
+
+// ClearPasswordResetToken consumes the reset link whose token has tokenHash and saves the new
+// password hash, and in the same write marks the email verified and invalidates the sessions issued
+// before now (ACC-06, ACC-15, INV-15, GAR-20): the reset link proved the email belongs to whoever
+// sets the password. The write is conditioned on the account still having that link: if it was
+// used meanwhile, or a later request replaced it, nothing changes and it returns
+// ErrResetTokenInvalid, so a link serves once (ACC-05) and the link of a later request is never
+// cleared by an earlier one (GAR-24). The moment of the request that saved the link stays, so a
+// link of an earlier request is still refused afterwards (GAR-24).
+func (r *PostgresUserRepository) ClearPasswordResetToken(user *participant.User, tokenHash string, now time.Time) error {
+	res := r.db.Exec(`
 		UPDATE users
 		SET password_hash = ?, password_reset_token_hash = NULL, password_reset_expires_at = NULL,
 		    email_verified_at = COALESCE(email_verified_at, ?),
 		    email_verification_token_hash = NULL, email_verification_expires_at = NULL,
 		    sessions_valid_from = ?, updated_at = NOW()
-		WHERE id = ?`, user.PasswordHash, now, now, user.ID).Error
+		WHERE id = ? AND password_reset_token_hash = ?`, user.PasswordHash, now, now, user.ID, tokenHash)
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return ErrResetTokenInvalid
+	}
+	return nil
 }
 
 // GetByResetTokenHash finds the account whose pending reset link has the token with tokenHash

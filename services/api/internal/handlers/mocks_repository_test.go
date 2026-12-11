@@ -268,6 +268,7 @@ type mockUserRepository struct {
 	byEmail            map[string]*participant.User
 	eventParticipants  map[string][]*participant.UserWithEventRole
 	resetTokenIndex    map[string]*participant.User
+	resetTokenLookups  int // calls to GetByResetTokenHash
 	getParticipantsErr error
 	getByIDErr         error
 	usernameExistsFn   func(username string) (bool, error)
@@ -398,6 +399,7 @@ func (m *mockUserRepository) UsernameExists(username string) (bool, error) {
 // GetByResetTokenHash mirrors the real repository: the index is keyed by the hash of the token,
 // never by the token (GAR-22).
 func (m *mockUserRepository) GetByResetTokenHash(tokenHash string) (*participant.User, error) {
+	m.resetTokenLookups++
 	u, ok := m.resetTokenIndex[tokenHash]
 	if !ok {
 		return nil, fmt.Errorf("no user with reset token hash: %s", tokenHash)

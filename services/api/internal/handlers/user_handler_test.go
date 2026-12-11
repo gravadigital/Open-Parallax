@@ -439,11 +439,33 @@ func TestResetPassword_Success(t *testing.T) {
 
 func TestResetPassword_RejectsInvalidToken(t *testing.T) {
 	s := newTestUserHandlerSet()
-	body := map[string]interface{}{"token": "does-not-exist", "password": "newpassword123"}
+	body := map[string]interface{}{"token": strings.Repeat("ab", 32), "password": "newpassword123"}
 	w := performRequest(t, http.MethodPost, s.handler.ResetPassword, nil, "", body)
 
 	assert.Equal(t, http.StatusBadRequest, w.Code)
 	assert.Equal(t, "INVALID_RESET_TOKEN", jsonBody(t, w)["code"])
+}
+
+func TestResetPassword_RejectsMalformedToken(t *testing.T) {
+	t.Run("[ACC-E1] a request without a token, or with one that is not 64 hexadecimal characters, answers 400 INVALID_PAYLOAD before looking it up", func(t *testing.T) {
+		for name, body := range map[string]map[string]interface{}{
+			"missing":        {"password": "newpassword123"},
+			"63 chars":       {"token": strings.Repeat("a", 63), "password": "newpassword123"},
+			"65 chars":       {"token": strings.Repeat("a", 65), "password": "newpassword123"},
+			"a megabyte":     {"token": strings.Repeat("a", 1_000_000), "password": "newpassword123"},
+			"not hex":        {"token": strings.Repeat("z", 64), "password": "newpassword123"},
+			"not a link one": {"token": "does-not-exist", "password": "newpassword123"},
+		} {
+			s := newTestUserHandlerSet()
+			w := performRequest(t, http.MethodPost, s.handler.ResetPassword, nil, "", body)
+
+			assert.Equal(t, http.StatusBadRequest, w.Code, name)
+			got := jsonBody(t, w)
+			assert.Equal(t, "INVALID_PAYLOAD", got["code"], name)
+			assert.Contains(t, got["details"], "Token", "%s: the detail names the field, as for a missing token", name)
+			assert.Zero(t, s.userRepo.resetTokenLookups, "%s: a malformed token is never looked up", name)
+		}
+	})
 }
 
 func TestResetPassword_RejectsExpiredToken(t *testing.T) {

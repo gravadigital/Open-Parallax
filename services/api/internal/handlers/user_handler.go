@@ -604,8 +604,10 @@ func (h *UserHandler) ForgotPassword(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"message": "If that email is registered, a reset link has been sent."})
 }
 
+// ResetPasswordRequest carries the token of the recovery link: 64 hexadecimal characters, as the
+// api issues them; anything else is refused before looking it up (ACC-E1).
 type ResetPasswordRequest struct {
-	Token    string `json:"token" binding:"required"`
+	Token    string `json:"token" binding:"required,len=64,hexadecimal"`
 	Password string `json:"password" binding:"required,min=8"`
 }
 

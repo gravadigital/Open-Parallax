@@ -162,22 +162,15 @@ func testAnotherVerificationLink(t *testing.T) {
 }
 
 func testVerificationAttemptsLimit(t *testing.T) {
-	// The account comes from the test's own client: the suite's shared one is near its
-	// registrations per minute.
-	client := newClientAddress()
-	email := strings.ToLower(unique("AnaVerifica")) + "@example.com"
-	r := doFrom(t, client, http.MethodPost, "/api/v1/users", "", map[string]any{
-		"name": "AnaVerifica", "email": email, "password": "e2e-password-123",
-	})
-	expect(t, r, http.StatusCreated, "sign up AnaVerifica")
-	ana := user{ID: str(r.Body, "user", "id"), Email: email, Token: str(r.Body, "token")}
+	ana := signUp(t, "AnaVerifica")
 	token := verificationToken(t, ana.Email, 0)
+	client := newClientAddress()
 	for i := 0; i < 20; i++ {
 		r := doFrom(t, client, http.MethodPost, "/api/v1/users/verify-email", "", map[string]any{"token": strings.Repeat("0", 64)})
 		expect(t, r, http.StatusBadRequest, "a wrong link within the limit")
 	}
 	// Ana's own link, over the limit, does not verify her email.
-	r = doFrom(t, client, http.MethodPost, "/api/v1/users/verify-email", "", map[string]any{"token": token})
+	r := doFrom(t, client, http.MethodPost, "/api/v1/users/verify-email", "", map[string]any{"token": token})
 	expectOverTheLimit(t, r, "verifying over the limit")
 	// Asking for another link shares the count: refused by the limit (not by the interval between
 	// links), and nothing is sent.

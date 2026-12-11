@@ -8,15 +8,18 @@ package e2e
 
 import (
 	"bytes"
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"io"
+	"math/big"
 	"mime/multipart"
 	"net/http"
 	"net/url"
 	"os"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -72,10 +75,14 @@ func do(t *testing.T, method, path, token string, body any) response {
 	return send(t, req, token)
 }
 
+// send makes the request as t's own client (clientOf), unless it names another.
 func send(t *testing.T, req *http.Request, token string) response {
 	t.Helper()
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	if req.Header.Get("X-Forwarded-For") == "" {
+		req.Header.Set("X-Forwarded-For", clientOf(t))
 	}
 	res, err := httpClient.Do(req)
 	if err != nil {
@@ -174,15 +181,46 @@ func registerIn(t *testing.T, eventID string, p user) response {
 	return r
 }
 
-var clientCounter int64
+var (
+	addressesMu sync.Mutex
+	addresses   = map[string]bool{}
+	clients     sync.Map // *testing.T → its address
+)
 
 // newClientAddress is an address no other request of the run uses. The test stack trusts the
-// X-Forwarded-For of any proxy (TRUSTED_PROXIES in docker-compose.test.yml), so each test can be
-// a client of its own for the verification limit (ACC-E24).
+// X-Forwarded-For of any proxy (TRUSTED_PROXIES in docker-compose.test.yml), so a request that
+// sends it is a client of its own for the attempt limits (ACC-E24 to ACC-E27). Random, so the runs
+// that follow each other within a minute do not reuse an address an earlier run used up.
 func newClientAddress() string {
-	clientCounter++
-	n := time.Now().UnixNano()/1000 + clientCounter
-	return fmt.Sprintf("10.%d.%d.%d", (n>>16)&0xff, (n>>8)&0xff, n&0xff)
+	addressesMu.Lock()
+	defer addressesMu.Unlock()
+	for {
+		n, err := rand.Int(rand.Reader, big.NewInt(1<<24))
+		if err != nil {
+			panic(err)
+		}
+		v := n.Int64()
+		address := fmt.Sprintf("10.%d.%d.%d", (v>>16)&0xff, (v>>8)&0xff, v&0xff)
+		if !addresses[address] {
+			addresses[address] = true
+			return address
+		}
+	}
+}
+
+// clientOf is t's own client address: every test, each subtest too, is a client of its own for
+// the attempt limits on signing up, signing in, recovering and verifying the email (ACC-E24 to
+// ACC-E27), so the suite never shares one client's budget and runs again and again against the
+// same api. A request that names another address (doFrom) counts apart from the rest of its test.
+func clientOf(t *testing.T) string {
+	if address, ok := clients.Load(t); ok {
+		return address.(string)
+	}
+	address, loaded := clients.LoadOrStore(t, newClientAddress())
+	if !loaded {
+		t.Cleanup(func() { clients.Delete(t) })
+	}
+	return address.(string)
 }
 
 // doFrom is do as the client at address.

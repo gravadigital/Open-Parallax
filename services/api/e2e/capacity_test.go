@@ -36,6 +36,7 @@ func testSimultaneousRegistrationsAgainstTheCapacity(t *testing.T) {
 			t.Fatalf("request: %v", err)
 		}
 		req.Header.Set("Authorization", "Bearer "+participants[i].Token)
+		req.Header.Set("X-Forwarded-For", clientOf(t))
 		requests[i] = req
 	}
 

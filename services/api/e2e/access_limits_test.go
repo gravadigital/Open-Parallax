@@ -10,9 +10,9 @@ import (
 	"time"
 )
 
-// The test stack (docker-compose.test.yml) raises the access limits to this value, so the rest of
-// the suite, which shares one client address, never trips them; each test here is a client of
-// its own (X-Forwarded-For) and uses the limit up on purpose.
+// The test stack (docker-compose.test.yml) raises the access limits to this value. Every test is
+// a client of its own (clientOf); each test here also uses up, on purpose, the limit of an address
+// of its own (X-Forwarded-For) that no other request of the run uses.
 const testAccessLimit = 100
 
 // The attempts per client and minute on signing in, creating an account and asking to recover

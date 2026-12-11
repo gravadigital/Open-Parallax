@@ -33,7 +33,7 @@ const Podium: React.FC<PodiumProps> = ({ entries, currentUserId }) => {
                 )}
               </p>
               <p className="vt-podium__proposal">{entry.filename}</p>
-              <p className="vt-podium__score">{t('common.points', { score: fmt.score(entry.mbc_score ?? 0) })}</p>
+              <p className="vt-podium__score">{t('common.points', { score: fmt.score(entry.mbc_score) })}</p>
             </Card>
           </li>
         );

@@ -36,7 +36,7 @@ const RankingList: React.FC<RankingListProps> = ({ entries, currentUserId }) => 
       key: 'score',
       header: t('results.score'),
       align: 'end',
-      render: (row) => <span>{t('common.points', { score: fmt.score(row.mbc_score ?? 0) })}</span>,
+      render: (row) => <span>{t('common.points', { score: fmt.score(row.mbc_score) })}</span>,
     },
   ];
 

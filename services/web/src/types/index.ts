@@ -251,16 +251,12 @@ export interface AttachmentResult {
   filename: string;
   participant_id: string;
   participant_name?: string;                 // Name of who uploaded the file
-  /**
-   * Puntaje MBC, votos y posición media. A quien no ve el detalle, una propuesta sin posición en G′
-   * le llega sin ellos (RES-05).
-   */
-  mbc_score?: number;
-  vote_count?: number;
-  average_rank?: number;
+  mbc_score: number;                         // Modified Borda Count score
+  vote_count: number;
+  average_rank: number;
   global_rank?: number;                      // Position in G: only for the author, admins and the owner
   adjusted_rank: number;                     // Position in G′; 0 = sin posición
-  unevaluated?: boolean;                     // No votes: no position (ranks are 0); only with the detail
+  unevaluated?: boolean;                     // No votes: no position (ranks are 0); sent only with the detail
   non_evaluator?: boolean;                   // Its owner did not complete their ranking; only with the detail
   excluded?: boolean;                        // Left out because its owner did not evaluate; only with the detail
   /**

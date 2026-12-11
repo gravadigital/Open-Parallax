@@ -4,15 +4,14 @@ package e2e
 
 import (
 	"net/http"
-	"sort"
 	"strings"
 	"testing"
 )
 
 // Who did not evaluate is not public: whoever is not the event's author, an admin or the
-// proposal's owner gets only G′, where an excluded proposal is only "without position".
+// proposal's owner gets only the proposals with a position in G′.
 func TestResultsVisibility(t *testing.T) {
-	t.Run("[RES-05][DEC-29][DEC-28][DEC-04] an excluded proposal is only without position for the public and the other participants; its owner, the author and the admins see why", testExcludedProposalVisibility)
+	t.Run("[RES-05][DEC-29][DEC-30][DEC-04] the public and the other participants get only the proposals with a position; the owner of the excluded one, the author and the admins see it and why", testExcludedProposalVisibility)
 }
 
 func testExcludedProposalVisibility(t *testing.T) {
@@ -82,22 +81,11 @@ func testExcludedProposalVisibility(t *testing.T) {
 				}
 			}
 		}
-		last, _ := ranking[len(ranking)-1].(map[string]any)
-		if last["participant_id"] != nonEvaluator.ID {
-			t.Fatalf("for %s the proposal without position is not last: %v", who, ranking)
+		// Only the proposals with a position: the excluded one is not sent at all (DEC-30).
+		if len(ranking) != 2 || strings.Contains(raw, nonEvaluator.ID) {
+			t.Fatalf("for %s the results carry the proposal without position: %s", who, raw)
 		}
-		keys := make([]string, 0, len(last))
-		for k := range last {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
-		if got := strings.Join(keys, ","); got != "adjusted_rank,attachment_id,filename,participant_id,participant_name" {
-			t.Fatalf("for %s the proposal without position carries %s", who, got)
-		}
-		if last["adjusted_rank"] != float64(0) {
-			t.Fatalf("for %s the proposal without position has a position: %v", who, last)
-		}
-		for _, row := range ranking[:len(ranking)-1] {
+		for _, row := range ranking {
 			m, _ := row.(map[string]any)
 			if m["adjusted_rank"] == float64(0) || m["mbc_score"] == nil || m["vote_count"] == nil {
 				t.Fatalf("for %s a ranked proposal lost its position, score or votes: %v", who, m)

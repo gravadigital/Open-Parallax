@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"net/http"
-	"sort"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -87,61 +86,54 @@ func resultsDetailFor(c *gin.Context, evt *event.Event) (seeAll bool, viewer uui
 	return userID == evt.AuthorID, userID
 }
 
-// publicResult is a proposal of G′ as whoever does not see the detail of the adjustments gets it
-// (RES-05, DEC-28): with a position, its score, votes and average position but not its position
-// in G; without one, only "sin posición" (adjusted_rank 0), so an excluded proposal looks exactly
-// like one nobody voted on.
+// publicResult is a proposal with a position in G′ as whoever does not see the detail of the
+// adjustments gets it (RES-05): its score, votes and average position, but not its position in G.
 type publicResult struct {
 	AttachmentID    uuid.UUID `json:"attachment_id"`
 	Filename        string    `json:"filename"`
 	ParticipantID   uuid.UUID `json:"participant_id"`
 	ParticipantName string    `json:"participant_name,omitempty"`
 	AdjustedRank    int       `json:"adjusted_rank"`
-	MBCScore        *float64  `json:"mbc_score,omitempty"`
-	VoteCount       *int      `json:"vote_count,omitempty"`
-	AverageRank     *float64  `json:"average_rank,omitempty"`
+	MBCScore        float64   `json:"mbc_score"`
+	VoteCount       int       `json:"vote_count"`
+	AverageRank     float64   `json:"average_rank"`
 }
 
 func publicResultOf(r vote.AttachmentResult) publicResult {
-	out := publicResult{
+	return publicResult{
 		AttachmentID:    r.AttachmentID,
 		Filename:        r.Filename,
 		ParticipantID:   r.ParticipantID,
 		ParticipantName: r.ParticipantName,
+		AdjustedRank:    r.AdjustedRank,
+		MBCScore:        r.MBCScore,
+		VoteCount:       r.VoteCount,
+		AverageRank:     r.AverageRank,
 	}
-	if r.HasAdjustedPosition() {
-		score, votes, average := r.MBCScore, r.VoteCount, r.AverageRank
-		out.AdjustedRank = r.AdjustedRank
-		out.MBCScore, out.VoteCount, out.AverageRank = &score, &votes, &average
-	}
-	return out
 }
 
-// publicRanking returns G′ as a viewer who does not see the detail gets it: the proposals with a
-// position in their order, then those without one ordered by proposal, so the order does not tell
-// an excluded proposal from an unevaluated one. The viewer's own proposal comes complete (DEC-04).
+// publicRanking returns G′ as a viewer who does not see the detail gets it: only the proposals
+// with a position, in their order. The proposals without one (excluded for not evaluating, or
+// nobody voted on them) are left out, except the viewer's own, which comes complete at the end
+// with why it has no position (RES-05, DEC-04, DEC-30).
 func publicRanking(ranking vote.AttachmentResultSlice, viewer uuid.UUID) []any {
 	if ranking == nil {
 		return nil
 	}
-	var ranked, unranked vote.AttachmentResultSlice
-	for _, r := range ranking {
-		if r.HasAdjustedPosition() {
-			ranked = append(ranked, r)
-		} else {
-			unranked = append(unranked, r)
-		}
-	}
-	sort.SliceStable(unranked, func(i, j int) bool {
-		return unranked[i].AttachmentID.String() < unranked[j].AttachmentID.String()
-	})
 	out := make([]any, 0, len(ranking))
-	for _, r := range append(ranked, unranked...) {
-		if viewer != uuid.Nil && r.ParticipantID == viewer {
+	var own []any
+	for _, r := range ranking {
+		isOwn := viewer != uuid.Nil && r.ParticipantID == viewer
+		switch {
+		case !r.HasAdjustedPosition():
+			if isOwn {
+				own = append(own, r)
+			}
+		case isOwn:
 			out = append(out, r)
-			continue
+		default:
+			out = append(out, publicResultOf(r))
 		}
-		out = append(out, publicResultOf(r))
 	}
-	return out
+	return append(out, own...)
 }

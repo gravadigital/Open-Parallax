@@ -14,10 +14,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// publicUnrankedKeys are the only fields a proposal without a position in G′ carries for whoever does not
-// see the detail of the adjustments: nothing tells an excluded proposal from an unevaluated one.
-var publicUnrankedKeys = []string{"attachment_id", "filename", "participant_id", "participant_name", "adjusted_rank"}
-
 type excludedScenario struct {
 	stored                     *vote.VotingResults
 	good, other, excluded, unv vote.AttachmentResult
@@ -79,8 +75,8 @@ func keysOf(m map[string]interface{}) []string {
 	return keys
 }
 
-func TestGetStoredResults_ExcludedLooksUnevaluatedToWhoeverDoesNotSeeTheDetail(t *testing.T) {
-	t.Run("[RES-05][DEC-28][DEC-29] a visitor and another participant get only G′ and the number of participants, and an excluded proposal comes last exactly like an unevaluated one, only without position", func(t *testing.T) {
+func TestGetStoredResults_ProposalsWithoutPositionOnlyForWhoeverSeesTheDetail(t *testing.T) {
+	t.Run("[RES-05][DEC-30][DEC-29] a visitor and another participant get only the proposals with a position in G′ and the number of participants", func(t *testing.T) {
 		for name, viewer := range map[string]struct {
 			id   uuid.UUID
 			role participant.Role
@@ -103,8 +99,13 @@ func TestGetStoredResults_ExcludedLooksUnevaluatedToWhoeverDoesNotSeeTheDetail(t
 				assert.EqualValues(t, 4, data["total_participants"], "the number of participants stays public")
 				assert.NotContains(t, data, "total_votes", "the total of evaluations is not public (DEC-29)")
 
+				// Only the proposals with a position: neither the excluded one nor the unevaluated one.
 				ranking := data["adjusted_ranking"].([]interface{})
-				require.Len(t, ranking, 4)
+				require.Len(t, ranking, 2)
+				assert.NotContains(t, raw, sc.excluded.AttachmentID.String())
+				assert.NotContains(t, raw, sc.unv.AttachmentID.String())
+				assert.NotContains(t, raw, "salar.pdf")
+				assert.NotContains(t, raw, "Diego")
 				first := ranking[0].(map[string]interface{})
 				second := ranking[1].(map[string]interface{})
 				assert.Equal(t, sc.good.AttachmentID.String(), first["attachment_id"])
@@ -114,34 +115,23 @@ func TestGetStoredResults_ExcludedLooksUnevaluatedToWhoeverDoesNotSeeTheDetail(t
 				assert.EqualValues(t, 1.5, first["average_rank"])
 				assert.Equal(t, sc.other.AttachmentID.String(), second["attachment_id"])
 				assert.EqualValues(t, 2, second["adjusted_rank"])
-
-				// Without position, in an order that does not depend on why: by proposal.
-				third := ranking[2].(map[string]interface{})
-				fourth := ranking[3].(map[string]interface{})
-				assert.Equal(t, sc.excluded.AttachmentID.String(), third["attachment_id"])
-				assert.Equal(t, sc.unv.AttachmentID.String(), fourth["attachment_id"])
-				for _, row := range []map[string]interface{}{third, fourth} {
-					assert.ElementsMatch(t, publicUnrankedKeys, keysOf(row))
-					assert.EqualValues(t, 0, row["adjusted_rank"])
-				}
-				assert.Equal(t, "Diego", third["participant_name"])
-				assert.Equal(t, "salar.pdf", third["filename"])
 			})
 		}
 	})
 
-	t.Run("[RES-05] the owner of an excluded proposal sees theirs complete, and the rest like the public", func(t *testing.T) {
+	t.Run("[RES-05][DEC-30] the owner of an excluded proposal sees the ranked proposals and theirs complete, and no other proposal without position", func(t *testing.T) {
 		s := newTestHandlerSet()
 		e := newResultsEvent()
 		s.eventRepo.addEvent(e)
 		sc := storedWithExclusion(s, e.ID)
 
-		data, _ := storedResultsAs(t, s, e.ID, sc.excluded.ParticipantID, participant.RoleParticipant)
+		data, raw := storedResultsAs(t, s, e.ID, sc.excluded.ParticipantID, participant.RoleParticipant)
 
 		assert.NotContains(t, data, "global_ranking")
 		assert.NotContains(t, data, "total_votes")
+		assert.NotContains(t, raw, sc.unv.AttachmentID.String())
 		ranking := data["adjusted_ranking"].([]interface{})
-		require.Len(t, ranking, 4)
+		require.Len(t, ranking, 3)
 		own := ranking[2].(map[string]interface{})
 		assert.Equal(t, sc.excluded.AttachmentID.String(), own["attachment_id"])
 		assert.Equal(t, true, own["excluded"])
@@ -149,7 +139,6 @@ func TestGetStoredResults_ExcludedLooksUnevaluatedToWhoeverDoesNotSeeTheDetail(t
 		assert.Equal(t, "non_evaluator", own["adjustment_reason"])
 		assert.EqualValues(t, 3, own["global_rank"])
 		assert.EqualValues(t, 2, own["vote_count"])
-		assert.ElementsMatch(t, publicUnrankedKeys, keysOf(ranking[3].(map[string]interface{})))
 		assert.NotContains(t, ranking[0].(map[string]interface{}), "adjustment")
 	})
 

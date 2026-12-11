@@ -939,8 +939,8 @@ func (h *DistributedVoteHandler) GetStoredResults(c *gin.Context) {
 	// Every participant's Q is left out: each evaluator's quality score is not public. The
 	// adjustment of each proposal (how many places and why), and whether it was excluded for not
 	// evaluating, reveal how its author evaluated: the event's author and admins see them all with
-	// G; anyone else gets only G′, sees them only for their own proposal and sees an excluded
-	// proposal like an unevaluated one (RES-05, DEC-28, DEC-29).
+	// G; anyone else gets only the proposals with a position in G′, sees the detail only of their
+	// own proposal, and of the proposals without position only their own (RES-05, DEC-29, DEC-30).
 	seeAll, viewer := resultsDetailFor(c, eventObj)
 	resultData := gin.H{
 		"id":                        results.ID.String(),

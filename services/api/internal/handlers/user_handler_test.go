@@ -454,6 +454,8 @@ func TestResetPassword_RejectsMalformedToken(t *testing.T) {
 			"65 chars":       {"token": strings.Repeat("a", 65), "password": "newpassword123"},
 			"a megabyte":     {"token": strings.Repeat("a", 1_000_000), "password": "newpassword123"},
 			"not hex":        {"token": strings.Repeat("z", 64), "password": "newpassword123"},
+			"0x prefix":      {"token": "0x" + strings.Repeat("a", 62), "password": "newpassword123"},
+			"0X prefix":      {"token": "0X" + strings.Repeat("a", 62), "password": "newpassword123"},
 			"not a link one": {"token": "does-not-exist", "password": "newpassword123"},
 		} {
 			s := newTestUserHandlerSet()

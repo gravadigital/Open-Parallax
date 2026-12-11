@@ -232,6 +232,8 @@ func TestVerifyEmail(t *testing.T) {
 			{"token": strings.Repeat("a", 65)},
 			{"token": strings.Repeat("a", 1_000_000)},
 			{"token": strings.Repeat("z", 64)},
+			{"token": "0x" + strings.Repeat("a", 62)},
+			{"token": "0X" + strings.Repeat("a", 62)},
 		} {
 			w := performRequest(t, http.MethodPost, s.handler.VerifyEmail, nil, "", body)
 			assert.Equal(t, http.StatusBadRequest, w.Code)

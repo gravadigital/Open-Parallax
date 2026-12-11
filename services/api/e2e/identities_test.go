@@ -140,7 +140,7 @@ func testPasswordRecoveryByEmail(t *testing.T) {
 // A token that is not the 64 hexadecimal characters of a link is refused before looking it up (ACC-E1).
 func TestPasswordResetMalformedToken(t *testing.T) {
 	t.Run("[ACC-E1] defining the password with a token that is not 64 hexadecimal characters answers 400 INVALID_PAYLOAD", func(t *testing.T) {
-		for _, token := range []string{strings.Repeat("a", 63), strings.Repeat("z", 64), strings.Repeat("a", 100_000)} {
+		for _, token := range []string{strings.Repeat("a", 63), strings.Repeat("z", 64), "0x" + strings.Repeat("a", 62), strings.Repeat("a", 100_000)} {
 			r := do(t, http.MethodPost, "/api/v1/users/reset-password", "", map[string]any{
 				"token": token, "password": "nueva-clave-456",
 			})
@@ -148,6 +148,16 @@ func TestPasswordResetMalformedToken(t *testing.T) {
 			if code := r.Body["code"]; code != "INVALID_PAYLOAD" {
 				t.Fatalf("a malformed reset token answers INVALID_PAYLOAD, got %v", code)
 			}
+		}
+	})
+
+	t.Run("[ACC-E1] verifying the email with a 0x-prefixed token answers 400 INVALID_PAYLOAD, as any other malformed one", func(t *testing.T) {
+		r := doFrom(t, newClientAddress(), http.MethodPost, "/api/v1/users/verify-email", "", map[string]any{
+			"token": "0x" + strings.Repeat("a", 62),
+		})
+		expect(t, r, http.StatusBadRequest, "a 0x-prefixed verification token")
+		if code := r.Body["code"]; code != "INVALID_PAYLOAD" {
+			t.Fatalf("a 0x-prefixed verification token answers INVALID_PAYLOAD, got %v", code)
 		}
 	})
 }

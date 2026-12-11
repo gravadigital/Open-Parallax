@@ -605,9 +605,10 @@ func (h *UserHandler) ForgotPassword(c *gin.Context) {
 }
 
 // ResetPasswordRequest carries the token of the recovery link: 64 hexadecimal characters, as the
-// api issues them; anything else is refused before looking it up (ACC-E1).
+// api issues them; anything else is refused before looking it up (ACC-E1). The validator's
+// hexadecimal also takes a 0x/0X prefix, which no link has: excludesall=xX refuses it.
 type ResetPasswordRequest struct {
-	Token    string `json:"token" binding:"required,len=64,hexadecimal"`
+	Token    string `json:"token" binding:"required,len=64,hexadecimal,excludesall=xX"`
 	Password string `json:"password" binding:"required,min=8"`
 }
 
@@ -668,9 +669,10 @@ func (h *UserHandler) ResetPassword(c *gin.Context) {
 }
 
 // VerifyEmailRequest carries the token of the link: 64 hexadecimal characters, as the api issues
-// them; anything else is refused before looking it up.
+// them; anything else is refused before looking it up (ACC-E1). As in ResetPasswordRequest,
+// excludesall=xX refuses the 0x/0X prefix the validator's hexadecimal takes.
 type VerifyEmailRequest struct {
-	Token string `json:"token" binding:"required,len=64,hexadecimal"`
+	Token string `json:"token" binding:"required,len=64,hexadecimal,excludesall=xX"`
 }
 
 // VerifyEmail handles POST /api/v1/users/verify-email: whoever opens the verification link, with

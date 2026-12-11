@@ -36,7 +36,7 @@ last_failure: ACC-E29
 |---|---|---|---|
 | ACC-E1 | Faltan datos o no cumplen su formato (nombre, email, contraseña de menos de 8 caracteres, token) | `400 INVALID_PAYLOAD`, con el detalle de cada campo (en la recuperación, sin detalle) | initial |
 | ACC-E2 | La contraseña supera los 72 bytes (una de menos de 8 caracteres es ACC-E1) | `400 INVALID_PASSWORD`; la web: «La contraseña no cumple los requisitos. Elige una más segura.» | initial |
-| ACC-E3 | Ya hay una cuenta con ese email (también una creada al inscribirse en un evento) | `409 EMAIL_ALREADY_EXISTS`; la web: «Ya hay una cuenta con este email. Inicia sesión o recupera tu contraseña.» | initial |
+| ACC-E3 | Ya hay una cuenta con ese email (también una creada al inscribirse en un evento, o una creada al mismo tiempo) | `409 EMAIL_ALREADY_EXISTS`, y no se crea la cuenta; la web: «Ya hay una cuenta con este email. Inicia sesión o recupera tu contraseña.» | initial |
 | ACC-E4 | El email no tiene cuenta, la contraseña no es la suya, o la cuenta no tiene contraseña (es de Google o se creó al inscribirse) | `401 INVALID_CREDENTIALS`, el mismo en los tres casos; la web: «El correo o la contraseña no son correctos. Si entras con Google o aún no tienes contraseña, usa Google o «¿La olvidaste?».» | #643 |
 | ACC-E7 | El enlace de recuperación no existe o ya se usó (en la web, también si el enlace no trae token) | `400 INVALID_RESET_TOKEN`; la web: «El enlace no es válido o venció» | initial |
 | ACC-E8 | El enlace de recuperación venció | `400 EXPIRED_RESET_TOKEN`; la web: «El enlace no es válido o venció» | initial |

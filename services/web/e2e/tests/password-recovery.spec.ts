@@ -63,3 +63,22 @@ test('[ACC-05] asking for the recovery link answers the same, and without waitin
   expect(text).toMatch(/\/reset-password\?token=[0-9a-f]+/);
   expect(errors).toEqual([]);
 });
+
+// A malformed recovery link (cut by a mail client, mistyped) is refused by the api before looking it
+// up (ACC-E1), and the web says the link is not valid, as for one that does not exist (ACC-E7).
+test('[ACC-E1][ACC-E7] a malformed recovery link says the link is not valid', async ({ page }) => {
+  const errors = failOnConsoleErrors(page);
+  await page.goto(`/reset-password?token=${'a'.repeat(63)}`);
+  await page.getByLabel(/^Nueva contraseña/).fill('secreto123');
+  await page.getByLabel(/^Repite la contraseña/).fill('secreto123');
+  const answer = page.waitForResponse((res) => res.url().endsWith('/api/v1/users/reset-password'));
+  await page.getByRole('button', { name: 'Guardar contraseña' }).click();
+  const res = await answer;
+  expect(res.status()).toBe(400);
+  expect((await res.json()).code).toBe('INVALID_PAYLOAD');
+
+  await expect(page.getByRole('heading', { level: 1, name: 'El enlace no es válido o venció' })).toBeVisible();
+  // The browser and the api client log the refused request itself; nothing else may fail.
+  const expected = [/status of 400/, /API request failed: \{endpoint: \/api\/v1\/users\/reset-password,/];
+  expect(errors.filter((e) => !expected.some((re) => re.test(e)))).toEqual([]);
+});

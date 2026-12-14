@@ -3,7 +3,6 @@ package postgres
 import (
 	"errors"
 	"fmt"
-	"math"
 
 	"github.com/charmbracelet/log"
 	"github.com/google/uuid"
@@ -282,54 +281,6 @@ func (r *PostgresVotingConfigurationRepository) GetConfigurationSummary(eventID 
 
 	r.log.Debug("configuration summary retrieved successfully", "event_id", eventID, "config_id", config.ID)
 	return summary, nil
-}
-
-// IsConfigurationOptimal checks if the configuration follows mathematical best practices
-func (r *PostgresVotingConfigurationRepository) IsConfigurationOptimal(eventID string) (bool, []string, error) {
-	r.log.Debug("checking configuration optimality", "event_id", eventID)
-
-	config, err := r.GetByEventID(eventID)
-	if err != nil {
-		return false, nil, err
-	}
-
-	var warnings []string
-	optimal := true
-
-	// Count attachments for mathematical validation
-	var attachmentCount int64
-	if err := r.db.Table("attachments").Where("event_id = ?", config.EventID).Count(&attachmentCount).Error; err != nil {
-		r.log.Warn("failed to count attachments for optimization check", "event_id", eventID, "error", err)
-		warnings = append(warnings, "Could not verify attachment count for optimization checks")
-	} else if attachmentCount > 0 {
-		// Check mathematical recommendations
-		// m ≥ 2*log₂(k) for convergence
-		recommendedM := int(math.Ceil(2 * math.Log2(float64(attachmentCount))))
-
-		if config.AttachmentsPerEvaluator < recommendedM {
-			optimal = false
-			warnings = append(warnings, fmt.Sprintf("Attachments per evaluator (%d) is below recommended minimum (%d) for optimal convergence",
-				config.AttachmentsPerEvaluator, recommendedM))
-		}
-	}
-
-	// Check quality thresholds
-	if config.QualityGoodThreshold-config.QualityBadThreshold < 0.2 {
-		optimal = false
-		warnings = append(warnings, "Quality threshold gap is too small (< 0.2), may affect result stability")
-	}
-
-	if config.QualityGoodThreshold < 0.6 {
-		warnings = append(warnings, "Quality good threshold is relatively low, consider increasing for better results")
-	}
-
-	if config.MinEvaluationsPerFile < 3 {
-		optimal = false
-		warnings = append(warnings, "Minimum evaluations per file is below recommended minimum (3)")
-	}
-
-	r.log.Debug("configuration optimality check completed", "event_id", eventID, "optimal", optimal, "warnings_count", len(warnings))
-	return optimal, warnings, nil
 }
 
 // GetConfigurationHistory returns configuration changes over time (if audit logging is implemented)

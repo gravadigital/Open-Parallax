@@ -47,7 +47,7 @@ func (vs *VotingService) GenerateAssignments(eventID uuid.UUID, participants []u
 	}
 
 	if m < minM {
-		return nil, fmt.Errorf("recommended minimum attachments per evaluator is %d for %d total attachments (max possible: %d)", minM, k, maxPossibleM)
+		return nil, fmt.Errorf("minimum attachments per evaluator is %d for %d total attachments (max possible: %d)", minM, k, maxPossibleM)
 	}
 
 	if n != k {
@@ -556,7 +556,11 @@ func (vs *VotingService) ValidateVotingConfiguration(config *VotingConfiguration
 	}
 
 	if m < minM {
-		return fmt.Errorf("recommended minimum m is %d for optimal convergence with %d attachments (max possible: %d)", minM, k, maxPossibleM)
+		return fmt.Errorf("minimum m is %d with %d attachments (max possible: %d)", minM, k, maxPossibleM)
+	}
+
+	if err := checkAdjustmentMagnitude(config.AdjustmentMagnitude, k); err != nil {
+		return err
 	}
 
 	totalEvaluations := n * m

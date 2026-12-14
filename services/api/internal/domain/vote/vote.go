@@ -77,7 +77,8 @@ type VotingConfiguration struct {
 	// their ranking: SanctionExclusion (Merrifield & Saari 2009) or SanctionPenalty.
 	NonEvaluatorSanction string `json:"non_evaluator_sanction" gorm:"size:20;not null;default:'exclusion'"`
 	// NonEvaluatorPenalty is how many places that proposal drops under SanctionPenalty.
-	NonEvaluatorPenalty int       `json:"non_evaluator_penalty" gorm:"not null;default:10"`
+	// It has no default in the database: the api always writes it (DEC-38).
+	NonEvaluatorPenalty int       `json:"non_evaluator_penalty" gorm:"not null"`
 	CreatedAt           time.Time `json:"created_at" gorm:"autoCreateTime"`
 	UpdatedAt           time.Time `json:"updated_at" gorm:"autoUpdateTime"`
 
@@ -345,17 +346,20 @@ func (a *Assignment) GetProgress() float64 {
 	return 0.0
 }
 
+// NewVotingConfiguration builds a configuration with the default thresholds. Without k it cannot
+// recommend n, so it takes n = 1, the recommended value for fewer than 20 proposals; opening the
+// voting builds the configuration with BuildVotingConfiguration instead.
 func NewVotingConfiguration(eventID uuid.UUID, m int) *VotingConfiguration {
 	return &VotingConfiguration{
 		ID:                      uuid.New(),
 		EventID:                 eventID,
 		AttachmentsPerEvaluator: m,
-		QualityGoodThreshold:    0.6,
-		QualityBadThreshold:     0.3,
-		AdjustmentMagnitude:     3,
-		MinEvaluationsPerFile:   3,
+		QualityGoodThreshold:    DefaultQualityGoodThreshold,
+		QualityBadThreshold:     DefaultQualityBadThreshold,
+		AdjustmentMagnitude:     MinAdjustmentMagnitude,
+		MinEvaluationsPerFile:   DefaultMinEvaluationsPerFile,
 		NonEvaluatorSanction:    SanctionExclusion,
-		NonEvaluatorPenalty:     DefaultNonEvaluatorPenalty,
+		NonEvaluatorPenalty:     DefaultNonEvaluatorPenaltyFor(MinAdjustmentMagnitude),
 		CreatedAt:               time.Now(),
 	}
 }
@@ -387,13 +391,4 @@ func (vc *VotingConfiguration) Validate() error {
 		return fmt.Errorf("non_evaluator_penalty must be between %d and %d", MinNonEvaluatorPenalty, MaxNonEvaluatorPenalty)
 	}
 	return nil
-}
-
-// IsOptimal checks if the configuration follows mathematical recommendations
-func (vc *VotingConfiguration) IsOptimal(totalAttachments int) bool {
-	// TODO: Implement optimality checks based on mathematical constraints
-	// m ≥ 2*log₂(k) for convergence
-	// Sufficient evaluations per file
-	// Balanced thresholds
-	return true // Placeholder
 }

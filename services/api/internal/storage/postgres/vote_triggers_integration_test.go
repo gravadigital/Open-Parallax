@@ -84,7 +84,7 @@ func seedVoting(t *testing.T, tx *gorm.DB, attachmentsPerEvaluator int) votingFi
 	f.own = insertAttachment(f.reviewer)
 
 	require.NoError(t, tx.Exec(
-		`INSERT INTO voting_configurations (event_id, attachments_per_evaluator) VALUES (?, ?)`,
+		`INSERT INTO voting_configurations (event_id, attachments_per_evaluator, adjustment_magnitude, non_evaluator_penalty) VALUES (?, ?, 1, 10)`,
 		f.eventID, attachmentsPerEvaluator).Error)
 
 	return f

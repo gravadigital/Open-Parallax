@@ -132,13 +132,13 @@ Table attachments {
 Table voting_configurations {
   id uuid [pk, default: `uuid_generate_v4()`]
   event_id uuid [not null, unique, ref: > events.id]
-  attachments_per_evaluator bigint [not null, note: 'm']
+  attachments_per_evaluator bigint [not null, note: 'm: de 1 a 50; al abrir, de min(3, k − 1) a k − 1 (VOT-04)']
   min_evaluations_per_file bigint [not null, default: 3, note: 'evaluaciones mínimas por propuesta']
-  quality_good_threshold numeric(3,2) [not null, default: 0.65, note: 'umbral de buen evaluador (la api escribe 0,6 por defecto)']
-  quality_bad_threshold numeric(3,2) [not null, default: 0.35, note: 'umbral de mal evaluador (la api escribe 0,3 por defecto)']
-  adjustment_magnitude bigint [not null, default: 3, note: 'n']
+  quality_good_threshold numeric(3,2) [not null, default: 0.70, note: 'umbral de buen evaluador']
+  quality_bad_threshold numeric(3,2) [not null, default: 0.45, note: 'umbral de mal evaluador']
+  adjustment_magnitude bigint [not null, note: 'n: la api siempre la escribe, calculada o elegida']
   non_evaluator_sanction varchar(20) [not null, default: 'exclusion', note: 'sanción a quien no evalúa']
-  non_evaluator_penalty integer [not null, default: 10, note: 'penalización']
+  non_evaluator_penalty integer [not null, note: 'penalización: la api siempre la escribe']
   use_expertise_matching boolean [default: false, note: 'Técnica: sin uso']
   enable_co_idetection boolean [default: true, note: 'Técnica: sin uso']
   randomization_seed bigint [note: 'Técnica: sin uso']
@@ -210,7 +210,7 @@ Table voting_results {
   statistical_metrics jsonb [note: 'Técnica: sin uso']
   total_participants bigint [not null, note: 'participantes']
   total_votes bigint [not null, note: 'votos']
-  attachments_per_evaluator bigint [not null, note: 'm']
+  attachments_per_evaluator bigint [not null, note: 'm: de 1 a 50; al abrir, de min(3, k − 1) a k − 1 (VOT-04)']
   algorithm_used varchar(100) [not null, default: 'modified_borda_count']
   quality_adjustments_applied boolean [default: true, note: 'Técnica: sin uso']
   overall_quality_score numeric(5,4) [note: 'Técnica: sin uso']
@@ -259,6 +259,13 @@ stays empty in every account, so no existing session stops being valid.
 Migration 031 (#642) removes the global role organizer: every account with it becomes `participant` and keeps its
 events, registrations, proposals and votes (642-AC-01); the enum `user_role` is rebuilt without the value, so the
 database rejects any write with it (DEC-21).
+
+Migration 034 (#655) sets the defaults of the quality thresholds to the api's, 0.70 and 0.45 (DEC-37), and drops those
+of `adjustment_magnitude` and `non_evaluator_penalty`, which depend on k and n and the api always writes. It also
+recalibrates the events in voting, paused or not (DEC-39, 655-AC-01), with k the number of assignments of the event and m
+the stored one: `adjustment_magnitude = 3` becomes the recommended n (VOT-04); the thresholds 0.60 and 0.30, together,
+become 0.70 and 0.45; `non_evaluator_penalty = 10` becomes max(10, 2·n) with the n that stays. The column comment of
+`attachments_per_evaluator` no longer names the bound of 2·log₂k.
 
 ## Constraints DBML does not express
 

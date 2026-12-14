@@ -40,4 +40,4 @@ last_failure: RES-E7
 
 - RES-02: con m = 3, una propuesta que recibió las posiciones 1, 1 y 2 suma (2 + 2 + 1) = 5 puntos sobre 3 votos · (3 − 1) = 6: MBC = 0,83.
 - RES-03: con m = 3, ⌊m²/2⌋ = 4; quien ordenó sus tres propuestas al revés que G se desvía 2 + 0 + 2 = 4 y su Q es 0.
-- RES-04: con n = 3, la propuesta 5.ª en G de un evaluador con Q = 0,8 (umbral bueno 0,6) queda 2.ª en G′.
+- RES-04: con n = 3 (30 propuestas y m = 8), la propuesta 5.ª en G de un evaluador con Q = 0,8 (umbral bueno 0,7) queda 2.ª en G′.

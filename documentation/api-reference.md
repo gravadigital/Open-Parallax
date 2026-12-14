@@ -57,7 +57,7 @@ Authorization: Bearer <token>
 | `GET` | `/events/{event_id}` | public | An event's detail. `include_stats=true` adds counts |
 | `GET` | `/events/{event_id}/share` | public | Metadata for sharing the event link (Open Graph, Twitter) |
 | `POST` | `/events` | any user | Create an event. The creator is taken from the token |
-| `PATCH` | `/events/{event_id}/stage` | owner | Advance to the next stage. Requires `estimated_end_date` when entering `participation` or `voting`. Entering `voting` needs at least 3 participants and 2 proposals. Entering `results` calculates and stores the ranking |
+| `PATCH` | `/events/{event_id}/stage` | owner | Advance to the next stage. Requires `estimated_end_date` when entering `participation` or `voting`. Entering `voting` needs at least 3 participants with a proposal and `voting_config` (`m`, and optionally the thresholds, `n` and the sanction), and hands out the proposals. Entering `results` needs at least one complete ranking, and calculates and stores the ranking |
 | `PATCH` | `/events/{event_id}/estimated-end-date` | owner | Postpone a stage's deadline. It cannot be brought forward |
 | `PATCH` | `/events/{event_id}/pause` | owner | Pause, or resume — it toggles |
 | `PATCH` | `/events/{event_id}/cancel` | owner | Cancel the event. Permanent |
@@ -82,14 +82,16 @@ Authorization: Bearer <token>
 
 | Method | Path | Access | What it does |
 |---|---|---|---|
-| `POST` | `/events/{event_id}/voting-config` | owner or organizer | Set the voting parameters. Once per event; needs at least 3 participants; rejected if `m` breaks the model's limits |
-| `POST` | `/events/{event_id}/generate-assignments` | owner or organizer | Hand out the proposals to evaluate. Once per event, during `voting`; needs at least 3 participants |
-| `GET` | `/events/{event_id}/participants/{participant_id}/assignment` | self or owner | The proposals a participant has to rank |
-| `PUT` | `/events/{event_id}/participants/{participant_id}/vote-draft` | self or owner | Save a partial ranking. Not validated; overwritten on each save |
-| `GET` | `/events/{event_id}/participants/{participant_id}/vote-draft` | self or owner | The saved draft. `404 DRAFT_NOT_FOUND` when there is none yet |
-| `POST` | `/events/{event_id}/participants/{participant_id}/ranking-votes` | self or owner | Submit the final ranking: ranks consecutive from 1, no duplicates. **Final** |
+| `GET` | `/events/{event_id}/voting-config/preview` | owner or admin | Before opening the voting stage: participants, proposals `k`, the minimum, maximum and recommended `m` (`min(3, k − 1)`, `k − 1`, `min(8, k − 1)`), the cap of the adjustment `n` (`max(1, ⌊k/10⌋)`), the recommended `n` for each `m`, and the defaults |
+| `GET` | `/events/{event_id}/voting-config` | owner or admin | The configuration applied when the voting opened, with the recommended `n` for its `k` and `m` |
+| `POST` | `/events/{event_id}/voting-config` | owner or admin | Deprecated: the configuration goes with the stage change to `voting`. Same limits: `m` from `min(3, k − 1)` to `k − 1`, `n` up to its cap |
+| `POST` | `/events/{event_id}/generate-assignments` | owner or admin | Kept for compatibility: opening the voting stage already hands out the proposals, so it always answers `409 ASSIGNMENTS_EXIST` |
+| `GET` | `/events/{event_id}/participants/{participant_id}/assignment` | self | The proposals a participant has to rank |
+| `PUT` | `/events/{event_id}/participants/{participant_id}/vote-draft` | self | Save a partial ranking. Not validated; overwritten on each save |
+| `GET` | `/events/{event_id}/participants/{participant_id}/vote-draft` | self | The saved draft. `404 DRAFT_NOT_FOUND` when there is none yet |
+| `POST` | `/events/{event_id}/participants/{participant_id}/ranking-votes` | self | Submit the ranking: every assigned proposal once, ranks 1 to `m`. Submitting again during `voting` replaces it |
 | `GET` | `/events/{event_id}/distributed-results` | public | The stored official (adjusted) ranking and the number of participants. Only the event's author and admins also get the global ranking, the total of evaluations and why each proposal moved or has no position; the owner of a proposal sees that of their own; everyone else gets only the proposals with a position. Only in `results`. `404 RESULTS_NOT_CALCULATED` when nothing is stored yet |
-| `POST` | `/events/{event_id}/distributed-results/recalculate` | any user | Recalculate the ranking and store it. Same response as the `GET` |
+| `POST` | `/events/{event_id}/distributed-results/recalculate` | owner or admin | Recalculate the ranking and store it. Same response as the `GET` |
 | `GET` | `/events/{event_id}/voting-statistics` | owner or admin | Voting progress: votes, completion rate and who has submitted |
 
 > The ranking is calculated once, when the event enters `results`, and `GET /distributed-results`

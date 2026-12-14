@@ -156,5 +156,12 @@ El despliegue a servidores vive en otro repositorio. Lo que necesita una instala
   encabezado `Content-Disposition` de esa descarga puede superar el límite de encabezados de un proxy
   inverso, que la rechazaría. Para ver si hay alguna:
   `SELECT id, event_id, char_length(original_name) FROM attachments WHERE char_length(btrim(original_name)) > 255;`
+- La migración 034 (#655) recalibra los eventos que están en Votación al desplegar, también los
+  pausados: los valores que siguen en el default anterior pasan a los nuevos (una magnitud del ajuste
+  de 3 pasa a la recomendada para sus propuestas y su m; los umbrales 0,6 y 0,3, juntos, pasan a 0,7 y
+  0,45; una penalización de 10 pasa a max(10, 2·n)). Lo que el autor eligió, m, las asignaciones y los
+  eventos en Resultados no cambian, y no se avisa a nadie (DEC-39). Para ver la configuración de los
+  eventos en Votación antes y después:
+  `SELECT e.id, vc.attachments_per_evaluator, vc.adjustment_magnitude, vc.quality_good_threshold, vc.quality_bad_threshold, vc.non_evaluator_penalty FROM voting_configurations vc JOIN events e ON e.id = vc.event_id WHERE e.stage = 'voting';`
 - El primer usuario se crea desde la web («Crear cuenta»). El rol admin se asigna escribiendo
   `users.role` en la base; es el único rol global además de `participant`.

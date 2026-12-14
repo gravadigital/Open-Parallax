@@ -226,6 +226,12 @@ func GetMigrations() []Migration {
 			Up:   migration033Up,
 			Down: migration033Down,
 		},
+		{
+			ID:   "034",
+			Name: "calibrate_voting_parameters",
+			Up:   migration034Up,
+			Down: migration034Down,
+		},
 	}
 }
 

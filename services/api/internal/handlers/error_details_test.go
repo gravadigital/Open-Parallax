@@ -43,7 +43,7 @@ func leakVotingSetup(t *testing.T, stage event.Stage) (*testHandlerSet, *event.E
 	addAttachments(s, e.ID, users)
 	s.configRepo.byEvent[e.ID.String()] = &vote.VotingConfiguration{
 		ID: uuid.New(), EventID: e.ID, AttachmentsPerEvaluator: 2,
-		QualityGoodThreshold: 0.6, QualityBadThreshold: 0.3, AdjustmentMagnitude: 3, MinEvaluationsPerFile: 1,
+		QualityGoodThreshold: 0.7, QualityBadThreshold: 0.45, AdjustmentMagnitude: 1, MinEvaluationsPerFile: 1,
 	}
 	return s, e
 }
@@ -56,7 +56,7 @@ func TestInternalFailures_AnswerWithoutTheInternalText(t *testing.T) {
 
 		w := performRequest(t, http.MethodPost, s.handler.CreateVotingConfiguration,
 			gin.Params{{Key: "event_id", Value: e.ID.String()}}, "",
-			map[string]interface{}{"attachments_per_evaluator": 2, "min_evaluations_per_file": 1, "adjustment_magnitude": 3})
+			map[string]interface{}{"attachments_per_evaluator": 2, "min_evaluations_per_file": 1, "adjustment_magnitude": 1})
 
 		require.Equal(t, http.StatusInternalServerError, w.Code, w.Body.String())
 		assert.Equal(t, "DB_SAVE_ERROR", jsonBody(t, w)["code"])

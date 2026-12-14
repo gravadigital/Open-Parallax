@@ -2,7 +2,7 @@ openapi: 3.0.3
 
 info:
   title: OpenParallax API
-  version: 1.19.0
+  version: 1.20.0
   description: |
     API de OpenParallax, plataforma de asignación de recursos escasos por revisión distribuida entre pares.
 
@@ -1079,7 +1079,7 @@ paths:
     patch:
       operationId: updateEventStage
       x-requirements: [EVE-06, EVE-07, EVE-13, VOT-02, VOT-03, VOT-04, VOT-05, RES-01, GAR-17]
-      x-origin: '#654'
+      x-origin: '#655'
       tags: [event]
       summary: Avanzar la etapa del evento
       description: |
@@ -1094,7 +1094,11 @@ paths:
         antes de escribir y, en una transacción, se actualiza la etapa, se guarda la
         configuración y se generan las asignaciones **solo para participantes con propuesta**.
         Si la escritura falla → rollback y `500 VOTING_SETUP_ERROR`; el evento sigue en
-        `participation`.
+        `participation`. Con k propuestas, `attachments_per_evaluator` va de min(3, k − 1) a
+        k − 1 (uno menor que el recomendado, min(8, k − 1), se acepta sin advertencia);
+        `adjustment_magnitude` no supera max(1, ⌊k/10⌋) y, si se omite, es la recomendada
+        para k y m, k / (4·√m) redondeada; `non_evaluator_penalty`, si se omite, es
+        max(10, 2·n) con la n final (VOT-02, VOT-04, DEC-35, DEC-36, DEC-38).
 
         **Pasar a `results`** exige al menos un ranking completo (DEC-12): sin ninguno →
         `409 NO_COMPLETED_RANKINGS`. En una transacción, con la fila del evento bloqueada, se
@@ -1126,9 +1130,13 @@ paths:
                   required: [attachments_per_evaluator]
                   properties:
                     attachments_per_evaluator: { type: integer, minimum: 1, maximum: 50 }
-                    quality_good_threshold: { type: number, format: double, minimum: 0, maximum: 1, default: 0.6 }
-                    quality_bad_threshold: { type: number, format: double, minimum: 0, maximum: 1, default: 0.3 }
-                    adjustment_magnitude: { type: integer, minimum: 1, maximum: 10, default: 3 }
+                    quality_good_threshold: { type: number, format: double, minimum: 0, maximum: 1, default: 0.7 }
+                    quality_bad_threshold: { type: number, format: double, minimum: 0, maximum: 1, default: 0.45 }
+                    adjustment_magnitude:
+                      type: integer
+                      minimum: 1
+                      maximum: 10
+                      description: 'n. Default: la recomendada para k y m, k / (4·√m) redondeada, entre 1 y max(1, ⌊k/10⌋). Por encima de ese tope → `MATH_CONSTRAINT_VIOLATION` (VOT-E5)'
                     min_evaluations_per_file:
                       type: integer
                       minimum: 1
@@ -1139,7 +1147,7 @@ paths:
                       enum: [exclusion, penalty]
                       default: exclusion
                       description: 'Ver `VotingConfiguration`. Valor inválido → 400 `INVALID_SANCTION`'
-                    non_evaluator_penalty: { type: integer, minimum: 1, maximum: 100, default: 10 }
+                    non_evaluator_penalty: { type: integer, minimum: 1, maximum: 100, description: 'Default max(10, 2·n), con la n final' }
       responses:
         '200':
           description: Etapa actualizada
@@ -1724,13 +1732,14 @@ paths:
     get:
       operationId: previewVotingConfiguration
       x-requirements: [VOT-01]
-      x-origin: '#715'
+      x-origin: '#655'
       tags: [vote]
       summary: Vista previa del reparto para abrir la votación
       description: |
-        Solo el autor (`RequireEventOwner`). Usa la misma lógica que valida la apertura
-        (`VotingService`), así el front no recalcula `m`. El `min_evaluations_per_file`
-        recomendado es `min(3, m)`.
+        Solo el autor (`RequireEventOwner`). Usa las mismas cotas que validan la apertura, así
+        el front no recalcula `m` ni `n`: el m mínimo, máximo y recomendado, el tope de n y la
+        n recomendada para cada m aceptado. El `min_evaluations_per_file` recomendado es
+        `min(3, m)`.
       parameters:
         - $ref: '#/components/parameters/EventId'
       responses:
@@ -1747,17 +1756,23 @@ paths:
                       participants_count: { type: integer, description: Inscritos }
                       participants_with_proposal: { type: integer, description: 'k' }
                       can_open_voting: { type: boolean, description: 'k >= 3' }
-                      min_m: { type: integer }
-                      max_m: { type: integer, description: 'k − 1' }
-                      recommended_m: { type: integer }
+                      min_m: { type: integer, description: 'min(3, k − 1); 0 con menos de 2 propuestas' }
+                      max_m: { type: integer, description: 'min(k − 1, 50): nunca más que el máximo de VOT-E21' }
+                      recommended_m: { type: integer, description: 'min(8, k − 1)' }
+                      max_adjustment_magnitude: { type: integer, description: 'Tope de n: max(1, ⌊k/10⌋)', example: 10 }
+                      recommended_adjustment_by_m:
+                        type: object
+                        description: 'n recomendada (k / (4·√m) redondeada, entre 1 y el tope) para cada m de `min_m` a `max_m`, con m como clave; vacío si no hay m aceptado'
+                        additionalProperties: { type: integer }
+                        example: { '3': 10, '8': 9, '50': 4 }
                       defaults:
                         type: object
                         properties:
-                          quality_good_threshold: { type: number, example: 0.6 }
-                          quality_bad_threshold: { type: number, example: 0.3 }
-                          adjustment_magnitude: { type: integer, example: 3 }
+                          quality_good_threshold: { type: number, example: 0.7 }
+                          quality_bad_threshold: { type: number, example: 0.45 }
+                          adjustment_magnitude: { type: integer, description: 'La n recomendada para `recommended_m`', example: 9 }
                           non_evaluator_sanction: { type: string, example: exclusion }
-                          non_evaluator_penalty: { type: integer, example: 10 }
+                          non_evaluator_penalty: { type: integer, description: 'max(10, 2·n) con la n de `defaults`', example: 18 }
         '400':
           x-failure: [EVE-E21]
           description: '`BAD_REQUEST` (forma `{error, message}`: identificador del evento con formato inválido, del middleware de permisos); para un admin, `INVALID_EVENT_ID` o `MISSING_EVENT_ID`, del handler'
@@ -1781,7 +1796,7 @@ paths:
     get:
       operationId: getVotingConfiguration
       x-requirements: [VOT-11]
-      x-origin: '#654'
+      x-origin: '#655'
       tags: [vote]
       summary: Configuración de votación aplicada al evento
       description: |
@@ -1791,8 +1806,11 @@ paths:
         aplicada" en las etapas Votación y Resultados; es la única fuente en Votación
         (`GET /distributed-results?include_metrics=true` solo la trae con el ranking calculado).
 
-        La respuesta **no incluye `updated_at`**. Si el evento todavía no abrió la votación no hay
-        configuración y responde `404 CONFIG_NOT_FOUND`.
+        La respuesta **no incluye `updated_at`** y trae además `recommended_adjustment_magnitude`:
+        la n recomendada para el m guardado y las k propuestas del evento (sus asignaciones, una
+        por evaluador; antes de abrir la votación, las propuestas subidas), para que la web
+        distinga una configuración recomendada de una personalizada sin calcularla. Si el evento
+        todavía no abrió la votación no hay configuración y responde `404 CONFIG_NOT_FOUND`.
       parameters:
         - $ref: '#/components/parameters/EventId'
       responses:
@@ -1808,11 +1826,14 @@ paths:
                 data:
                   id: 3f1c2d4e-5a6b-4c7d-8e9f-0a1b2c3d4e5f
                   event_id: 9a8b7c6d-5e4f-4a3b-2c1d-0e9f8a7b6c5d
-                  attachments_per_evaluator: 4
-                  quality_good_threshold: 0.6
-                  quality_bad_threshold: 0.3
+                  attachments_per_evaluator: 8
+                  quality_good_threshold: 0.7
+                  quality_bad_threshold: 0.45
                   adjustment_magnitude: 3
+                  recommended_adjustment_magnitude: 3
                   min_evaluations_per_file: 3
+                  non_evaluator_sanction: exclusion
+                  non_evaluator_penalty: 10
                   created_at: '2026-10-05T13:00:00Z'
         '400':
           x-failure: [EVE-E21]
@@ -1834,12 +1855,12 @@ paths:
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '500':
           x-failure: [VOT-E20]
-          description: '`CONFIG_LOOKUP_ERROR` — falla al leer la base (distinto de no encontrada)'
+          description: '`CONFIG_LOOKUP_ERROR` — falla al leer la base (distinto de no encontrada), también al contar las asignaciones o las propuestas'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
     post:
       operationId: createVotingConfiguration
       x-requirements: [VOT-12, VOT-04]
-      x-origin: '#654'
+      x-origin: '#655'
       tags: [vote]
       summary: Configurar los parámetros de votación
       deprecated: true
@@ -1852,9 +1873,10 @@ paths:
         #642. Una sola configuración por evento.
         Requiere al menos 3 propuestas (`INSUFFICIENT_ATTACHMENTS`).
 
-        Valida las restricciones matemáticas del algoritmo: `m ≤ k-1` (nadie evalúa lo propio),
-        `m ≥ ⌈2·log₂(k)⌉` para convergencia (relajado a `⌈0,6·(k-1)⌉` con k ≤ 10) y
-        `min_evaluations_per_file ≤ m`. Se acepta en `participation` y en `voting`; en `voting`
+        Valida las mismas cotas que la apertura (VOT-04): m de min(3, k − 1) a k − 1, nunca más que 50 (uno menor
+        que el recomendado, min(8, k − 1), se acepta), `min_evaluations_per_file ≤ m` y n no más
+        que max(1, ⌊k/10⌋). Sin n se usa la recomendada para k y m; sin penalización,
+        max(10, 2·n) con la n final. Se acepta en `participation` y en `voting`; en `voting`
         ya existe la configuración de la apertura (`CONFIG_EXISTS`), y una creada en
         `participation` se reemplaza al abrir la votación.
       parameters:
@@ -1877,22 +1899,22 @@ paths:
                   format: double
                   minimum: 0
                   maximum: 1
-                  default: 0.6
+                  default: 0.7
                 quality_bad_threshold:
                   type: number
                   format: double
                   minimum: 0
                   maximum: 1
-                  default: 0.3
+                  default: 0.45
                 adjustment_magnitude:
                   type: integer
                   minimum: 1
                   maximum: 10
-                  default: 3
                   description: |
                     Parámetro `n` — posiciones que sube o baja el ajuste. Opcional: si se
-                    omite se aplica el default. El binding usa `omitempty`, así que el rango
-                    solo se valida cuando el campo viene presente.
+                    omite se usa la recomendada para k y m. No supera max(1, ⌊k/10⌋)
+                    (`MATH_CONSTRAINT_VIOLATION`, VOT-E5). El binding usa `omitempty`, así que
+                    el rango de 1 a 10 solo se valida cuando el campo viene presente.
                 min_evaluations_per_file:
                   type: integer
                   minimum: 1
@@ -1907,7 +1929,7 @@ paths:
                   type: integer
                   minimum: 1
                   maximum: 100
-                  description: Opcional; 10 por defecto
+                  description: Opcional; max(10, 2·n) por defecto, con la n final
       responses:
         '201':
           description: Configuración creada (`data` no incluye `updated_at`)
@@ -2884,6 +2906,7 @@ components:
         quality_good_threshold: { type: number, format: double }
         quality_bad_threshold: { type: number, format: double }
         adjustment_magnitude: { type: integer, description: 'Parámetro n' }
+        recommended_adjustment_magnitude: { type: integer, description: 'Solo en `GET /voting-config`: la n recomendada para el m guardado y las k propuestas del evento' }
         min_evaluations_per_file: { type: integer, description: 'No supera m; la asignación regular le da a cada propuesta exactamente m evaluaciones' }
         non_evaluator_sanction:
           type: string
@@ -2897,7 +2920,7 @@ components:
           type: integer
           minimum: 1
           maximum: 100
-          description: 'Posiciones que baja la propuesta con `penalty` (default 10)'
+          description: 'Posiciones que baja la propuesta con `penalty` (default max(10, 2·n))'
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
 

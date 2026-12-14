@@ -20,7 +20,7 @@ func defaultConfig(eventID uuid.UUID, m int) *VotingConfiguration {
 		AdjustmentMagnitude:     3,
 		MinEvaluationsPerFile:   1,
 		NonEvaluatorSanction:    SanctionExclusion,
-		NonEvaluatorPenalty:     DefaultNonEvaluatorPenalty,
+		NonEvaluatorPenalty:     10,
 	}
 }
 
@@ -46,7 +46,7 @@ func TestGenerateAssignments_ValidConfiguration(t *testing.T) {
 		attachmentRepo.add(eventID, &fakeAttachment{id: attachments[i], participantID: p, originalName: "photo.jpg"})
 	}
 
-	config := defaultConfig(eventID, 2) // recommendedM for k=4 with 60% flexibility should allow m=2
+	config := defaultConfig(eventID, 3) // with k=4, m goes from min(3, k-1) = 3 to 3
 	config.MinEvaluationsPerFile = 1
 
 	assignments, err := vs.GenerateAssignments(eventID, participants, attachments, config)
@@ -80,7 +80,7 @@ func TestGenerateAssignments_NeverExceedsMEvenWithHighMinEvaluationsPerFile(t *t
 		attachmentRepo.add(eventID, &fakeAttachment{id: attachments[i], participantID: participants[i]})
 	}
 
-	config := defaultConfig(eventID, 2)
+	config := defaultConfig(eventID, 3)
 	config.MinEvaluationsPerFile = n
 
 	for attempt := 0; attempt < 50; attempt++ {
@@ -173,11 +173,11 @@ func TestGenerateAssignments_IsRandomized(t *testing.T) {
 func TestGenerateAssignments_RejectsEvaluatorsThatAreNotTheOwners(t *testing.T) {
 	vs, eventID, participants, attachments, _ := ownersSetup(t, 4)
 
-	_, err := vs.GenerateAssignments(eventID, participants[:3], attachments, defaultConfig(eventID, 2))
+	_, err := vs.GenerateAssignments(eventID, participants[:3], attachments, defaultConfig(eventID, 3))
 	assert.ErrorContains(t, err, "one evaluator per proposal")
 
 	stranger := append([]uuid.UUID{uuid.New()}, participants[1:]...)
-	_, err = vs.GenerateAssignments(eventID, stranger, attachments, defaultConfig(eventID, 2))
+	_, err = vs.GenerateAssignments(eventID, stranger, attachments, defaultConfig(eventID, 3))
 	assert.ErrorContains(t, err, "not among the evaluators")
 }
 
@@ -209,11 +209,11 @@ func TestGenerateAssignments_RejectsMExceedingConflictOfInterestBound(t *testing
 	assert.Contains(t, err.Error(), "cannot exceed")
 }
 
-func TestGenerateAssignments_RejectsMBelowRecommendedMinimum(t *testing.T) {
+func TestGenerateAssignments_RejectsMBelowMinimum(t *testing.T) {
 	vs, _, attachmentRepo, _ := newTestService()
 	eventID := uuid.New()
 
-	// Large k so the recommended minimum m (2*log2(k)) is meaningfully > 1.
+	// With 64 proposals m starts at min(3, k-1) = 3.
 	const k = 64
 	participants := make([]uuid.UUID, k)
 	attachments := make([]uuid.UUID, k)
@@ -223,11 +223,15 @@ func TestGenerateAssignments_RejectsMBelowRecommendedMinimum(t *testing.T) {
 		attachmentRepo.add(eventID, &fakeAttachment{id: attachments[i], participantID: participants[i]})
 	}
 
-	config := defaultConfig(eventID, 1)
+	config := defaultConfig(eventID, 2)
 
 	_, err := vs.GenerateAssignments(eventID, participants, attachments, config)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "recommended minimum")
+	require.Error(t, err, "[VOT-04] m=2 is below the minimum")
+	assert.Contains(t, err.Error(), "minimum attachments per evaluator is 3")
+
+	config.AttachmentsPerEvaluator = 3
+	_, err = vs.GenerateAssignments(eventID, participants, attachments, config)
+	assert.NoError(t, err, "[VOT-04] m=3, below the recommended 8, is accepted")
 }
 
 func TestGenerateAssignments_NoParticipantEvaluatesOwnAttachment(t *testing.T) {
@@ -796,9 +800,9 @@ func TestValidateVotingConfiguration_ThresholdsOutOfRange(t *testing.T) {
 
 func TestValidateVotingConfiguration_InsufficientTotalEvaluations(t *testing.T) {
 	vs, _, _, _ := newTestService()
-	// k=10, n=3: maxPossibleM=9, recommendedM=ceil(2*log2(10))=7, capped to
-	// ceil(9*0.6)=6 since k<=10. m=6 satisfies both bounds.
+	// k=10: m goes from 3 to 9, so m=6 is within the bounds.
 	config := defaultConfig(uuid.New(), 6)
+	config.AdjustmentMagnitude = 1
 	config.MinEvaluationsPerFile = 10
 	// n*m = 3*6 = 18, need k*MinEvaluationsPerFile = 10*10 = 100
 	err := vs.ValidateVotingConfiguration(config, 10, 3)
@@ -808,10 +812,31 @@ func TestValidateVotingConfiguration_InsufficientTotalEvaluations(t *testing.T) 
 
 func TestValidateVotingConfiguration_ValidConfigPasses(t *testing.T) {
 	vs, _, _, _ := newTestService()
-	config := defaultConfig(uuid.New(), 2)
+	config := defaultConfig(uuid.New(), 3)
 	config.MinEvaluationsPerFile = 1
+	config.AdjustmentMagnitude = 1
 	err := vs.ValidateVotingConfiguration(config, 4, 4)
 	assert.NoError(t, err)
+}
+
+func TestValidateVotingConfiguration_MBelowMinimum(t *testing.T) {
+	vs, _, _, _ := newTestService()
+	config := defaultConfig(uuid.New(), 2)
+	config.AdjustmentMagnitude = 1
+	err := vs.ValidateVotingConfiguration(config, 20, 20)
+	require.Error(t, err, "[VOT-E5] m below min(3, k-1)")
+}
+
+func TestValidateVotingConfiguration_AdjustmentAboveCap(t *testing.T) {
+	vs, _, _, _ := newTestService()
+	config := defaultConfig(uuid.New(), 8)
+	config.AdjustmentMagnitude = 4
+	err := vs.ValidateVotingConfiguration(config, 30, 30)
+	require.Error(t, err, "[VOT-E5] n above max(1, floor(k/10))")
+	assert.ErrorIs(t, err, ErrMathConstraint)
+
+	config.AdjustmentMagnitude = 3
+	assert.NoError(t, vs.ValidateVotingConfiguration(config, 30, 30))
 }
 
 // ---------------------------------------------------------------------------

@@ -100,9 +100,10 @@ const config: VotingConfiguration = {
   id: 'vc-1',
   event_id: 'e-1',
   attachments_per_evaluator: 2,
-  quality_good_threshold: 0.6,
-  quality_bad_threshold: 0.3,
-  adjustment_magnitude: 3,
+  quality_good_threshold: 0.7,
+  quality_bad_threshold: 0.45,
+  adjustment_magnitude: 1,
+  recommended_adjustment_magnitude: 1,
   min_evaluations_per_file: 2,
 };
 
@@ -111,10 +112,18 @@ const preview: VotingConfigPreview = {
   participants_count: 4,
   participants_with_proposal: 3,
   can_open_voting: true,
-  min_m: 1,
+  min_m: 2,
   max_m: 2,
   recommended_m: 2,
-  defaults: { quality_good_threshold: 0.6, quality_bad_threshold: 0.3, adjustment_magnitude: 3 },
+  max_adjustment_magnitude: 1,
+  recommended_adjustment_by_m: { '2': 1 },
+  defaults: {
+    quality_good_threshold: 0.7,
+    quality_bad_threshold: 0.45,
+    adjustment_magnitude: 1,
+    non_evaluator_sanction: 'exclusion',
+    non_evaluator_penalty: 10,
+  },
 };
 const ranking: VotingResults = {
   id: 'vr-1',
@@ -354,7 +363,7 @@ describe('ManageEventPage', () => {
 
     it('TS-65: configuración personalizada, ausente y con error', async () => {
       getEvent.mockResolvedValue(voting);
-      getConfig.mockResolvedValueOnce({ ...config, quality_good_threshold: 0.7 });
+      getConfig.mockResolvedValueOnce({ ...config, quality_good_threshold: 0.75 });
       const first = renderPage();
       expect(await screen.findByText(/ajustes de calidad personalizados/)).toBeInTheDocument();
       first.unmount();

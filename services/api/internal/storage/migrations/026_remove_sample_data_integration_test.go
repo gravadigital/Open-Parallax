@@ -28,8 +28,8 @@ func insertOldSampleData(t *testing.T, tx *gorm.DB) {
 	}
 	require.NoError(t, tx.Exec(
 		`INSERT INTO voting_configurations (event_id, attachments_per_evaluator, min_evaluations_per_file,
-		   quality_good_threshold, quality_bad_threshold, adjustment_magnitude)
-		 VALUES (?, 8, 4, 0.65, 0.35, 3)`, sampleEventID).Error)
+		   quality_good_threshold, quality_bad_threshold, adjustment_magnitude, non_evaluator_penalty)
+		 VALUES (?, 8, 4, 0.65, 0.35, 3, 10)`, sampleEventID).Error)
 }
 
 func count(t *testing.T, tx *gorm.DB, query string, args ...interface{}) int64 {

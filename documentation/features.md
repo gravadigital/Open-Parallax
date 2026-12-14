@@ -63,53 +63,61 @@ This is what makes OpenParallax different, and what participants most need to un
 
 ### 1. Configuration
 
-Once the event is in `voting`, the organizer sets the parameters:
+The organizer sets the parameters when opening the voting stage, which needs at least three
+participants with a proposal. The dialog shows the recommended values, computed by the api:
 
 | Parameter | Default | Meaning |
 |---|---|---|
-| `m` — proposals per evaluator | recommended by the interface | How many proposals each participant evaluates |
-| minimum evaluations per proposal | 3 | How many evaluators each proposal should get |
-| good quality threshold | 0.6 | At or above this, an evaluator is rewarded |
-| bad quality threshold | 0.3 | At or below this, an evaluator is penalised |
-| adjustment | 3 | How many positions a reward or penalty moves a proposal |
+| `m` — proposals per evaluator | `min(8, k − 1)` for `k` proposals | How many proposals each participant ranks, and how many evaluators each proposal gets |
+| good quality threshold | 0.7 | At or above this, an evaluator is rewarded |
+| bad quality threshold | 0.45 | At or below this, an evaluator is penalised |
+| adjustment `n` | `k / (4·√m)`, rounded | How many positions a reward or penalty moves a proposal |
+| sanction for not ranking | exclusion | The proposal of someone who does not submit leaves the adjusted ranking, or drops a number of positions: `max(10, 2·n)` by default |
 
-`m` has hard limits. It cannot exceed the number of proposals minus one — nobody evaluates
-their own — and it must be at least `2·log₂(k)` for `k` proposals, the condition for the
-ranking to converge (relaxed for ten proposals or fewer). With few proposals the valid range is
-narrow: with four, `m` can only be 2 or 3.
+`m` goes from `min(3, k − 1)` to `k − 1` — nobody evaluates their own proposal — and never above 50. Eight is
+enough for a ranking whose error stays below the uncertainty of the process itself; a lower `m`
+is accepted, and the dialog warns that the final ranking is less precise. With few proposals
+the range is narrow: with four, `m` can only be 3.
+
+The adjustment `n` never exceeds a tenth of the proposals (at least 1): with ten proposals it is
+1, with a hundred and `m = 8` it is 9. That cap also applies when the organizer chooses `n`.
 
 **The configuration is set once.** There is no way to change it, or to regenerate the
 assignments, afterwards.
 
 ### 2. Assignment
 
-The system hands each participant `m` proposals, never their own, trying to give every
-proposal at least the minimum number of evaluations.
+The system hands each participant exactly `m` proposals, never their own, and every proposal
+gets exactly `m` evaluators.
 
 ### 3. Ranking
 
 Each participant orders their `m` proposals from best (1) to worst. Progress is saved as a
-draft, so the work can be left and resumed. **Submitting is final**: a submitted ranking cannot
-be changed.
+draft, so the work can be left and resumed. A ranking can be submitted again while voting
+lasts: the new one replaces the previous one whole.
 
 ### 4. Results
 
-From all the rankings, OpenParallax computes:
+From all the complete rankings, OpenParallax computes:
 
 - **The global ranking**, by Modified Borda Count: each proposal scores by the positions it
-  received, normalised to `[0, 1]`. Ties are broken by number of votes and then by id, so the
-  same votes always give the same order.
+  received, normalised to `[0, 1]`. Ties are broken by id, so the same votes always give the
+  same order.
 - **Each evaluator's quality**, between 0 and 1: how closely their ranking matched the global
-  one, over the proposals they were given. **Someone who did not submit gets 0.**
-- **The adjusted ranking**: the proposal of each good evaluator moves up by the adjustment, and
-  that of each poor evaluator moves down by it.
+  one, over the proposals they were given. The votes of someone who did not complete their
+  ranking are discarded.
+- **The adjusted ranking**, the official one: the proposal of each good evaluator moves up by
+  `n` positions, that of each poor evaluator moves down by `n`, and that of each participant who
+  did not rank receives the sanction.
 
-Both rankings are shown. The consequence to explain to participants: **evaluating carefully
-improves your own proposal's position, and not evaluating at all pushes it down.**
+The public sees the adjusted ranking; each participant sees the adjustment of their own
+proposal, and the organizer sees all of them. The consequence to explain to participants:
+**evaluating carefully improves your own proposal's position, and not evaluating at all costs
+more than evaluating badly.**
 
 ## What OpenParallax does not do
 
-- **No re-evaluation.** Assignments and the voting configuration are fixed once created.
+- **No re-evaluation.** Assignments and the voting configuration are fixed once voting opens.
 - **No going back a stage.** Advancing is irreversible.
 - **No managing organizers from the interface.** Global roles are set in the database.
 - **No retries for email.** If a notification fails, it is lost.

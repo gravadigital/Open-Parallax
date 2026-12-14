@@ -80,7 +80,7 @@ func seedSharedProposals(t *testing.T, db *gorm.DB) sharedProposalsEvent {
 	e.x, e.y, e.za, e.zb = proposal(), proposal(), proposal(), proposal()
 	e.reviewerA, e.reviewerB = newUser(), newUser()
 	require.NoError(t, db.Exec(
-		`INSERT INTO voting_configurations (event_id, attachments_per_evaluator) VALUES (?, 3)`, e.eventID).Error)
+		`INSERT INTO voting_configurations (event_id, attachments_per_evaluator, adjustment_magnitude, non_evaluator_penalty) VALUES (?, 3, 1, 10)`, e.eventID).Error)
 
 	repo := NewPostgresVoteRepository(db)
 	assign := func(reviewer uuid.UUID, ids ...uuid.UUID) *vote.Assignment {

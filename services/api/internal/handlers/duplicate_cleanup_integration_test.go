@@ -124,9 +124,12 @@ func TestOpenVotingAfterDuplicateCleanup(t *testing.T) {
 
 		users := &serializedParticipants{UserRepository: postgres.NewPostgresUserRepository(tx), mu: &mu}
 		s := eventHandlerOnDB(tx, users)
+		// Four proposals before the deployment, so m = 3 passes the bounds (VOT-04) and the
+		// opening fails on the duplicated evaluator; three after it, with m = 2.
+		before := votingBody(dateStr(time.Now().AddDate(0, 0, 14)), map[string]interface{}{"attachments_per_evaluator": 3})
 		body := votingBody(dateStr(time.Now().AddDate(0, 0, 14)), map[string]interface{}{"attachments_per_evaluator": 2})
 
-		blocked := patchStage(t, s, eventID, body)
+		blocked := patchStage(t, s, eventID, before)
 		require.Equal(t, http.StatusInternalServerError, blocked.Code, "before the deployment the event cannot open voting: %s", blocked.Body.String())
 
 		_, err := m.UpRemovingFiles(tx)

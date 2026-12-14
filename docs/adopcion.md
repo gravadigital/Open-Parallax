@@ -335,7 +335,7 @@ definición los documenta tal cual, sin decisión. Al especificar algo que los t
 
 | Comportamiento | Duda | IDs |
 |---|---|---|
-| Los umbrales de calidad por defecto son 0,6 y 0,3 en la api y 0,65 y 0,35 en la base | Solo cuentan los de la api, que siempre los escribe; se preguntó cuál es el valor buscado y no se sabe | VOT-02 |
+| Los umbrales de calidad por defecto son 0,6 y 0,3 en la api y 0,65 y 0,35 en la base | Solo cuentan los de la api, que siempre los escribe; se preguntó cuál es el valor buscado y no se sabe. _Actualizado el 2026-12-14: decidido, 0,7 y 0,45 en la api y en la base (DEC-37, #655)._ | VOT-02 |
 
 ## Defaults de jiku flow que el producto no sigue
 
@@ -368,7 +368,7 @@ existente es opcional: si se decide mantener uno a propósito, queda como decisi
 
 | Mejora | Por qué | Esfuerzo |
 |---|---|---|
-| Quitar código muerto de la api: handlers sin ruta (`DeleteEvent`, `RemoveParticipant`, `GetAttachment`, `UpdateVotingConfiguration`, `DeleteVotingConfiguration`), `RequireRole`, el presigner, `optimizer.go`, las vistas de la migración 005 y las columnas sin uso. _Actualizado el 2026-12-10: el handler `RemoveParticipant` ya se quitó (#715)._ _Actualizado el 2026-12-11: también se quitó el método del repositorio de eventos que sostenía esa operación (#746)._ | Confunde al leer y al cambiar el esquema | Medio |
+| Quitar código muerto de la api: handlers sin ruta (`DeleteEvent`, `RemoveParticipant`, `GetAttachment`, `UpdateVotingConfiguration`, `DeleteVotingConfiguration`), `RequireRole`, el presigner, `optimizer.go`, las vistas de la migración 005 y las columnas sin uso. _Actualizado el 2026-12-10: el handler `RemoveParticipant` ya se quitó (#715)._ _Actualizado el 2026-12-11: también se quitó el método del repositorio de eventos que sostenía esa operación (#746)._ _Actualizado el 2026-12-14: el handler `UpdateVotingConfiguration` ya se quitó, junto con `IsOptimal` e `IsConfigurationOptimal`, que aplicaban la cota de 2·log₂k; la vista `system_validation` de la migración 012 se rehízo con las cotas de VOT-04 (#655)._ | Confunde al leer y al cambiar el esquema | Medio |
 | Quitar código muerto de la web: `Podium`, `RankingList`, `ParticipantsDialog`, `useFetch`, `ApiHealthService`, `getUserById`, `uploadFile`, constantes y claves de catálogo sin uso. _Actualizado el 2026-12-10: `ParticipantsDialog` ya se quitó, con sus textos (#720)._ | Igual | Bajo |
 | Retirar las operaciones de configurar la votación y generar asignaciones por separado | La apertura atómica las reemplazó: generar asignaciones ya no puede terminar bien (VOT-12) y no es transaccional, y una configuración creada aparte se reemplaza sin aviso | Bajo |
 | `GET /api/v1/events` carga todos los eventos y consulta los inscritos de a uno | No escala con muchos eventos | Medio |
@@ -385,4 +385,4 @@ existente es opcional: si se decide mantener uno a propósito, queda como decisi
 
 ## Contradicciones
 
-- La api pone por defecto los umbrales de calidad en 0,6 y 0,3, y la base en 0,65 y 0,35 (VOT-02, `voting_configurations`).
+- La api pone por defecto los umbrales de calidad en 0,6 y 0,3, y la base en 0,65 y 0,35 (VOT-02, `voting_configurations`). _Actualizado el 2026-12-14: resuelta, las dos usan 0,7 y 0,45 (DEC-37, #655)._

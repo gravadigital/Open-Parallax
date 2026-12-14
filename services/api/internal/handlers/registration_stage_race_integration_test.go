@@ -114,7 +114,7 @@ func TestRegistrationAgainstPauseAndStageChange(t *testing.T) {
 		cfg := &vote.VotingConfiguration{
 			ID: uuid.New(), EventID: id, AttachmentsPerEvaluator: 2, QualityGoodThreshold: 0.6, QualityBadThreshold: 0.3,
 			AdjustmentMagnitude: 3, MinEvaluationsPerFile: 2, NonEvaluatorSanction: vote.SanctionExclusion,
-			NonEvaluatorPenalty: vote.DefaultNonEvaluatorPenalty,
+			NonEvaluatorPenalty: vote.DefaultNonEvaluatorPenaltyFor(1),
 		}
 
 		done := make(chan error, 1)

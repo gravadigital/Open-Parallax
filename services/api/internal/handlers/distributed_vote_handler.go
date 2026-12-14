@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/charmbracelet/log"
@@ -1173,165 +1174,51 @@ func (h *DistributedVoteHandler) GetVotingConfiguration(c *gin.Context) {
 		return
 	}
 
+	// k is the number of proposals the voting opened with: one assignment per evaluator. A
+	// configuration created as a separate step in participation has no assignments yet, and
+	// counts the proposals uploaded so far.
+	k, err := h.proposalsInVoting(eventID)
+	if err != nil {
+		h.log.Error("failed to count the proposals of the voting", "event_id", eventID, "error", err)
+		c.JSON(http.StatusInternalServerError, gin.H{
+			"error": "Failed to retrieve voting configuration",
+			"code":  "CONFIG_LOOKUP_ERROR",
+		})
+		return
+	}
+
 	c.JSON(http.StatusOK, gin.H{
 		"data": gin.H{
-			"id":                        config.ID.String(),
-			"event_id":                  config.EventID.String(),
-			"attachments_per_evaluator": config.AttachmentsPerEvaluator,
-			"quality_good_threshold":    config.QualityGoodThreshold,
-			"quality_bad_threshold":     config.QualityBadThreshold,
-			"adjustment_magnitude":      config.AdjustmentMagnitude,
-			"min_evaluations_per_file":  config.MinEvaluationsPerFile,
-			"non_evaluator_sanction":    sanctionOrDefault(config.NonEvaluatorSanction),
-			"non_evaluator_penalty":     config.NonEvaluatorPenalty,
-			"created_at":                config.CreatedAt,
+			"id":                               config.ID.String(),
+			"event_id":                         config.EventID.String(),
+			"attachments_per_evaluator":        config.AttachmentsPerEvaluator,
+			"quality_good_threshold":           config.QualityGoodThreshold,
+			"quality_bad_threshold":            config.QualityBadThreshold,
+			"adjustment_magnitude":             config.AdjustmentMagnitude,
+			"recommended_adjustment_magnitude": vote.RecommendedAdjustmentMagnitude(k, config.AttachmentsPerEvaluator),
+			"min_evaluations_per_file":         config.MinEvaluationsPerFile,
+			"non_evaluator_sanction":           sanctionOrDefault(config.NonEvaluatorSanction),
+			"non_evaluator_penalty":            config.NonEvaluatorPenalty,
+			"created_at":                       config.CreatedAt,
 		},
 	})
 }
 
-// UpdateVotingConfiguration handles PUT /api/events/{event_id}/voting-config
-func (h *DistributedVoteHandler) UpdateVotingConfiguration(c *gin.Context) {
-	eventID := c.Param("event_id")
-
-	h.log.Debug("updating voting configuration", "event_id", eventID)
-
-	if eventID == "" {
-		c.JSON(http.StatusBadRequest, gin.H{
-			"error": "event_id is required",
-			"code":  "MISSING_EVENT_ID",
-		})
-		return
-	}
-
-	// Check if event exists and is still configurable
-	eventObj, err := h.eventRepo.GetByID(eventID)
+// proposalsInVoting returns k: the assignments of the event once the voting opened, or the
+// proposals uploaded so far before that.
+func (h *DistributedVoteHandler) proposalsInVoting(eventID string) (int, error) {
+	assignments, err := h.voteRepo.GetAssignmentsByEventID(eventID)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{
-			"error": "Event not found",
-			"code":  "EVENT_NOT_FOUND",
-		})
-		return
+		return 0, err
 	}
-
-	// Allow updates during participation or voting stages (before assignments are generated)
-	// Same stages allowed for creation
-	if eventObj.Stage != event.StageParticipation && eventObj.Stage != event.StageVoting {
-		c.JSON(http.StatusBadRequest, gin.H{
-			"error":         "Voting configuration can only be updated during participation or voting stages",
-			"code":          "INVALID_EVENT_STAGE",
-			"current_stage": eventObj.Stage.String(),
-		})
-		return
+	if len(assignments) > 0 {
+		return len(assignments), nil
 	}
-
-	// Check if assignments have already been generated
-	existingAssignments, err := h.voteRepo.GetAssignmentsByEventID(eventID)
-	if err == nil && len(existingAssignments) > 0 {
-		h.log.Warn("cannot update config, assignments already generated", "event_id", eventID)
-		c.JSON(http.StatusBadRequest, gin.H{
-			"error":   "Cannot update voting configuration after assignments have been generated",
-			"code":    "ASSIGNMENTS_EXIST",
-			"details": "Delete existing assignments before updating configuration",
-		})
-		return
-	}
-
-	// Get existing configuration
-	config, err := h.configRepo.GetByEventID(eventID)
+	attachments, err := h.attachmentRepo.GetByEventID(eventID)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{
-			"error": "Voting configuration not found for this event",
-			"code":  "CONFIG_NOT_FOUND",
-		})
-		return
+		return 0, err
 	}
-
-	var req struct {
-		AttachmentsPerEvaluator int     `json:"attachments_per_evaluator" binding:"required,min=1,max=50"`
-		QualityGoodThreshold    float64 `json:"quality_good_threshold" binding:"min=0,max=1"`
-		QualityBadThreshold     float64 `json:"quality_bad_threshold" binding:"min=0,max=1"`
-		AdjustmentMagnitude     int     `json:"adjustment_magnitude" binding:"min=1,max=10"`
-		MinEvaluationsPerFile   int     `json:"min_evaluations_per_file" binding:"min=1,max=20"`
-		// Optional: an omitted value keeps the one already configured.
-		NonEvaluatorSanction *string `json:"non_evaluator_sanction"`
-		NonEvaluatorPenalty  *int    `json:"non_evaluator_penalty"`
-	}
-
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{
-			"error":   "Invalid request payload",
-			"code":    "INVALID_PAYLOAD",
-			"details": err.Error(),
-		})
-		return
-	}
-
-	// Update configuration
-	config.AttachmentsPerEvaluator = req.AttachmentsPerEvaluator
-	config.QualityGoodThreshold = req.QualityGoodThreshold
-	config.QualityBadThreshold = req.QualityBadThreshold
-	config.AdjustmentMagnitude = req.AdjustmentMagnitude
-	config.MinEvaluationsPerFile = req.MinEvaluationsPerFile
-	config.NonEvaluatorSanction = sanctionOrDefault(config.NonEvaluatorSanction)
-	if config.NonEvaluatorPenalty == 0 {
-		config.NonEvaluatorPenalty = vote.DefaultNonEvaluatorPenalty
-	}
-	if req.NonEvaluatorSanction != nil {
-		config.NonEvaluatorSanction = *req.NonEvaluatorSanction
-	}
-	if req.NonEvaluatorPenalty != nil {
-		config.NonEvaluatorPenalty = *req.NonEvaluatorPenalty
-	}
-	if err := config.Validate(); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{
-			"error":   "Invalid voting configuration",
-			"code":    "VALIDATION_FAILED",
-			"details": err.Error(),
-		})
-		return
-	}
-
-	// Re-validate configuration
-	participants, _ := h.userRepo.GetEventParticipants(eventID)
-	attachments, _ := h.attachmentRepo.GetByEventID(eventID)
-
-	if err := h.votingService.ValidateVotingConfiguration(config, len(attachments), len(participants)); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{
-			"error":   "Invalid voting configuration",
-			"code":    "VALIDATION_FAILED",
-			"details": err.Error(),
-		})
-		return
-	}
-
-	// Save updated configuration
-	if err := h.configRepo.Update(config); err != nil {
-		h.log.Error("failed to update voting configuration", "event_id", eventID, "config_id", config.ID, "error", err)
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"error": "Failed to update voting configuration",
-			"code":  "DB_UPDATE_ERROR",
-		})
-		return
-	}
-
-	h.log.Info("voting configuration updated successfully", "event_id", eventID, "config_id", config.ID)
-
-	c.JSON(http.StatusOK, gin.H{
-		"data": gin.H{
-			"id":                        config.ID.String(),
-			"event_id":                  config.EventID.String(),
-			"attachments_per_evaluator": config.AttachmentsPerEvaluator,
-			"quality_good_threshold":    config.QualityGoodThreshold,
-			"quality_bad_threshold":     config.QualityBadThreshold,
-			"adjustment_magnitude":      config.AdjustmentMagnitude,
-			"min_evaluations_per_file":  config.MinEvaluationsPerFile,
-			"non_evaluator_sanction":    sanctionOrDefault(config.NonEvaluatorSanction),
-			"non_evaluator_penalty":     config.NonEvaluatorPenalty,
-			"updated_at":                time.Now(),
-		},
-		"message": "Voting configuration updated successfully",
-		"code":    "CONFIG_UPDATED",
-	})
+	return len(attachments), nil
 }
 
 // DeleteVotingConfiguration handles DELETE /api/events/{event_id}/voting-config
@@ -1478,20 +1365,30 @@ func (h *DistributedVoteHandler) PreviewVotingConfiguration(c *gin.Context) {
 	k := len(attachments)
 	minM, maxM, recommendedM := vote.VotingBounds(k)
 
+	// The recommended n for each accepted m, keyed by m, so the web follows the m the author
+	// picks without computing n (VOT-01, VOT-14).
+	adjustmentByM := gin.H{}
+	for m := minM; m >= 1 && m <= maxM; m++ {
+		adjustmentByM[strconv.Itoa(m)] = vote.RecommendedAdjustmentMagnitude(k, m)
+	}
+	defaultAdjustment := vote.RecommendedAdjustmentMagnitude(k, recommendedM)
+
 	c.JSON(http.StatusOK, gin.H{
 		"data": gin.H{
-			"participants_count":         len(participants),
-			"participants_with_proposal": k,
-			"can_open_voting":            k >= minProposalsToVote,
-			"min_m":                      minM,
-			"max_m":                      maxM,
-			"recommended_m":              recommendedM,
+			"participants_count":          len(participants),
+			"participants_with_proposal":  k,
+			"can_open_voting":             k >= minProposalsToVote,
+			"min_m":                       minM,
+			"max_m":                       maxM,
+			"recommended_m":               recommendedM,
+			"max_adjustment_magnitude":    vote.MaxAdjustmentMagnitude(k),
+			"recommended_adjustment_by_m": adjustmentByM,
 			"defaults": gin.H{
 				"quality_good_threshold": vote.DefaultQualityGoodThreshold,
 				"quality_bad_threshold":  vote.DefaultQualityBadThreshold,
-				"adjustment_magnitude":   vote.DefaultAdjustmentMagnitude,
+				"adjustment_magnitude":   defaultAdjustment,
 				"non_evaluator_sanction": vote.SanctionExclusion,
-				"non_evaluator_penalty":  vote.DefaultNonEvaluatorPenalty,
+				"non_evaluator_penalty":  vote.DefaultNonEvaluatorPenaltyFor(defaultAdjustment),
 			},
 		},
 	})

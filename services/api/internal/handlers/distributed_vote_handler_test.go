@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -146,7 +147,7 @@ func TestCreateVotingConfiguration_Success(t *testing.T) {
 	body := map[string]interface{}{
 		"attachments_per_evaluator": 2,
 		"min_evaluations_per_file":  1,
-		"adjustment_magnitude":      3,
+		"adjustment_magnitude":      1,
 	}
 	w := performRequest(t, http.MethodPost, s.handler.CreateVotingConfiguration,
 		gin.Params{{Key: "event_id", Value: e.ID.String()}}, "", body)
@@ -226,9 +227,43 @@ func TestCreateVotingConfiguration_DefaultMinEvaluationsIsMinOfThreeAndM(t *test
 	data := jsonBody(t, w)["data"].(map[string]interface{})
 	assert.Equal(t, float64(2), data["attachments_per_evaluator"])
 	assert.Equal(t, float64(2), data["min_evaluations_per_file"])
-	assert.Equal(t, 0.6, data["quality_good_threshold"])
-	assert.Equal(t, 0.3, data["quality_bad_threshold"])
-	assert.Equal(t, float64(3), data["adjustment_magnitude"])
+	assert.Equal(t, 0.7, data["quality_good_threshold"], "[VOT-02]")
+	assert.Equal(t, 0.45, data["quality_bad_threshold"], "[VOT-02]")
+	assert.Equal(t, float64(1), data["adjustment_magnitude"], "[VOT-02] recommended n for k=3, m=2")
+	assert.Equal(t, float64(10), data["non_evaluator_penalty"], "[VOT-02] max(10, 2n)")
+}
+
+func TestCreateVotingConfiguration_DefaultAdjustmentAndPenaltyFollowKAndM(t *testing.T) {
+	s := newTestHandlerSet()
+	e := newParticipationEvent()
+	s.eventRepo.addEvent(e)
+	users := addParticipants(s, e.ID, 100)
+	addAttachments(s, e.ID, users)
+
+	w := performRequest(t, http.MethodPost, s.handler.CreateVotingConfiguration,
+		gin.Params{{Key: "event_id", Value: e.ID.String()}}, "",
+		map[string]interface{}{"attachments_per_evaluator": 8})
+
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+	saved := s.configRepo.byEvent[e.ID.String()]
+	assert.Equal(t, 9, saved.AdjustmentMagnitude, "[VOT-02] k=100, m=8 gives n=9")
+	assert.Equal(t, 18, saved.NonEvaluatorPenalty, "[VOT-02] max(10, 2·9)")
+}
+
+func TestCreateVotingConfiguration_RejectsAdjustmentAboveItsCap(t *testing.T) {
+	s := newTestHandlerSet()
+	e := newParticipationEvent()
+	s.eventRepo.addEvent(e)
+	users := addParticipants(s, e.ID, 30)
+	addAttachments(s, e.ID, users)
+
+	w := performRequest(t, http.MethodPost, s.handler.CreateVotingConfiguration,
+		gin.Params{{Key: "event_id", Value: e.ID.String()}}, "",
+		map[string]interface{}{"attachments_per_evaluator": 8, "adjustment_magnitude": 4})
+
+	assert.Equal(t, http.StatusBadRequest, w.Code, "[VOT-E5] n=4 is above max(1, floor(30/10))")
+	assert.Equal(t, "MATH_CONSTRAINT_VIOLATION", jsonBody(t, w)["code"])
+	assert.Empty(t, s.configRepo.byEvent)
 }
 
 func TestCreateVotingConfiguration_RejectsCloseThresholdsWith400(t *testing.T) {
@@ -272,7 +307,7 @@ func TestCreateVotingConfiguration_AppliesSmartDefaults_ForThresholds(t *testing
 
 	body := map[string]interface{}{
 		"attachments_per_evaluator": 3,
-		"adjustment_magnitude":      5,
+		"adjustment_magnitude":      1,
 		"min_evaluations_per_file":  2,
 	}
 	w := performRequest(t, http.MethodPost, s.handler.CreateVotingConfiguration,
@@ -281,9 +316,9 @@ func TestCreateVotingConfiguration_AppliesSmartDefaults_ForThresholds(t *testing
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	saved := s.configRepo.byEvent[e.ID.String()]
 	require.NotNil(t, saved)
-	assert.Equal(t, 0.6, saved.QualityGoodThreshold)
-	assert.Equal(t, 0.3, saved.QualityBadThreshold)
-	assert.Equal(t, 5, saved.AdjustmentMagnitude)
+	assert.Equal(t, 0.7, saved.QualityGoodThreshold, "[VOT-02]")
+	assert.Equal(t, 0.45, saved.QualityBadThreshold, "[VOT-02]")
+	assert.Equal(t, 1, saved.AdjustmentMagnitude)
 	assert.Equal(t, 2, saved.MinEvaluationsPerFile)
 }
 
@@ -314,7 +349,7 @@ func TestCreateVotingConfiguration_AppliesSmartDefaults_ForMagnitudeAndMinEval(t
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	saved := s.configRepo.byEvent[e.ID.String()]
 	require.NotNil(t, saved)
-	assert.Equal(t, 3, saved.AdjustmentMagnitude)
+	assert.Equal(t, 1, saved.AdjustmentMagnitude, "[VOT-02] recommended n for k=4, m=3")
 	assert.Equal(t, 3, saved.MinEvaluationsPerFile)
 }
 
@@ -329,9 +364,9 @@ func TestGenerateAssignmentsHandler_Success(t *testing.T) {
 	users := addParticipants(s, e.ID, 4)
 	addAttachments(s, e.ID, users)
 	s.configRepo.byEvent[e.ID.String()] = &vote.VotingConfiguration{
-		ID: uuid.New(), EventID: e.ID, AttachmentsPerEvaluator: 2,
-		QualityGoodThreshold: 0.6, QualityBadThreshold: 0.3,
-		AdjustmentMagnitude: 3, MinEvaluationsPerFile: 1,
+		ID: uuid.New(), EventID: e.ID, AttachmentsPerEvaluator: 3,
+		QualityGoodThreshold: 0.7, QualityBadThreshold: 0.45,
+		AdjustmentMagnitude: 1, MinEvaluationsPerFile: 1,
 	}
 
 	w := performRequest(t, http.MethodPost, s.handler.GenerateAssignments,
@@ -392,8 +427,8 @@ func TestGenerateAssignmentsHandler_OnlyParticipantsWithProposalEvaluate(t *test
 	addAttachments(s, e.ID, users[:3]) // 5 inscribed, 3 proposals
 	s.configRepo.byEvent[e.ID.String()] = &vote.VotingConfiguration{
 		ID: uuid.New(), EventID: e.ID, AttachmentsPerEvaluator: 2,
-		QualityGoodThreshold: 0.6, QualityBadThreshold: 0.3,
-		AdjustmentMagnitude: 3, MinEvaluationsPerFile: 2,
+		QualityGoodThreshold: 0.7, QualityBadThreshold: 0.45,
+		AdjustmentMagnitude: 1, MinEvaluationsPerFile: 2,
 	}
 
 	w := performRequest(t, http.MethodPost, s.handler.GenerateAssignments,
@@ -1013,7 +1048,7 @@ func TestGetVotingStatistics_DoesNotReportEvaluatorQuality(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// GetVotingConfiguration / UpdateVotingConfiguration / DeleteVotingConfiguration
+// GetVotingConfiguration / DeleteVotingConfiguration
 // ---------------------------------------------------------------------------
 
 func getConfigRequest(t *testing.T, s *testHandlerSet, eventID string) *httptest.ResponseRecorder {
@@ -1039,9 +1074,9 @@ func TestGetVotingConfiguration_ReturnsAppliedConfiguration(t *testing.T) {
 			assert.Equal(t, cfg.ID.String(), data["id"])
 			assert.Equal(t, e.ID.String(), data["event_id"])
 			assert.EqualValues(t, 2, data["attachments_per_evaluator"])
-			assert.EqualValues(t, 0.6, data["quality_good_threshold"])
-			assert.EqualValues(t, 0.3, data["quality_bad_threshold"])
-			assert.EqualValues(t, 3, data["adjustment_magnitude"])
+			assert.EqualValues(t, 0.7, data["quality_good_threshold"])
+			assert.EqualValues(t, 0.45, data["quality_bad_threshold"])
+			assert.EqualValues(t, 1, data["adjustment_magnitude"])
 			assert.EqualValues(t, 3, data["min_evaluations_per_file"])
 			createdAt, ok := data["created_at"].(string)
 			assert.True(t, ok && createdAt != "")
@@ -1059,10 +1094,31 @@ func TestGetVotingConfiguration_OmitsUpdatedAt(t *testing.T) {
 
 	require.Equal(t, http.StatusOK, w.Code)
 	data := jsonBody(t, w)["data"].(map[string]interface{})
-	assert.Len(t, data, 10)
+	assert.Len(t, data, 11)
 	assert.NotContains(t, data, "updated_at")
 	assert.Equal(t, "exclusion", data["non_evaluator_sanction"])
 	assert.EqualValues(t, 10, data["non_evaluator_penalty"])
+}
+
+func TestGetVotingConfiguration_ReportsTheRecommendedAdjustmentForItsProposals(t *testing.T) {
+	s := newTestHandlerSet()
+	e := newVotingEvent()
+	s.eventRepo.addEvent(e)
+	cfg := vote.NewVotingConfiguration(e.ID, 8)
+	cfg.AdjustmentMagnitude = 3
+	s.configRepo.byEvent[e.ID.String()] = cfg
+	for i := 0; i < 30; i++ {
+		a := vote.NewAssignment(e.ID, uuid.New(), []uuid.UUID{uuid.New()})
+		s.voteRepo.assignments[a.ID.String()] = a
+	}
+
+	w := getConfigRequest(t, s, e.ID.String())
+
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	data := jsonBody(t, w)["data"].(map[string]interface{})
+	// With 30 evaluators (one assignment each) and m = 8, the recommended n is 3: the web
+	// tells a recommended configuration from a custom one without computing it.
+	assert.EqualValues(t, 3, data["recommended_adjustment_magnitude"])
 }
 
 func TestGetVotingConfiguration_InvalidEventID(t *testing.T) {
@@ -1153,22 +1209,6 @@ func TestGetVotingConfiguration_OnlyTheAuthorOrAdmin(t *testing.T) {
 	})
 }
 
-func TestUpdateVotingConfiguration_RejectsWhenAssignmentsExist(t *testing.T) {
-	s := newTestHandlerSet()
-	e := newParticipationEvent()
-	s.eventRepo.addEvent(e)
-	s.configRepo.byEvent[e.ID.String()] = vote.NewVotingConfiguration(e.ID, 2)
-	existingAssignment := vote.NewAssignment(e.ID, uuid.New(), []uuid.UUID{uuid.New()})
-	s.voteRepo.assignments[existingAssignment.ID.String()] = existingAssignment
-
-	body := map[string]interface{}{"attachments_per_evaluator": 3, "min_evaluations_per_file": 1, "adjustment_magnitude": 3}
-	w := performRequest(t, http.MethodPut, s.handler.UpdateVotingConfiguration,
-		gin.Params{{Key: "event_id", Value: e.ID.String()}}, "", body)
-
-	assert.Equal(t, http.StatusBadRequest, w.Code)
-	assert.Equal(t, "ASSIGNMENTS_EXIST", jsonBody(t, w)["code"])
-}
-
 func TestDeleteVotingConfiguration_RejectsWhenAssignmentsExist(t *testing.T) {
 	s := newTestHandlerSet()
 	e := newParticipationEvent()
@@ -1226,13 +1266,15 @@ func TestPreviewVotingConfiguration_Success(t *testing.T) {
 	assert.Equal(t, float64(2), data["min_m"])
 	assert.Equal(t, float64(2), data["max_m"])
 	assert.Equal(t, float64(2), data["recommended_m"])
+	assert.Equal(t, float64(1), data["max_adjustment_magnitude"], "[VOT-01]")
+	assert.Equal(t, map[string]interface{}{"2": float64(1)}, data["recommended_adjustment_by_m"], "[VOT-01]")
 	assert.Equal(t, map[string]interface{}{
-		"quality_good_threshold": 0.6,
-		"quality_bad_threshold":  0.3,
-		"adjustment_magnitude":   float64(3),
+		"quality_good_threshold": 0.7,
+		"quality_bad_threshold":  0.45,
+		"adjustment_magnitude":   float64(1),
 		"non_evaluator_sanction": "exclusion",
 		"non_evaluator_penalty":  float64(10),
-	}, data["defaults"])
+	}, data["defaults"], "[VOT-01]")
 }
 
 func TestPreviewVotingConfiguration_TenProposals(t *testing.T) {
@@ -1241,9 +1283,33 @@ func TestPreviewVotingConfiguration_TenProposals(t *testing.T) {
 	assert.Equal(t, float64(12), data["participants_count"])
 	assert.Equal(t, float64(10), data["participants_with_proposal"])
 	assert.Equal(t, true, data["can_open_voting"])
-	assert.Equal(t, float64(6), data["min_m"])
+	assert.Equal(t, float64(3), data["min_m"], "[VOT-01] min(3, k-1)")
 	assert.Equal(t, float64(9), data["max_m"])
-	assert.Equal(t, float64(7), data["recommended_m"])
+	assert.Equal(t, float64(8), data["recommended_m"], "[VOT-01] min(8, k-1)")
+	assert.Equal(t, float64(1), data["max_adjustment_magnitude"])
+	byM := data["recommended_adjustment_by_m"].(map[string]interface{})
+	assert.Len(t, byM, 7, "[VOT-01] one recommended n for each accepted m, 3 to 9")
+	for m := 3; m <= 9; m++ {
+		assert.Equal(t, float64(1), byM[strconv.Itoa(m)], "m=%d", m)
+	}
+}
+
+func TestPreviewVotingConfiguration_ReportsTheCapAndTheRecommendedAdjustmentForEachM(t *testing.T) {
+	data := previewFor(t, 100, 100)
+
+	assert.Equal(t, float64(3), data["min_m"])
+	assert.Equal(t, float64(50), data["max_m"], "[VOT-01] m never exceeds 50 (VOT-E21)")
+	assert.Equal(t, float64(8), data["recommended_m"])
+	assert.Equal(t, float64(10), data["max_adjustment_magnitude"], "[VOT-01] max(1, floor(100/10))")
+	byM := data["recommended_adjustment_by_m"].(map[string]interface{})
+	assert.Len(t, byM, 48, "[VOT-01] one n for each accepted m, 3 to 50")
+	assert.Equal(t, float64(10), byM["3"], "[VOT-01] k/(4·√3) = 14.4, capped at 10")
+	assert.Equal(t, float64(9), byM["8"], "[VOT-01] k/(4·√8) = 8.8")
+	assert.Equal(t, float64(4), byM["50"], "[VOT-01] k/(4·√50) = 3.5")
+	assert.NotContains(t, byM, "51")
+	defaults := data["defaults"].(map[string]interface{})
+	assert.Equal(t, float64(9), defaults["adjustment_magnitude"], "[VOT-01] the default n is the recommended one for the recommended m")
+	assert.Equal(t, float64(18), defaults["non_evaluator_penalty"], "[VOT-01] max(10, 2·9)")
 }
 
 func TestPreviewVotingConfiguration_TwoProposalsCannotOpen(t *testing.T) {
@@ -1253,6 +1319,7 @@ func TestPreviewVotingConfiguration_TwoProposalsCannotOpen(t *testing.T) {
 	assert.Equal(t, float64(1), data["min_m"])
 	assert.Equal(t, float64(1), data["max_m"])
 	assert.Equal(t, float64(1), data["recommended_m"])
+	assert.Equal(t, map[string]interface{}{"1": float64(1)}, data["recommended_adjustment_by_m"])
 }
 
 func TestPreviewVotingConfiguration_NoProposalsClampsToZero(t *testing.T) {
@@ -1264,6 +1331,8 @@ func TestPreviewVotingConfiguration_NoProposalsClampsToZero(t *testing.T) {
 	assert.Equal(t, float64(0), data["min_m"])
 	assert.Equal(t, float64(0), data["max_m"])
 	assert.Equal(t, float64(0), data["recommended_m"])
+	assert.Equal(t, float64(1), data["max_adjustment_magnitude"])
+	assert.Equal(t, map[string]interface{}{}, data["recommended_adjustment_by_m"])
 }
 
 func TestPreviewVotingConfiguration_RejectsInvalidAndUnknownEventID(t *testing.T) {

@@ -8,7 +8,7 @@
 | Evaluador | Inscrito que subió su propuesta antes de abrirse la votación: recibe una asignación | initial |
 | k | Cantidad de propuestas del evento al abrir la votación | initial |
 | m | Propuestas por evaluador, y evaluadores por propuesta | initial |
-| n | Magnitud del ajuste: cuántos puestos sube o baja la propuesta de un buen o mal evaluador | initial |
+| n | Magnitud del ajuste: cuántos puestos sube o baja la propuesta de un buen o mal evaluador; por defecto se calcula con k y m, y nunca supera el 10 % de las propuestas (al menos 1) | #655 |
 | MBC | Modified Borda Count: puntaje de 0 a 1 de una propuesta según las posiciones que le dieron | initial |
 | G | Ranking global, por puntaje MBC | initial |
 | Q | Calidad de un evaluador: qué tan parecido a G ordenó sus propuestas, de 0 a 1 | initial |

@@ -178,6 +178,8 @@ export interface VotingConfiguration {
   quality_good_threshold: number;            // Q_good (0-1)
   quality_bad_threshold: number;             // Q_bad (0-1)
   adjustment_magnitude: number;              // n parameter
+  /** n recomendada para las propuestas y el m del evento: la calcula la api. */
+  recommended_adjustment_magnitude?: number;
   min_evaluations_per_file: number;
   /** Qué pasa con la propuesta de quien no completa su ranking. */
   non_evaluator_sanction?: NonEvaluatorSanction;

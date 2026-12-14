@@ -376,9 +376,10 @@ func TestUpdateEventStage_OpensVotingInOneOperation(t *testing.T) {
 	assert.Equal(t, float64(3), voting["total_attachments"])
 	cfg := voting["configuration"].(map[string]interface{})
 	assert.Equal(t, float64(2), cfg["attachments_per_evaluator"])
-	assert.Equal(t, 0.6, cfg["quality_good_threshold"])
-	assert.Equal(t, 0.3, cfg["quality_bad_threshold"])
-	assert.Equal(t, float64(3), cfg["adjustment_magnitude"])
+	assert.Equal(t, 0.7, cfg["quality_good_threshold"], "[VOT-02]")
+	assert.Equal(t, 0.45, cfg["quality_bad_threshold"], "[VOT-02]")
+	assert.Equal(t, float64(1), cfg["adjustment_magnitude"], "[VOT-02]")
+	assert.Equal(t, float64(10), cfg["non_evaluator_penalty"], "[VOT-02]")
 	assert.Equal(t, float64(2), cfg["min_evaluations_per_file"])
 	assert.Equal(t, f.event.ID.String(), cfg["event_id"])
 	assert.NotEmpty(t, cfg["id"])
@@ -592,7 +593,7 @@ func TestUpdateEventStage_OpensVotingWithExclusionByDefault(t *testing.T) {
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	require.NotNil(t, s.setupRepo.config)
 	assert.Equal(t, vote.SanctionExclusion, s.setupRepo.config.NonEvaluatorSanction)
-	assert.Equal(t, vote.DefaultNonEvaluatorPenalty, s.setupRepo.config.NonEvaluatorPenalty)
+	assert.Equal(t, vote.DefaultNonEvaluatorPenaltyFor(s.setupRepo.config.AdjustmentMagnitude), s.setupRepo.config.NonEvaluatorPenalty)
 }
 
 func TestUpdateEventStage_OpensVotingWithPenalty(t *testing.T) {
@@ -628,7 +629,7 @@ func TestUpdateEventStage_RejectsInvalidSanction(t *testing.T) {
 
 // The preview and the opening must agree on which m is acceptable.
 func TestUpdateEventStage_AcceptsRecommendedMAndRejectsBelowMinimum(t *testing.T) {
-	tests := []struct{ k, recommended, belowMin int }{{3, 2, 1}, {4, 3, 1}, {10, 7, 5}}
+	tests := []struct{ k, recommended, belowMin int }{{3, 2, 1}, {4, 3, 2}, {10, 8, 2}}
 	for _, tt := range tests {
 		minM, _, recommendedM := vote.VotingBounds(tt.k)
 		require.Equal(t, tt.recommended, recommendedM)
@@ -645,6 +646,43 @@ func TestUpdateEventStage_AcceptsRecommendedMAndRejectsBelowMinimum(t *testing.T
 		require.Equal(t, http.StatusBadRequest, w.Code, "k=%d below min", tt.k)
 		assert.Equal(t, "MATH_CONSTRAINT_VIOLATION", jsonBody(t, w)["code"])
 	}
+}
+
+func TestUpdateEventStage_AcceptsMBelowTheRecommended(t *testing.T) {
+	s := newTestEventHandlerSet()
+	f := seedOpenVoting(s, 5, 5)
+
+	w := patchStage(t, s, f.event.ID, votingBody(dateStr(time.Now().AddDate(0, 0, 3)), map[string]interface{}{"attachments_per_evaluator": 3}))
+
+	require.Equal(t, http.StatusOK, w.Code, "[VOT-04] m=3 is accepted with k=5, below the recommended 4: %s", w.Body.String())
+	assert.Equal(t, 3, s.setupRepo.config.AttachmentsPerEvaluator)
+	assert.NotContains(t, w.Body.String(), "warning", "[VOT-04] the api accepts it without a warning (DEC-35)")
+}
+
+func TestUpdateEventStage_DefaultAdjustmentAndPenaltyFollowKAndM(t *testing.T) {
+	s := newTestEventHandlerSet()
+	f := seedOpenVoting(s, 100, 100)
+
+	w := patchStage(t, s, f.event.ID, votingBody(dateStr(time.Now().AddDate(0, 0, 3)), map[string]interface{}{"attachments_per_evaluator": 8}))
+
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	assert.Equal(t, 9, s.setupRepo.config.AdjustmentMagnitude, "[VOT-02] k=100, m=8 gives n=9")
+	assert.Equal(t, 18, s.setupRepo.config.NonEvaluatorPenalty, "[VOT-02] max(10, 2·9)")
+	assert.Equal(t, 0.7, s.setupRepo.config.QualityGoodThreshold, "[VOT-02]")
+	assert.Equal(t, 0.45, s.setupRepo.config.QualityBadThreshold, "[VOT-02]")
+}
+
+func TestUpdateEventStage_RejectsAdjustmentAboveItsCap(t *testing.T) {
+	s := newTestEventHandlerSet()
+	f := seedOpenVoting(s, 3, 3)
+
+	w := patchStage(t, s, f.event.ID, votingBody(dateStr(time.Now().AddDate(0, 0, 3)), map[string]interface{}{
+		"attachments_per_evaluator": 2, "adjustment_magnitude": 2,
+	}))
+
+	require.Equal(t, http.StatusBadRequest, w.Code, "[VOT-E5] with 3 proposals n is at most 1")
+	assert.Equal(t, "MATH_CONSTRAINT_VIOLATION", jsonBody(t, w)["code"])
+	assert.Zero(t, s.setupRepo.calls)
 }
 
 func TestUpdateEventStage_RejectsPastEstimatedDate(t *testing.T) {

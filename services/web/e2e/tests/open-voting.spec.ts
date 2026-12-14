@@ -96,10 +96,11 @@ test('[VOT-14][VOT-04][VOT-01] the organizer is warned, not blocked, below the r
 
   await page.setViewportSize({ width: 1280, height: 900 });
   await expect(warning).toBeVisible();
-  await page.screenshot({ path: `${screenshotsDir}/655/open-voting-below-recommended-desktop.png`, fullPage: true });
+  await page.screenshot({ path: `${screenshotsDir}/655/open-voting-below-recommended-desktop.png` });
   await page.setViewportSize({ width: 390, height: 844 });
+  await warning.scrollIntoViewIfNeeded();
   await expect(warning).toBeVisible();
-  await page.screenshot({ path: `${screenshotsDir}/655/open-voting-below-recommended-phone.png`, fullPage: true });
+  await page.screenshot({ path: `${screenshotsDir}/655/open-voting-below-recommended-phone.png` });
   await page.setViewportSize({ width: 1280, height: 900 });
 
   await dialog.getByRole('button', { name: 'Abrir votación y asignar' }).click();

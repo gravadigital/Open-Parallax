@@ -329,12 +329,12 @@ const OpenVotingContent: React.FC<ContentProps> = ({ eventId, today, onClose, on
                   disabled={submitting}
                   onChange={changePerReviewer}
                 />
+                {isBelowRecommendedM(data, draft.attachments_per_evaluator) && (
+                  <Callout tone="warning">
+                    {t('manage.openVoting.belowRecommended', { recommended: data.recommended_m })}
+                  </Callout>
+                )}
               </div>
-              {isBelowRecommendedM(data, draft.attachments_per_evaluator) && (
-                <Callout tone="warning">
-                  {t('manage.openVoting.belowRecommended', { recommended: data.recommended_m })}
-                </Callout>
-              )}
             </div>
           )}
 

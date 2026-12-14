@@ -73,6 +73,11 @@
   min-width: 0;
 }
 
+/* The warning below the recommended m sits under its field (VOT-14). */
+.ev-open-voting__field > .ui-callout {
+  margin-top: var(--ref-space-sm);
+}
+
 .ev-open-voting__label {
   display: block;
   margin-bottom: var(--ref-space-sm);

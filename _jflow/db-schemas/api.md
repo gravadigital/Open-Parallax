@@ -132,7 +132,7 @@ Table attachments {
 Table voting_configurations {
   id uuid [pk, default: `uuid_generate_v4()`]
   event_id uuid [not null, unique, ref: > events.id]
-  attachments_per_evaluator bigint [not null, note: 'm: de 1 a 50; al abrir, de min(3, k − 1) a k − 1 (VOT-04)']
+  attachments_per_evaluator bigint [not null, note: 'm: de 1 a 50; al abrir, de min(3, k − 1) a min(k − 1, 50) (VOT-04, VOT-E21)']
   min_evaluations_per_file bigint [not null, default: 3, note: 'evaluaciones mínimas por propuesta']
   quality_good_threshold numeric(3,2) [not null, default: 0.70, note: 'umbral de buen evaluador']
   quality_bad_threshold numeric(3,2) [not null, default: 0.45, note: 'umbral de mal evaluador']
@@ -210,7 +210,7 @@ Table voting_results {
   statistical_metrics jsonb [note: 'Técnica: sin uso']
   total_participants bigint [not null, note: 'participantes']
   total_votes bigint [not null, note: 'votos']
-  attachments_per_evaluator bigint [not null, note: 'm: de 1 a 50; al abrir, de min(3, k − 1) a k − 1 (VOT-04)']
+  attachments_per_evaluator bigint [not null, note: 'm']
   algorithm_used varchar(100) [not null, default: 'modified_borda_count']
   quality_adjustments_applied boolean [default: true, note: 'Técnica: sin uso']
   overall_quality_score numeric(5,4) [note: 'Técnica: sin uso']

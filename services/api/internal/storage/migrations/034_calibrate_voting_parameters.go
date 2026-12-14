@@ -23,7 +23,7 @@ func migration034Up(db *gorm.DB) error {
 		`ALTER TABLE voting_configurations ALTER COLUMN quality_bad_threshold SET DEFAULT 0.45`,
 		`ALTER TABLE voting_configurations ALTER COLUMN adjustment_magnitude DROP DEFAULT`,
 		`ALTER TABLE voting_configurations ALTER COLUMN non_evaluator_penalty DROP DEFAULT`,
-		`COMMENT ON COLUMN voting_configurations.attachments_per_evaluator IS 'm: propuestas que revisa cada evaluador; al abrir, de min(3, k − 1) a k − 1, con min(8, k − 1) recomendado (VOT-04)'`,
+		`COMMENT ON COLUMN voting_configurations.attachments_per_evaluator IS 'm: propuestas que revisa cada evaluador; al abrir, de min(3, k − 1) a min(k − 1, 50), con min(8, k − 1) recomendado (VOT-04)'`,
 		`COMMENT ON COLUMN voting_configurations.quality_good_threshold IS 'umbral de buen evaluador'`,
 		`COMMENT ON COLUMN voting_configurations.quality_bad_threshold IS 'umbral de mal evaluador'`,
 		`COMMENT ON COLUMN voting_configurations.adjustment_magnitude IS 'n: la api siempre la escribe, calculada o elegida; de 1 a max(1, ⌊k/10⌋) (VOT-04)'`,

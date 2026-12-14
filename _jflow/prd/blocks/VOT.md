@@ -55,6 +55,6 @@ last_failure: VOT-E21
 
 ## Examples
 
-- VOT-04: con k = 4 propuestas, m = 3; con k = 3, m = 2; con k = 100, m va de 3 a 99 y se recomienda 8.
+- VOT-04: con k = 4 propuestas, m = 3; con k = 3, m = 2; con k = 100, m va de 3 a 50 (el máximo de VOT-E21) y se recomienda 8.
 - VOT-04: con m = 8, k = 10 → n = 1; k = 30 → n = 3; k = 50 → n = 4; k = 100 → n = 9 (y penalización por defecto 18).
 - VOT-08: con m = 3, un ranking válido da a sus tres propuestas las posiciones 1, 2 y 3; uno con 1, 1 y 2 se rechaza (VOT-E11).

@@ -11,7 +11,7 @@ describes: Parámetros del reparto y del cálculo de resultados de un evento
 | Attribute | Type | Required | Constraints | Personal data | Origin |
 |---|---|---|---|---|---|
 | evento | referencia | sí | una por evento | no | initial |
-| propuestas por evaluador (m) | número | sí | 1 a 50 en la base; al abrir, de min(3, k − 1) a k − 1 (VOT-04) | no | #655 |
+| propuestas por evaluador (m) | número | sí | 1 a 50 en la base; al abrir, de min(3, k − 1) a min(k − 1, 50) (VOT-04, VOT-E21) | no | #655 |
 | evaluaciones mínimas por propuesta | número | sí | min(3, m) por defecto; de 1 a 20 al abrir y no más que m | no | initial |
 | umbral de buen evaluador | número | sí | entre 0 y 1; 0,7 por defecto; supera al malo por al menos 0,1 | no | #655 |
 | umbral de mal evaluador | número | sí | entre 0 y 1; 0,45 por defecto | no | #655 |

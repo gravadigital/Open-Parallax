@@ -1764,7 +1764,7 @@ paths:
                         type: object
                         description: 'n recomendada (k / (4·√m) redondeada, entre 1 y el tope) para cada m de `min_m` a `max_m`, con m como clave; vacío si no hay m aceptado'
                         additionalProperties: { type: integer }
-                        example: { '3': 10, '8': 9, '99': 3 }
+                        example: { '3': 10, '8': 9, '50': 4 }
                       defaults:
                         type: object
                         properties:
@@ -1873,7 +1873,7 @@ paths:
         #642. Una sola configuración por evento.
         Requiere al menos 3 propuestas (`INSUFFICIENT_ATTACHMENTS`).
 
-        Valida las mismas cotas que la apertura (VOT-04): m de min(3, k − 1) a k − 1 (uno menor
+        Valida las mismas cotas que la apertura (VOT-04): m de min(3, k − 1) a k − 1, nunca más que 50 (uno menor
         que el recomendado, min(8, k − 1), se acepta), `min_evaluations_per_file ≤ m` y n no más
         que max(1, ⌊k/10⌋). Sin n se usa la recomendada para k y m; sin penalización,
         max(10, 2·n) con la n final. Se acepta en `participation` y en `voting`; en `voting`

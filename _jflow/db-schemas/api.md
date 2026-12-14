@@ -265,7 +265,8 @@ of `adjustment_magnitude` and `non_evaluator_penalty`, which depend on k and n a
 recalibrates the events in voting, paused or not (DEC-39, 655-AC-01), with k the number of assignments of the event and m
 the stored one: `adjustment_magnitude = 3` becomes the recommended n (VOT-04); the thresholds 0.60 and 0.30, together,
 become 0.70 and 0.45; `non_evaluator_penalty = 10` becomes max(10, 2·n) with the n that stays. The column comment of
-`attachments_per_evaluator` no longer names the bound of 2·log₂k.
+`attachments_per_evaluator` no longer names the bound of 2·log₂k, and the diagnostic view `system_validation` rates m
+against the bounds of VOT-04 (`OPTIMAL` from min(8, k − 1), `ACCEPTABLE` from min(3, k − 1), `optimal_m` = min(8, k − 1)).
 
 ## Constraints DBML does not express
 

@@ -23,7 +23,10 @@ func TestVotingBounds(t *testing.T) {
 		{9, 3, 8, 8},
 		{10, 3, 9, 8},
 		{16, 3, 15, 8},
-		{100, 3, 99, 8},
+		{51, 3, 50, 8},
+		// m never exceeds 50, the bound of VOT-E21 and of the database.
+		{52, 3, 50, 8},
+		{100, 3, 50, 8},
 	}
 	for _, tt := range tests {
 		minM, maxM, recommendedM := VotingBounds(tt.k)
@@ -98,6 +101,11 @@ func TestBuildVotingConfiguration_DefaultPenaltyUsesTheChosenAdjustment(t *testi
 	cfg, err = BuildVotingConfiguration(uuid.New(), ConfigInput{AttachmentsPerEvaluator: 8, AdjustmentMagnitude: ptr(7), NonEvaluatorPenalty: ptr(5)}, 100)
 	require.NoError(t, err)
 	assert.Equal(t, 5, cfg.NonEvaluatorPenalty, "[VOT-02] a chosen penalty is kept")
+}
+
+func TestBuildVotingConfiguration_RejectsMAboveFifty(t *testing.T) {
+	_, err := BuildVotingConfiguration(uuid.New(), ConfigInput{AttachmentsPerEvaluator: 51}, 100)
+	assert.True(t, errors.Is(err, ErrMExceedsEvaluable), "[VOT-04] with 100 proposals m is at most 50: %v", err)
 }
 
 func TestBuildVotingConfiguration_AcceptsMBelowRecommended(t *testing.T) {

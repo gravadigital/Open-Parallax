@@ -138,3 +138,38 @@ func TestMigration034_DefaultThresholdsMatchTheApi(t *testing.T) {
 		}))
 	})
 }
+
+func TestMigration034_DiagnosticViewUsesTheNewBounds(t *testing.T) {
+	t.Run("[VOT-04] system_validation rates m against min(8, k - 1) and min(3, k - 1), not 2·log₂k", func(t *testing.T) {
+		tx := migratedTx(t)
+		require.NoError(t, migration034Down(tx)) // the view as 012 left it
+		require.NoError(t, migration034Up(tx))
+		eventID, author := uuid.New(), uuid.New()
+		require.NoError(t, tx.Exec(`INSERT INTO users (id, name, email, role) VALUES (?, 'Author', ?, 'participant')`,
+			author, author.String()+"@example.com").Error)
+		require.NoError(t, tx.Exec(
+			`INSERT INTO events (id, name, description, author_id, start_date, end_date, stage, shareable_link)
+			 VALUES (?, 'Event', 'An event to diagnose', ?, NOW(), NOW() + INTERVAL '7 days', 'participation', ?)`,
+			eventID, author, eventID.String()).Error)
+		for i := 0; i < 20; i++ {
+			owner := uuid.New()
+			require.NoError(t, tx.Exec(`INSERT INTO users (id, name, email, role) VALUES (?, 'Owner', ?, 'participant')`,
+				owner, owner.String()+"@example.com").Error)
+			key := uuid.NewString()
+			require.NoError(t, tx.Exec(
+				`INSERT INTO attachments (event_id, participant_id, filename, original_name, file_path, file_size, mime_type)
+				 VALUES (?, ?, ?, 'file.pdf', ?, 100, 'application/pdf')`, eventID, owner, key, key).Error)
+		}
+		require.NoError(t, tx.Exec(`INSERT INTO voting_configurations (event_id, attachments_per_evaluator, adjustment_magnitude, non_evaluator_penalty)
+			VALUES (?, 3, 2, 10)`, eventID).Error)
+
+		var row struct {
+			MathematicalValidity string
+			OptimalM             float64
+		}
+		require.NoError(t, tx.Raw(`SELECT mathematical_validity, optimal_m FROM system_validation WHERE event_id = ?`, eventID).Scan(&row).Error)
+		// With k = 20 the old view wanted m >= 9 and called m = 3 INSUFFICIENT.
+		assert.Equal(t, "ACCEPTABLE", row.MathematicalValidity)
+		assert.Equal(t, float64(8), row.OptimalM)
+	})
+}

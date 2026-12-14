@@ -1757,7 +1757,7 @@ paths:
                       participants_with_proposal: { type: integer, description: 'k' }
                       can_open_voting: { type: boolean, description: 'k >= 3' }
                       min_m: { type: integer, description: 'min(3, k − 1); 0 con menos de 2 propuestas' }
-                      max_m: { type: integer, description: 'k − 1' }
+                      max_m: { type: integer, description: 'min(k − 1, 50): nunca más que el máximo de VOT-E21' }
                       recommended_m: { type: integer, description: 'min(8, k − 1)' }
                       max_adjustment_magnitude: { type: integer, description: 'Tope de n: max(1, ⌊k/10⌋)', example: 10 }
                       recommended_adjustment_by_m:

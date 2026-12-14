@@ -139,6 +139,12 @@ describe('voting', () => {
     // n is recommended when it is the one the api recommends for the event's k and m.
     expect(isRecommendedConfig({ ...config, adjustment_magnitude: 2 })).toBe(false);
     expect(isRecommendedConfig({ ...config, adjustment_magnitude: 9, recommended_adjustment_magnitude: 9 })).toBe(true);
+    // An event opened before #655 with the defaults of then (it is in results: DEC-39 kept it)
+    // is still a recommended configuration, not a custom one.
+    const before655 = { ...config, quality_good_threshold: 0.6, quality_bad_threshold: 0.3, adjustment_magnitude: 3, recommended_adjustment_magnitude: 1 };
+    expect(isRecommendedConfig(before655)).toBe(true);
+    expect(isRecommendedConfig({ ...before655, quality_bad_threshold: 0.35 })).toBe(false);
+    expect(isRecommendedConfig({ ...before655, adjustment_magnitude: 4 })).toBe(false);
     expect(isRecommendedConfig({ ...config, min_evaluations_per_file: 1 })).toBe(false);
     expect(isRecommendedConfig({ ...config, attachments_per_evaluator: 5, min_evaluations_per_file: 3 })).toBe(
       true

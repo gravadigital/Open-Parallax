@@ -74,7 +74,7 @@ participants with a proposal. The dialog shows the recommended values, computed 
 | adjustment `n` | `k / (4·√m)`, rounded | How many positions a reward or penalty moves a proposal |
 | sanction for not ranking | exclusion | The proposal of someone who does not submit leaves the adjusted ranking, or drops a number of positions: `max(10, 2·n)` by default |
 
-`m` goes from `min(3, k − 1)` to `k − 1` — nobody evaluates their own proposal. Eight is
+`m` goes from `min(3, k − 1)` to `k − 1` — nobody evaluates their own proposal — and never above 50. Eight is
 enough for a ranking whose error stays below the uncertainty of the process itself; a lower `m`
 is accepted, and the dialog warns that the final ranking is less precise. With few proposals
 the range is narrow: with four, `m` can only be 3.

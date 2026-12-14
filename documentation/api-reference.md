@@ -82,7 +82,7 @@ Authorization: Bearer <token>
 
 | Method | Path | Access | What it does |
 |---|---|---|---|
-| `GET` | `/events/{event_id}/voting-config/preview` | owner or admin | Before opening the voting stage: participants, proposals `k`, the minimum, maximum and recommended `m` (`min(3, k − 1)`, `k − 1`, `min(8, k − 1)`), the cap of the adjustment `n` (`max(1, ⌊k/10⌋)`), the recommended `n` for each `m`, and the defaults |
+| `GET` | `/events/{event_id}/voting-config/preview` | owner or admin | Before opening the voting stage: participants, proposals `k`, the minimum, maximum and recommended `m` (`min(3, k − 1)`, `min(k − 1, 50)`, `min(8, k − 1)`), the cap of the adjustment `n` (`max(1, ⌊k/10⌋)`), the recommended `n` for each `m`, and the defaults |
 | `GET` | `/events/{event_id}/voting-config` | owner or admin | The configuration applied when the voting opened, with the recommended `n` for its `k` and `m` |
 | `POST` | `/events/{event_id}/voting-config` | owner or admin | Deprecated: the configuration goes with the stage change to `voting`. Same limits: `m` from `min(3, k − 1)` to `k − 1`, `n` up to its cap |
 | `POST` | `/events/{event_id}/generate-assignments` | owner or admin | Kept for compatibility: opening the voting stage already hands out the proposals, so it always answers `409 ASSIGNMENTS_EXIST` |

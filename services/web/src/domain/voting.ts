@@ -89,9 +89,13 @@ export const validateVotingDraft = (d: VotingConfigDraft, maxAdjustment: number)
 
 const cents = (n: number): number => Math.round(n * 100);
 
+/** Umbrales y magnitud del ajuste por defecto antes de #655: los conservan los eventos en Resultados (DEC-39). */
+const DEFAULTS_BEFORE_655 = { quality_good_threshold: 0.6, quality_bad_threshold: 0.3, adjustment_magnitude: 3 } as const;
+
 /**
  * true si la configuración coincide con la recomendada (umbrales comparados en centésimos). La
- * magnitud del ajuste recomendada depende de k y m: la informa la api con la configuración.
+ * magnitud del ajuste recomendada depende de k y m: la informa la api con la configuración. Un
+ * evento abierto antes de #655 con los valores por defecto de entonces también usó los recomendados.
  */
 export const isRecommendedConfig = (
   c: Pick<
@@ -104,12 +108,21 @@ export const isRecommendedConfig = (
     | 'quality_bad_threshold'
     | 'non_evaluator_sanction'
   >
-): boolean =>
-  cents(c.quality_good_threshold) === cents(DEFAULT_THRESHOLDS.quality_good_threshold) &&
-  cents(c.quality_bad_threshold) === cents(DEFAULT_THRESHOLDS.quality_bad_threshold) &&
-  c.adjustment_magnitude === c.recommended_adjustment_magnitude &&
-  c.min_evaluations_per_file === recommendedMinEvaluations(c.attachments_per_evaluator) &&
-  (c.non_evaluator_sanction ?? DEFAULT_SANCTION) === DEFAULT_SANCTION;
+): boolean => {
+  const current =
+    cents(c.quality_good_threshold) === cents(DEFAULT_THRESHOLDS.quality_good_threshold) &&
+    cents(c.quality_bad_threshold) === cents(DEFAULT_THRESHOLDS.quality_bad_threshold) &&
+    c.adjustment_magnitude === c.recommended_adjustment_magnitude;
+  const before655 =
+    cents(c.quality_good_threshold) === cents(DEFAULTS_BEFORE_655.quality_good_threshold) &&
+    cents(c.quality_bad_threshold) === cents(DEFAULTS_BEFORE_655.quality_bad_threshold) &&
+    c.adjustment_magnitude === DEFAULTS_BEFORE_655.adjustment_magnitude;
+  return (
+    (current || before655) &&
+    c.min_evaluations_per_file === recommendedMinEvaluations(c.attachments_per_evaluator) &&
+    (c.non_evaluator_sanction ?? DEFAULT_SANCTION) === DEFAULT_SANCTION
+  );
+};
 
 /**
  * Respuesta de `GET /api/v1/events/{event_id}/voting-config/preview`.

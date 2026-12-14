@@ -29,6 +29,8 @@ const (
 	// quality Q is only 0 or 1, and the audit of 18/11/2026 shows m ≈ 8 is enough.
 	minimumM     = 3
 	recommendedM = 8
+	// maximumM is the bound of m in any event (VOT-E21, the valid_m_parameter CHECK).
+	maximumM = 50
 
 	// minThresholdGapCents mirrors the valid_quality_thresholds CHECK (0.1),
 	// compared in hundredths because the column is decimal(3,2).
@@ -54,10 +56,10 @@ type ConfigInput struct {
 }
 
 // VotingBounds returns the accepted range for m given k proposals, where evaluators are exactly
-// the participants who own one of them (VOT-04, DEC-35): from min(3, k − 1) to k − 1, with
-// min(8, k − 1) recommended. An m below the recommended one is accepted.
+// the participants who own one of them (VOT-04, DEC-35): from min(3, k − 1) to k − 1, never
+// above 50 (VOT-E21), with min(8, k − 1) recommended. An m below the recommended one is accepted.
 func VotingBounds(k int) (minM, maxM, recommended int) {
-	maxM = max(k-1, 0)
+	maxM = min(max(k-1, 0), maximumM)
 	if maxM == 0 {
 		return 0, 0, 0
 	}

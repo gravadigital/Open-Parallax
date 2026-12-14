@@ -593,10 +593,12 @@ describe("S-016 · servicios de gestión (Task 2)", () => {
       participants_count: 4,
       participants_with_proposal: 3,
       can_open_voting: true,
-      min_m: 1,
+      min_m: 2,
       max_m: 2,
       recommended_m: 2,
-      defaults: { quality_good_threshold: 0.6, quality_bad_threshold: 0.3, adjustment_magnitude: 3 },
+      max_adjustment_magnitude: 1,
+      recommended_adjustment_by_m: { "2": 1 },
+      defaults: { quality_good_threshold: 0.7, quality_bad_threshold: 0.45, adjustment_magnitude: 1 },
     };
     mockedApiRequest.mockResolvedValueOnce({ data: preview });
 

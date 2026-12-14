@@ -2,15 +2,17 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Button, Callout, Dialog, NumberStepper, StatTile } from '../../ui';
 import { CalendarIcon } from '../../ui/icons/Icons';
 import {
-  ADJUSTMENT_MAX,
   ADJUSTMENT_MIN,
   DEFAULT_DURATION_DAYS,
   PENALTY_MAX,
   PENALTY_MIN,
   THRESHOLD_STEP,
   addDays,
+  defaultPenaltyFor,
   formatDateCompact,
   initialVotingDraft,
+  isBelowRecommendedM,
+  recommendedAdjustmentFor,
   recommendedMinEvaluations,
   todayISO,
   validateNewDeadline,
@@ -64,6 +66,10 @@ const OpenVotingContent: React.FC<ContentProps> = ({ eventId, today, onClose, on
   const [attempt, setAttempt] = useState(0);
   const [date, setDate] = useState(() => addDays(base, DEFAULT_DURATION_DAYS));
   const [draft, setDraft] = useState<VotingConfigDraft | null>(null);
+  // Mientras el autor no los cambia, n sigue a la recomendada para m y la penalización a
+  // max(10, 2n) (VOT-14).
+  const [adjustmentChosen, setAdjustmentChosen] = useState(false);
+  const [penaltyChosen, setPenaltyChosen] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<TranslationKey | null>(null);
@@ -76,6 +82,8 @@ const OpenVotingContent: React.FC<ContentProps> = ({ eventId, today, onClose, on
         if (!active) return;
         setPreview({ status: 'ready', data });
         setDraft(initialVotingDraft(data));
+        setAdjustmentChosen(false);
+        setPenaltyChosen(false);
       },
       () => {
         if (active) setPreview({ status: 'error' });
@@ -95,13 +103,16 @@ const OpenVotingContent: React.FC<ContentProps> = ({ eventId, today, onClose, on
   const sanctionName = React.useId();
 
   const dateIssue = validateNewDeadline(date, base);
-  const draftIssue = draft ? validateVotingDraft(draft) : null;
+  const maxAdjustment = data?.max_adjustment_magnitude ?? ADJUSTMENT_MIN;
+  const draftIssue = draft ? validateVotingDraft(draft, maxAdjustment) : null;
   const thresholdError =
     draftIssue === 'not_greater' || draftIssue === 'gap_too_small'
       ? t('manage.openVoting.thresholdError')
       : undefined;
   const adjustmentError =
-    draftIssue === 'adjustment_out_of_range' ? t('manage.openVoting.adjustmentRange') : undefined;
+    draftIssue === 'adjustment_out_of_range'
+      ? t('manage.openVoting.adjustmentRange', { max: maxAdjustment })
+      : undefined;
   const penaltyError =
     draftIssue === 'penalty_out_of_range' ? t('manage.openVoting.penaltyRange') : undefined;
   const confirmDisabled = !canOpen || Boolean(dateIssue) || Boolean(draftIssue);
@@ -111,10 +122,30 @@ const OpenVotingContent: React.FC<ContentProps> = ({ eventId, today, onClose, on
     setSubmitError(null);
   };
 
+  /** n y la penalización que siguen a sus valores por defecto mientras el autor no los elige. */
+  const followDefaults = (adjustment: number): Partial<VotingConfigDraft> => ({
+    adjustment_magnitude: adjustment,
+    ...(penaltyChosen ? {} : { non_evaluator_penalty: defaultPenaltyFor(adjustment) }),
+  });
+
   const changePerReviewer = (m: number): void => {
-    if (!draft) return;
+    if (!draft || !data) return;
     // Cada propuesta recibe exactamente m evaluaciones; el mínimo se envía solo por compatibilidad.
-    updateDraft({ attachments_per_evaluator: m, min_evaluations_per_file: recommendedMinEvaluations(m) });
+    updateDraft({
+      attachments_per_evaluator: m,
+      min_evaluations_per_file: recommendedMinEvaluations(m),
+      ...(adjustmentChosen ? {} : followDefaults(recommendedAdjustmentFor(data, m))),
+    });
+  };
+
+  const changeAdjustment = (value: number): void => {
+    setAdjustmentChosen(true);
+    updateDraft(followDefaults(value));
+  };
+
+  const changePenalty = (value: number): void => {
+    setPenaltyChosen(true);
+    updateDraft({ non_evaluator_penalty: value });
   };
 
   const handleConfirm = async (): Promise<void> => {
@@ -299,6 +330,11 @@ const OpenVotingContent: React.FC<ContentProps> = ({ eventId, today, onClose, on
                   onChange={changePerReviewer}
                 />
               </div>
+              {isBelowRecommendedM(data, draft.attachments_per_evaluator) && (
+                <Callout tone="warning">
+                  {t('manage.openVoting.belowRecommended', { recommended: data.recommended_m })}
+                </Callout>
+              )}
             </div>
           )}
 
@@ -330,12 +366,12 @@ const OpenVotingContent: React.FC<ContentProps> = ({ eventId, today, onClose, on
                   {...stepperLabels(t('manage.openVoting.adjustment'))}
                   value={draft.adjustment_magnitude}
                   min={ADJUSTMENT_MIN}
-                  max={ADJUSTMENT_MAX}
+                  max={maxAdjustment}
                   unit={t('manage.openVoting.adjustmentUnit')}
                   error={adjustmentError}
-                  rangeError={t('manage.openVoting.adjustmentRange')}
+                  rangeError={t('manage.openVoting.adjustmentRange', { max: maxAdjustment })}
                   disabled={submitting}
-                  onChange={(value) => updateDraft({ adjustment_magnitude: value })}
+                  onChange={changeAdjustment}
                 />
                 <NumberStepper
                   variant="field"
@@ -399,7 +435,7 @@ const OpenVotingContent: React.FC<ContentProps> = ({ eventId, today, onClose, on
                     error={penaltyError}
                     rangeError={t('manage.openVoting.penaltyRange')}
                     disabled={submitting}
-                    onChange={(value) => updateDraft({ non_evaluator_penalty: value })}
+                    onChange={changePenalty}
                   />
                 )}
               </div>

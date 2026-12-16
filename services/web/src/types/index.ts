@@ -107,6 +107,7 @@ export interface ApiConfig {
     USER_RESET_PASSWORD: string;
     USER_VERIFY_EMAIL: string;
     USER_VERIFICATION_EMAIL: string;
+    USER_NAME: string;
   };
 }
 

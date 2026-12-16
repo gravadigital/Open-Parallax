@@ -7,33 +7,53 @@ import { DISPLAY_NAME_MAX_LENGTH, safeNextPath, validateDisplayName } from '../.
 import { ApiError } from '../../config/api';
 import { scopedMessageKeyForError, useT } from '../../i18n';
 import type { TranslationKey } from '../../i18n';
-import { GoogleAuthService } from '../../services/api';
+import { GoogleAuthService, UserService } from '../../services/api';
+import { markGooglePasswordRemoved } from '../../components/auth/google-link-notice/GoogleLinkNotice';
 
-interface PendingGoogleSignUp {
-  googleToken: string;
+/**
+ * Lo que el paso recibe por el estado del router: o la credencial de Google de una cuenta nueva
+ * (ACC-03), o la sesión de una cuenta recuperada con Google cuyo nombre está por elegir (ACC-16).
+ */
+interface PendingNameChoice {
+  googleToken: string | null;
+  sessionToken: string | null;
   suggestedName: string;
   next: string | null;
+  /** ACC-12: la vinculación borró la contraseña; el aviso va después de elegir el nombre. */
+  passwordRemoved: boolean;
 }
 
 // ACC-E29: the Google identity already has an account (with another email): sign in.
-const PAGE_ERROR_CODES = ['INVALID_GOOGLE_TOKEN', 'GOOGLE_API_ERROR', 'INVALID_PAYLOAD', 'GOOGLE_IDENTITY_ALREADY_EXISTS'];
+const PAGE_ERROR_CODES = [
+  'INVALID_GOOGLE_TOKEN',
+  'GOOGLE_API_ERROR',
+  'INVALID_PAYLOAD',
+  'GOOGLE_IDENTITY_ALREADY_EXISTS',
+  'NAME_NOT_PENDING', // ACC-E30
+];
 
-/** Lee el estado del router; devuelve `null` si no trae una credencial de Google. */
-const readPending = (state: unknown): PendingGoogleSignUp | null => {
+const nonEmpty = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null);
+
+/** Lee el estado del router; devuelve `null` si no trae una credencial de Google ni una sesión. */
+const readPending = (state: unknown): PendingNameChoice | null => {
   if (!state || typeof state !== 'object') return null;
-  const { googleToken, suggestedName, next } = state as Record<string, unknown>;
-  if (typeof googleToken !== 'string' || googleToken === '') return null;
-  return {
-    googleToken,
+  const { googleToken, sessionToken, suggestedName, next, passwordRemoved } = state as Record<string, unknown>;
+  const pending: PendingNameChoice = {
+    googleToken: nonEmpty(googleToken),
+    sessionToken: nonEmpty(sessionToken),
     suggestedName: typeof suggestedName === 'string' ? suggestedName : '',
     next: typeof next === 'string' ? next : null,
+    passwordRemoved: passwordRemoved === true,
   };
+  return pending.googleToken || pending.sessionToken ? pending : null;
 };
 
 /**
- * Último paso del primer ingreso con Google. La credencial vive solo en memoria: se copia del
- * estado del router y se borra de `history.state` al montar, así una recarga o un acceso directo
- * no la encuentran y vuelven a `/login`.
+ * Último paso del primer ingreso con Google (ACC-03), y el mismo paso para quien recupera con
+ * Google una cuenta cuyo email no estaba verificado (ACC-16). La credencial o la sesión vive solo
+ * en memoria: se copia del estado del router y se borra de `history.state` al montar, así una
+ * recarga o un acceso directo no la encuentran y vuelven a `/login`. La sesión de ACC-16 se guarda
+ * recién con el nombre elegido: el nombre anterior nunca se muestra como el del dueño.
  */
 const CompleteProfilePage: React.FC = () => {
   const { t } = useT();
@@ -70,8 +90,15 @@ const CompleteProfilePage: React.FC = () => {
     }
     setSubmitting(true);
     try {
-      const { user, token } = await GoogleAuthService.register(pending.googleToken, name.trim());
-      login(user, token);
+      if (pending.sessionToken) {
+        const user = await UserService.chooseName(pending.sessionToken, name.trim());
+        // ACC-12, después del nombre: el aviso lo muestra el layout al llegar.
+        if (pending.passwordRemoved) markGooglePasswordRemoved();
+        login(user, pending.sessionToken);
+      } else if (pending.googleToken) {
+        const { user, token } = await GoogleAuthService.register(pending.googleToken, name.trim());
+        login(user, token);
+      }
       navigate(safeNextPath(pending.next), { replace: true });
     } catch (err) {
       if (err instanceof ApiError && err.code === 'USERNAME_ALREADY_EXISTS') {

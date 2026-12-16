@@ -1210,6 +1210,7 @@ export const es = {
     MISSING_EVENT_ID: 'Falta el identificador del evento.',
     MISSING_VOTING_CONFIG: 'Configura la votación antes de continuar.',
     M_EXCEEDS_EVALUABLE: 'La cantidad de propuestas a evaluar supera las que hay disponibles. Reduce ese número.',
+    NAME_NOT_PENDING: 'Tu nombre ya está elegido. Vuelve a iniciar sesión.',
     NOTIFICATION_NOT_FOUND: 'No encontramos esta notificación.',
     NOT_REGISTERED: 'Primero debes inscribirte en el evento.',
     NO_ASSIGNMENT: 'Todavía no tienes propuestas asignadas para evaluar.',

@@ -20,7 +20,8 @@ export interface GoogleSignIn {
 /**
  * Flujo de dos pasos de Google compartido por login y registro: usuario existente → sesión y `next`;
  * si la vinculación borró la contraseña, con el aviso (ACC-12); usuario nuevo → `/complete-profile`, con la credencial solo en el estado del router (nunca en
- * almacenamiento persistente).
+ * almacenamiento persistente); usuario existente con el nombre por elegir (ACC-16) → el mismo paso,
+ * con la sesión solo en el estado del router, y el aviso de ACC-12 después de elegirlo.
  */
 export const useGoogleSignIn = (next: string | null): GoogleSignIn => {
   const { login } = useAuth();
@@ -34,7 +35,18 @@ export const useGoogleSignIn = (next: string | null): GoogleSignIn => {
       setError(null);
       try {
         const result = await GoogleAuthService.verify(accessToken);
-        if (result.status === 'existing_user' && result.token && result.user) {
+        if (result.status === 'existing_user' && result.token && result.user?.name_required) {
+          // ACC-16: the account was recovered with its email unverified; its name was chosen by
+          // whoever registered the email. The session stays in memory until the owner chooses one.
+          navigate('/complete-profile', {
+            state: {
+              sessionToken: result.token,
+              suggestedName: result.profile?.suggested_name ?? '',
+              next,
+              passwordRemoved: result.password_removed === true,
+            },
+          });
+        } else if (result.status === 'existing_user' && result.token && result.user) {
           const user: User = {
             id: result.user.id,
             name: result.user.username,

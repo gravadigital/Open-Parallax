@@ -294,6 +294,44 @@ describe('LoginPage con Google', () => {
     expect(screen.getByTestId('location')).toHaveTextContent('/login');
   });
 
+  it('[ACC-16][ACC-12] a recovered account with its name to choose goes to the name step: no session saved, no previous name, the notice waits', async () => {
+    googleResponds('g-access-token');
+    verify.mockResolvedValue({
+      status: 'existing_user',
+      token: 'jwt-owner',
+      user: { id: 'u-9', email: 'owner@example.com', username: 'Ocupante', name_required: true },
+      password_removed: true,
+      profile: { email: 'owner@example.com', suggested_name: 'Dueña de Google' },
+    });
+    const view = renderLogin('/login?next=%2Fevents%2Fabc');
+    userEvent.click(screen.getByRole('button', { name: 'Continuar con Google' }));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/complete-profile'));
+    expect(view.auth.login).not.toHaveBeenCalled();
+    expect(JSON.parse(screen.getByTestId('location-state').textContent as string)).toEqual({
+      sessionToken: 'jwt-owner',
+      suggestedName: 'Dueña de Google',
+      next: '/events/abc',
+      passwordRemoved: true,
+    });
+    expect(document.body).not.toHaveTextContent('Ocupante');
+    expect(sessionStorage.getItem('googlePasswordRemoved')).toBeNull();
+    const stored = JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage });
+    expect(stored).not.toContain('jwt-owner');
+  });
+
+  it('[ACC-16] signing in with a password while the name is to choose goes to the name step without saving the session', async () => {
+    authenticate.mockResolvedValue({ user: { ...sampleUser, name: 'Ocupante' }, token: 'jwt-pw', nameRequired: true });
+    const view = renderLogin('/login?next=%2Fevents%2Fabc');
+    fillAndSubmit();
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/complete-profile'));
+    expect(view.auth.login).not.toHaveBeenCalled();
+    expect(JSON.parse(screen.getByTestId('location-state').textContent as string)).toEqual({
+      sessionToken: 'jwt-pw',
+      suggestedName: '',
+      next: '/events/abc',
+    });
+  });
+
   it('TS-27: usuario nuevo va a completar perfil sin guardar la credencial', async () => {
     googleResponds('g-access-token');
     verify.mockResolvedValue({

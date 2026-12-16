@@ -1210,6 +1210,7 @@ export const en: Catalog = {
     MISSING_EVENT_ID: 'The event identifier is missing.',
     MISSING_VOTING_CONFIG: 'Set up voting before continuing.',
     M_EXCEEDS_EVALUABLE: 'The number of proposals to evaluate exceeds those available. Reduce that number.',
+    NAME_NOT_PENDING: 'Your name is already chosen. Sign in again.',
     NOTIFICATION_NOT_FOUND: "We couldn't find this notification.",
     NOT_REGISTERED: 'You need to register for the event first.',
     NO_ASSIGNMENT: "You don't have any proposals assigned to evaluate yet.",

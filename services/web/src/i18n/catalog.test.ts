@@ -57,7 +57,7 @@ const collectApiCodes = (): Set<string> => {
 describe('catálogo', () => {
   it('TS-23: cubre todos los códigos de api.yaml', () => {
     const codes = collectApiCodes();
-    expect(codes.size).toBe(114);
+    expect(codes.size).toBe(115);
     ['EVENT_NOT_FOUND', 'UNAUTHORIZED', 'FORBIDDEN', 'INSUFFICIENT_ATTACHMENTS'].forEach((c) =>
       expect(codes.has(c)).toBe(true)
     );

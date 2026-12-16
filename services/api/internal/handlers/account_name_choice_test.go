@@ -190,7 +190,7 @@ func TestChooseName(t *testing.T) {
 		assert.True(t, u.NamePending)
 	})
 
-	t.Run("[NFR-04] an internal failure choosing the name answers a fixed message", func(t *testing.T) {
+	t.Run("[ACC-E14][NFR-04] an internal failure saving the chosen name answers a fixed message", func(t *testing.T) {
 		s := newTestUserHandlerSet()
 		u := pendingAccount(s)
 		s.userRepo.choosePendingNameErr = errors.New("pq: connection reset by peer")

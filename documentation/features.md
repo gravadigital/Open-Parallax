@@ -22,7 +22,7 @@ creation → participation → voting → results
 
 Only the organizer advances the stage, and each step is irreversible from the interface.
 Entering `participation` or `voting` requires an estimated end date for that stage; entering
-`voting` requires at least three participants and two proposals.
+`voting` requires at least three participants with a proposal.
 
 Independently of the stage, an event can be **paused** (nobody can register or upload while
 paused) and **cancelled** (permanent). The estimated end date of a stage can be postponed,
@@ -35,15 +35,15 @@ email is configured.
 
 Anyone can create an account with email and password, or with Google if it is configured.
 
-**Registering for an event does not require an account.** The event's shareable link asks for a
-name and an email; if the email is new, an account is created on the spot, without a password.
-That person can set one later through *forgot password*.
+**Registering for an event requires an account with a verified email.** The event's shareable
+link asks to sign in, and registering signs up the account of the session: it asks for no name
+or email and never creates an account.
 
 Roles exist at two levels:
 
 | Level | Values | What it decides |
 |---|---|---|
-| Global | `admin`, `organizer`, `participant` | What someone can do in the system. `admin` passes every event permission check. |
+| Global | `admin`, `participant` | What someone can do in the system. `admin` passes every event permission check. There is no global organizer role: only an event's creator and administrators act on it. |
 | Per event | `creator`, `participant` | Who runs *this* event. |
 
 The same person can be the creator of one event and a participant in another. **The creator of
@@ -52,10 +52,12 @@ an event cannot take part in it**: they cannot register or submit a proposal.
 ## Proposals
 
 Each participant submits **one** proposal per event, during `participation`: a file of up to
-10 MB (JPEG, PNG, GIF, PDF, TXT, DOC or DOCX) with an optional description of up to 1000
+10 MB (JPEG, PNG, GIF, WebP, PDF, TXT, DOC or DOCX) with an optional description of up to 1000
 characters. It can be deleted and replaced while the stage lasts.
 
-A proposal can be downloaded by its owner, the event's creator and administrators.
+A proposal can be downloaded by its owner, the event's creator and administrators, and by the
+participants who have it assigned to rank, during `voting` and `results`: they get it under a
+neutral name, never the original one.
 
 ## How the voting works
 
@@ -110,8 +112,10 @@ From all the complete rankings, OpenParallax computes:
   `n` positions, that of each poor evaluator moves down by `n`, and that of each participant who
   did not rank receives the sanction.
 
-The public sees the adjusted ranking; each participant sees the adjustment of their own
-proposal, and the organizer sees all of them. The consequence to explain to participants:
+The public sees the adjusted ranking, only the proposals with a position; each participant sees
+the adjustment of their own proposal, and the event's creator and administrators see all of them,
+those left without a position included. The voting progress is only for the creator and
+administrators. The consequence to explain to participants:
 **evaluating carefully improves your own proposal's position, and not evaluating at all costs
 more than evaluating badly.**
 
@@ -119,5 +123,5 @@ more than evaluating badly.**
 
 - **No re-evaluation.** Assignments and the voting configuration are fixed once voting opens.
 - **No going back a stage.** Advancing is irreversible.
-- **No managing organizers from the interface.** Global roles are set in the database.
+- **No managing administrators from the interface.** The `admin` role is set in the database.
 - **No retries for email.** If a notification fails, it is lost.

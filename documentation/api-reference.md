@@ -61,7 +61,8 @@ al superarlo responden `429 TOO_MANY_REQUESTS`.
 | `POST` | `/users/reset-password` | pública | Definir una contraseña nueva con el token del enlace, que vale una hora y una sola vez. Deja el email verificado e invalida las sesiones anteriores |
 | `POST` | `/users/verify-email` | pública | Verificar el email con el token del enlace de verificación. El enlace sirve una vez y vence |
 | `POST` | `/users/verification-email` | con sesión | Pedir otro enlace de verificación para la cuenta de la sesión. Deja sin efecto el anterior; a lo sumo uno por intervalo |
-| `POST` | `/auth/google/verify` | pública | Validar un access token de Google. Devuelve un JWT si la cuenta existe, o el perfil para completar el registro. Si hay una cuenta con el mismo email sin Google, la vincula, le quita la contraseña y deja el email verificado |
+| `POST` | `/users/name` | con sesión | Elegir el nombre de la cuenta de la sesión, recuperada con Google cuando su email no estaba verificado. Único, como al crear una cuenta con Google; solo mientras el nombre está por elegir |
+| `POST` | `/auth/google/verify` | pública | Validar un access token de Google. Devuelve un JWT si la cuenta existe, o el perfil para completar el registro. Si hay una cuenta con el mismo email sin Google, la vincula, le quita la contraseña y deja el email verificado; si ese email no estaba verificado, `user.name_required` indica que el dueño debe elegir su nombre (y `profile` trae el de Google) |
 | `POST` | `/auth/google/register` | pública | Crear la cuenta de un usuario nuevo de Google, con el nombre que elige |
 | `GET` | `/users/{user_id}` | en el handler: solo la propia cuenta, o cualquiera para un `admin` | El perfil de una cuenta |
 | `GET` | `/users/{user_id}/events` | en el handler: solo la propia cuenta | Los eventos en los que participa. Con `scope=all`, también los que organiza (incluso en `creation`), con su rol y el estado personal; un `admin` puede pedirlo sobre otra cuenta |

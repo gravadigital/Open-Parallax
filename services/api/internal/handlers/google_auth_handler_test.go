@@ -119,9 +119,9 @@ func TestResolveUser_SameIdentityLinkedByAConcurrentSignIn(t *testing.T) {
 		existing := participant.NewParticipant("Existing", "Person", "existing@example.com")
 		userRepo.addUser(existing)
 		// The conditional write finds the identity already stored by the other request.
-		userRepo.linkGoogleIdentityFn = func(u *participant.User, googleID string) (bool, error) {
+		userRepo.linkGoogleIdentityFn = func(u *participant.User, googleID string) (postgres.GoogleLink, error) {
 			u.GoogleID = &googleID
-			return false, postgres.ErrGoogleIdentityAlreadyLinked
+			return postgres.GoogleLink{}, postgres.ErrGoogleIdentityAlreadyLinked
 		}
 
 		profile := &GoogleProfile{GoogleID: "g-same", Email: "existing@example.com", Name: "Existing"}
@@ -135,10 +135,10 @@ func TestResolveUser_SameIdentityLinkedByAConcurrentSignIn(t *testing.T) {
 		userRepo := newMockUserRepository()
 		existing := participant.NewParticipant("Existing", "Person", "existing@example.com")
 		userRepo.addUser(existing)
-		userRepo.linkGoogleIdentityFn = func(u *participant.User, googleID string) (bool, error) {
+		userRepo.linkGoogleIdentityFn = func(u *participant.User, googleID string) (postgres.GoogleLink, error) {
 			other := "g-other"
 			u.GoogleID = &other
-			return false, postgres.ErrGoogleIdentityAlreadyLinked
+			return postgres.GoogleLink{}, postgres.ErrGoogleIdentityAlreadyLinked
 		}
 
 		profile := &GoogleProfile{GoogleID: "g-late", Email: "existing@example.com", Name: "Existing"}

@@ -255,7 +255,9 @@ type mockUserRepository struct {
 	usernameExistsFn   func(username string) (bool, error)
 	createErr          error
 	// linkGoogleIdentityFn replaces LinkGoogleIdentity, to simulate a concurrent link.
-	linkGoogleIdentityFn func(u *participant.User, googleID string) (bool, error)
+	linkGoogleIdentityFn func(u *participant.User, googleID string) (postgres.GoogleLink, error)
+	// choosePendingNameErr fails every ChoosePendingName with an internal error.
+	choosePendingNameErr error
 	// getByEmailFn replaces GetByEmail (getByEmail is the default), to hold or fail the lookup.
 	getByEmailFn func(email string) (*participant.User, error)
 	// saveResetTokenErr fails every SavePasswordResetToken.
@@ -355,26 +357,54 @@ func (m *mockUserRepository) GetByGoogleID(googleID string) (*participant.User, 
 }
 
 // LinkGoogleIdentity mirrors the real conditional write: it links and removes the password only
-// when the account has no Google identity yet (GAR-18).
-func (m *mockUserRepository) LinkGoogleIdentity(userID uuid.UUID, googleID string, now time.Time) (bool, error) {
+// when the account has no Google identity yet, and leaves the name to choose when the email was not
+// verified (GAR-18, ACC-16).
+func (m *mockUserRepository) LinkGoogleIdentity(userID uuid.UUID, googleID string, now time.Time) (postgres.GoogleLink, error) {
 	u, ok := m.users[userID.String()]
 	if !ok {
-		return false, errors.New("user not found")
+		return postgres.GoogleLink{}, errors.New("user not found")
 	}
 	if m.linkGoogleIdentityFn != nil {
 		return m.linkGoogleIdentityFn(u, googleID)
 	}
 	if u.GoogleID != nil {
-		return false, postgres.ErrGoogleIdentityAlreadyLinked
+		return postgres.GoogleLink{}, postgres.ErrGoogleIdentityAlreadyLinked
 	}
-	removed := u.PasswordHash != nil && *u.PasswordHash != ""
+	link := postgres.GoogleLink{
+		PasswordRemoved: u.PasswordHash != nil && *u.PasswordHash != "",
+		NamePending:     u.EmailVerifiedAt == nil,
+	}
 	u.GoogleID = &googleID
 	u.PasswordHash = nil
 	if u.EmailVerifiedAt == nil {
 		u.EmailVerifiedAt = &now
 	}
+	u.NamePending = link.NamePending
 	u.SessionsValidFrom = &now
-	return removed, nil
+	return link, nil
+}
+
+// ChoosePendingName mirrors the real repository: only an account with its name to choose takes it,
+// and only if no other account has it (ACC-16, ACC-11, ACC-E30).
+func (m *mockUserRepository) ChoosePendingName(userID uuid.UUID, name string) error {
+	if m.choosePendingNameErr != nil {
+		return m.choosePendingNameErr
+	}
+	u, ok := m.users[userID.String()]
+	if !ok {
+		return postgres.ErrUserNotFound
+	}
+	if !u.NamePending {
+		return postgres.ErrNameNotPending
+	}
+	for _, other := range m.users {
+		if other.ID != u.ID && other.Name == name {
+			return postgres.ErrUsernameAlreadyExists
+		}
+	}
+	u.Name = name
+	u.NamePending = false
+	return nil
 }
 
 func (m *mockUserRepository) GetEventParticipants(eventID string) ([]*participant.UserWithEventRole, error) {

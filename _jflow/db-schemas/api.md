@@ -74,6 +74,7 @@ Table users {
   email_verification_expires_at timestamptz [note: 'vencimiento del token de verificación']
   email_verification_sent_at timestamptz [note: 'último envío de verificación']
   sessions_valid_from timestamptz [note: 'sesiones válidas desde (INV-15)']
+  name_pending boolean [not null, default: false, note: 'nombre por elegir (ACC-16)']
   created_at timestamptz
   updated_at timestamptz
   Note: 'Entidad: Usuario'
@@ -267,6 +268,10 @@ the stored one: `adjustment_magnitude = 3` becomes the recommended n (VOT-04); t
 become 0.70 and 0.45; `non_evaluator_penalty = 10` becomes max(10, 2·n) with the n that stays. The column comment of
 `attachments_per_evaluator` no longer names the bound of 2·log₂k, and the diagnostic view `system_validation` rates m
 against the bounds of VOT-04 (`OPTIMAL` from min(8, k − 1), `ACCEPTABLE` from min(3, k − 1), `optimal_m` = min(8, k − 1)).
+
+Migration 035 (#719) adds `users.name_pending`, false in every existing account, also those already linked to Google
+(DEC-41, 719-AC-01): linking Google sets it when the email was not verified (GAR-18) and choosing the name clears it
+(ACC-16).
 
 ## Constraints DBML does not express
 

@@ -2,7 +2,7 @@ openapi: 3.0.3
 
 info:
   title: OpenParallax API
-  version: 1.20.0
+  version: 1.21.0
   description: |
     API de OpenParallax, plataforma de asignación de recursos escasos por revisión distribuida entre pares.
 
@@ -181,7 +181,7 @@ paths:
   /api/v1/users/authenticate:
     post:
       operationId: authenticateUser
-      x-requirements: [ACC-02]
+      x-requirements: [ACC-02, ACC-16]
       x-origin: '#643'
       tags: [participant]
       summary: Login
@@ -421,10 +421,63 @@ paths:
           description: '`EMAIL_DISABLED` — el envío de emails está deshabilitado; no se envía nada'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
 
+  /api/v1/users/name:
+    post:
+      operationId: chooseAccountName
+      x-requirements: [ACC-16, ACC-11, GAR-26]
+      x-origin: '#719'
+      tags: [participant]
+      summary: Elegir el nombre de una cuenta recuperada con Google
+      description: |
+        La cuenta de la sesión, recuperada con Google cuando su email no estaba verificado, elige su
+        nombre (ACC-16). Como al crear una cuenta con Google, no puede ser el de otra cuenta (ACC-11);
+        puede ser el que la cuenta ya tenía. Se guarda bajo el bloqueo del nombre (GAR-26). No cambia
+        las sesiones (DEC-18).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username]
+              properties:
+                username:
+                  type: string
+                  minLength: 2
+                  maxLength: 100
+                  description: Sin tabulaciones ni saltos de línea
+      responses:
+        '200':
+          description: Nombre elegido
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user: { $ref: '#/components/schemas/UserSummary' }
+        '400':
+          x-failure: [ACC-E1]
+          description: '`INVALID_PAYLOAD`, con el detalle'
+          content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
+        '401':
+          $ref: '#/components/responses/MiddlewareUnauthorized'
+          x-failure: [ACC-E13]
+        '409':
+          x-failure: [ACC-E11, ACC-E30]
+          description: |
+            `USERNAME_ALREADY_EXISTS` (el nombre ya lo usa otra cuenta, también una que lo elige con
+            Google al mismo tiempo); `NAME_NOT_PENDING` (la cuenta no tiene el nombre por elegir). El
+            nombre no cambia.
+          content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
+        '500':
+          x-failure: [ACC-E14]
+          description: '`DB_ERROR`'
+          content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
+
   /api/v1/auth/google/verify:
     post:
       operationId: verifyGoogleToken
-      x-requirements: [ACC-03, ACC-04, ACC-12, ACC-15, GAR-18, INV-15]
+      x-requirements: [ACC-03, ACC-04, ACC-12, ACC-15, ACC-16, GAR-18, INV-15]
       x-origin: '#639'
       tags: [participant]
       summary: Verificar token de Google
@@ -444,6 +497,11 @@ paths:
         misma escritura marca el email verificado (ACC-15) e invalida las sesiones emitidas antes
         (INV-15); la sesión que devuelve esta respuesta vale. Si la cuenta del email ya tiene
         otra identidad de Google, responde `409` (ACC-E16).
+
+        Si el email no estaba verificado antes de vincularlo, la misma escritura deja el nombre de
+        la cuenta por elegir (ACC-16, GAR-18): `user.name_required` es `true` y `profile` trae el
+        nombre de Google para proponerlo. Mientras el dueño no lo elija (`chooseAccountName`),
+        cada entrada vuelve a responder `name_required: true`.
       security: []
       requestBody:
         required: true
@@ -473,9 +531,20 @@ paths:
                           email: { type: string, format: email }
                           username: { type: string, description: Mapea a User.Name }
                           email_verified: { type: boolean }
+                          name_required:
+                            type: boolean
+                            x-origin: '#719'
+                            description: El nombre de la cuenta está por elegir (ACC-16); la web no muestra el actual y lo pide antes de entrar
                       password_removed:
                         type: boolean
-                        description: Esta entrada vinculó la cuenta por su email y le borró la contraseña (ACC-04); la web lo avisa (ACC-12)
+                        description: Esta entrada vinculó la cuenta por su email y le borró la contraseña (ACC-04); la web lo avisa (ACC-12), después de que se elija el nombre si está por elegir
+                      profile:
+                        type: object
+                        x-origin: '#719'
+                        description: Solo con `user.name_required` en `true`
+                        properties:
+                          email: { type: string, format: email }
+                          suggested_name: { type: string, description: El nombre de Google, para proponerlo }
                   - type: object
                     title: Usuario nuevo
                     properties:
@@ -2862,6 +2931,10 @@ components:
         email_verified:
           type: boolean
           description: 'Si la cuenta verificó su email (DEC-16). Lo devuelven crear la cuenta e iniciar sesión; no la consulta de un usuario'
+        name_required:
+          type: boolean
+          x-origin: '#719'
+          description: 'La cuenta se recuperó con Google con el email sin verificar y su dueño todavía no eligió el nombre (ACC-16): la web lo pide antes de entrar, con `chooseAccountName`. Lo devuelven crear la cuenta, iniciar sesión y elegir el nombre; no la consulta de un usuario'
 
     EventListItem:
       type: object

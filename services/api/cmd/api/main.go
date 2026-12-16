@@ -151,6 +151,7 @@ func main() {
 		usersProtected.Use(auth.JWTAuthMiddleware())
 		{
 			usersProtected.POST("/verification-email", verificationLimiter.Middleware(), userHandler.ResendEmailVerification) // Another verification link (ACC-14)
+			usersProtected.POST("/name", userHandler.ChooseName)                                                              // Choose the name of an account recovered with Google (ACC-16)
 			usersProtected.GET("/:user_id", userHandler.GetUser)
 			usersProtected.GET("/:user_id/events", userHandler.GetUserEvents) // Get events where user participates
 		}

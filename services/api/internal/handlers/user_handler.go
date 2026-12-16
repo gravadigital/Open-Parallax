@@ -75,6 +75,9 @@ func userPayload(u *participant.User) gin.H {
 		"role":           u.Role.String(),
 		"created_at":     u.CreatedAt,
 		"email_verified": u.IsEmailVerified(),
+		// The account was recovered with Google with its email unverified: the owner chooses the
+		// name before entering (ACC-16).
+		"name_required": u.NamePending,
 	}
 }
 
@@ -837,4 +840,68 @@ func (h *UserHandler) ResendEmailVerification(c *gin.Context) {
 
 	h.log.Info("verification email sent again", "user_id", user.ID)
 	c.JSON(http.StatusOK, gin.H{"message": "Verification email sent."})
+}
+
+// ChooseNameRequest is the body of POST /api/v1/users/name, with the same bounds as the name chosen
+// when creating an account with Google (ACC-03, ACC-E1).
+type ChooseNameRequest struct {
+	Username string `json:"username" binding:"required,min=2,max=100,excludesall=\t\n\r"`
+}
+
+// ChooseName handles POST /api/v1/users/name: the account of the session, recovered with Google
+// while its email was not verified, chooses its name (ACC-16). The name cannot be another account's
+// (ACC-11, ACC-E11, GAR-26); an account with no name to choose keeps it (ACC-E30). The session is
+// not touched: choosing the name does not change the credential (DEC-18).
+func (h *UserHandler) ChooseName(c *gin.Context) {
+	userID, err := auth.GetUserIDFromContext(c)
+	if err != nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "UNAUTHORIZED", "message": "Invalid session"})
+		return
+	}
+	var req ChooseNameRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"error":   "Invalid request payload",
+			"code":    "INVALID_PAYLOAD",
+			"details": err.Error(),
+		})
+		return
+	}
+
+	switch err := h.userRepo.ChoosePendingName(userID, req.Username); {
+	case errors.Is(err, postgres.ErrUsernameAlreadyExists):
+		c.JSON(http.StatusConflict, gin.H{
+			"error": "Username is already in use",
+			"code":  "USERNAME_ALREADY_EXISTS",
+		})
+		return
+	case errors.Is(err, postgres.ErrNameNotPending):
+		c.JSON(http.StatusConflict, gin.H{
+			"error": "The account has no name to choose",
+			"code":  "NAME_NOT_PENDING",
+		})
+		return
+	case errors.Is(err, postgres.ErrUserNotFound):
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "UNAUTHORIZED", "message": "The account of the session does not exist"})
+		return
+	case err != nil:
+		h.log.Error("failed to choose the account name", "user_id", userID, "error", err)
+		c.JSON(http.StatusInternalServerError, gin.H{
+			"error": "Failed to save the name",
+			"code":  "DB_ERROR",
+		})
+		return
+	}
+
+	user, err := h.userRepo.GetByID(userID.String())
+	if err != nil {
+		h.log.Error("failed to read the account after choosing its name", "user_id", userID, "error", err)
+		c.JSON(http.StatusInternalServerError, gin.H{
+			"error": "Failed to read the account",
+			"code":  "DB_ERROR",
+		})
+		return
+	}
+	h.log.Info("account name chosen", "user_id", userID)
+	c.JSON(http.StatusOK, gin.H{"user": userPayload(user)})
 }

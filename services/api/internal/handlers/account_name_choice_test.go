@@ -1,0 +1,204 @@
+package handlers
+
+import (
+	"errors"
+	"net/http"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/gravadigital/openparallax/api/internal/domain/participant"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// squattedAccount is an account someone registered with an email that is not theirs: a password,
+// a name they chose and the email never verified.
+func squattedAccount(t *testing.T, email string) *participant.User {
+	t.Helper()
+	u := participant.NewParticipant("Ocupante", "", email)
+	u.ID = uuid.New()
+	require.NoError(t, u.SetPassword("squatter-password"))
+	return u
+}
+
+func TestResolveUser_NameToChooseAfterTheLink(t *testing.T) {
+	t.Run("[ACC-16][GAR-18] linking an account whose email was not verified leaves its name to choose", func(t *testing.T) {
+		userRepo := newMockUserRepository()
+		userRepo.addUser(squattedAccount(t, "owner@example.com"))
+
+		res, err := resolveUser(&GoogleProfile{GoogleID: "g-owner", Email: "owner@example.com", Name: "Owner"}, userRepo)
+		require.NoError(t, err)
+		assert.True(t, res.NameRequired())
+		assert.True(t, res.PasswordRemoved)
+	})
+
+	t.Run("[ACC-16] linking an account whose email was already verified keeps its name", func(t *testing.T) {
+		userRepo := newMockUserRepository()
+		u := participant.NewParticipant("Dueña", "", "verified@example.com")
+		u.ID = uuid.New()
+		verifiedAt := time.Now().Add(-time.Hour)
+		u.EmailVerifiedAt = &verifiedAt
+		userRepo.addUser(u)
+
+		res, err := resolveUser(&GoogleProfile{GoogleID: "g-verified", Email: "verified@example.com", Name: "Google Name"}, userRepo)
+		require.NoError(t, err)
+		assert.False(t, res.NameRequired())
+		assert.Equal(t, "Dueña", res.User.Name)
+	})
+
+	t.Run("[ACC-16] an account linked earlier that has not chosen its name still has to", func(t *testing.T) {
+		userRepo := newMockUserRepository()
+		googleID := "g-back"
+		u := &participant.User{ID: uuid.New(), Name: "Ocupante", Email: "back@example.com", GoogleID: &googleID, NamePending: true}
+		userRepo.addUser(u)
+
+		res, err := resolveUser(&GoogleProfile{GoogleID: googleID, Email: "back@example.com", Name: "Owner"}, userRepo)
+		require.NoError(t, err)
+		assert.Equal(t, "existing_user", res.Status)
+		assert.True(t, res.NameRequired())
+	})
+}
+
+func TestVerifyGoogleToken_SaysTheNameIsToChoose(t *testing.T) {
+	t.Run("[ACC-16][ACC-12] the answer says the name is to choose and proposes the Google name, never the previous one", func(t *testing.T) {
+		s := newTestGoogleAuthHandlerSet()
+		s.userRepo.addUser(squattedAccount(t, "owner@example.com"))
+		s.handler.verifyToken = func(string) (*GoogleProfile, error) {
+			return &GoogleProfile{GoogleID: "g-owner", Email: "owner@example.com", Name: "Owner From Google"}, nil
+		}
+
+		w := performRequest(t, http.MethodPost, s.handler.VerifyGoogleToken, nil, "", map[string]interface{}{"token": "valid-token"})
+
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		resp := jsonBody(t, w)
+		assert.Equal(t, "existing_user", resp["status"])
+		assert.NotEmpty(t, resp["token"], "the session is issued: the name is chosen with it")
+		assert.Equal(t, true, resp["password_removed"])
+		user := resp["user"].(map[string]interface{})
+		assert.Equal(t, true, user["name_required"])
+		profile, ok := resp["profile"].(map[string]interface{})
+		require.True(t, ok, "the profile carries the name to propose")
+		assert.Equal(t, "Owner From Google", profile["suggested_name"])
+	})
+
+	t.Run("[ACC-16] an account whose email was verified enters with its name and nothing to choose", func(t *testing.T) {
+		s := newTestGoogleAuthHandlerSet()
+		u := participant.NewParticipant("Dueña", "", "verified@example.com")
+		u.ID = uuid.New()
+		verifiedAt := time.Now()
+		u.EmailVerifiedAt = &verifiedAt
+		s.userRepo.addUser(u)
+		s.handler.verifyToken = func(string) (*GoogleProfile, error) {
+			return &GoogleProfile{GoogleID: "g-verified", Email: "verified@example.com", Name: "Google Name"}, nil
+		}
+
+		w := performRequest(t, http.MethodPost, s.handler.VerifyGoogleToken, nil, "", map[string]interface{}{"token": "valid-token"})
+
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		resp := jsonBody(t, w)
+		user := resp["user"].(map[string]interface{})
+		assert.Equal(t, false, user["name_required"])
+		assert.Equal(t, "Dueña", user["username"])
+		assert.Nil(t, resp["profile"])
+	})
+}
+
+func TestAuthenticateUser_SaysTheNameIsToChoose(t *testing.T) {
+	t.Run("[ACC-16] signing in with a password defined after the link still asks for the name", func(t *testing.T) {
+		s := newTestUserHandlerSet()
+		googleID := "g-owner"
+		u := participant.NewParticipant("Ocupante", "", "owner@example.com")
+		u.GoogleID = &googleID
+		u.NamePending = true
+		require.NoError(t, u.SetPassword("owner-password"))
+		s.userRepo.addUser(u)
+
+		w := performRequest(t, http.MethodPost, s.handler.AuthenticateUser, nil, "", map[string]interface{}{"email": "owner@example.com", "password": "owner-password"})
+
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		assert.Equal(t, true, jsonBody(t, w)["user"].(map[string]interface{})["name_required"])
+	})
+}
+
+func TestChooseName(t *testing.T) {
+	pendingAccount := func(s *testUserHandlerSet) *participant.User {
+		googleID := "g-" + uuid.NewString()
+		u := &participant.User{ID: uuid.New(), Name: "Ocupante", Email: uuid.NewString() + "@example.com", GoogleID: &googleID, NamePending: true, Role: participant.RoleParticipant}
+		s.userRepo.addUser(u)
+		return u
+	}
+
+	t.Run("[ACC-16] the account of the session chooses its name and has nothing left to choose", func(t *testing.T) {
+		s := newTestUserHandlerSet()
+		u := pendingAccount(s)
+
+		w := performAuthedRequest(t, http.MethodPost, s.handler.ChooseName, nil, u.ID.String(), map[string]interface{}{"username": "Dueña Real"})
+
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		user := jsonBody(t, w)["user"].(map[string]interface{})
+		assert.Equal(t, "Dueña Real", user["name"])
+		assert.Equal(t, false, user["name_required"])
+		assert.Equal(t, "Dueña Real", u.Name)
+		assert.False(t, u.NamePending)
+	})
+
+	t.Run("[ACC-16][ACC-11] the owner may keep the name the account had: it is not another account's", func(t *testing.T) {
+		s := newTestUserHandlerSet()
+		u := pendingAccount(s)
+
+		w := performAuthedRequest(t, http.MethodPost, s.handler.ChooseName, nil, u.ID.String(), map[string]interface{}{"username": "Ocupante"})
+
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		assert.False(t, u.NamePending)
+	})
+
+	t.Run("[ACC-E11][ACC-11] a name another account uses is refused and the name stays to choose", func(t *testing.T) {
+		s := newTestUserHandlerSet()
+		u := pendingAccount(s)
+		s.userRepo.addUser(&participant.User{ID: uuid.New(), Name: "Tomado", Email: "other@example.com"})
+
+		w := performAuthedRequest(t, http.MethodPost, s.handler.ChooseName, nil, u.ID.String(), map[string]interface{}{"username": "Tomado"})
+
+		require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+		assert.Equal(t, "USERNAME_ALREADY_EXISTS", jsonBody(t, w)["code"])
+		assert.Equal(t, "Ocupante", u.Name)
+		assert.True(t, u.NamePending)
+	})
+
+	t.Run("[ACC-E30] an account with no name to choose keeps its name", func(t *testing.T) {
+		s := newTestUserHandlerSet()
+		u := participant.NewParticipant("Ana", "", "ana@example.com")
+		s.userRepo.addUser(u)
+
+		w := performAuthedRequest(t, http.MethodPost, s.handler.ChooseName, nil, u.ID.String(), map[string]interface{}{"username": "Otra"})
+
+		require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+		assert.Equal(t, "NAME_NOT_PENDING", jsonBody(t, w)["code"])
+		assert.Equal(t, "Ana", u.Name)
+	})
+
+	t.Run("[ACC-E1] a name out of its bounds is refused with the detail", func(t *testing.T) {
+		s := newTestUserHandlerSet()
+		u := pendingAccount(s)
+
+		for _, name := range []string{"", "A", "with\ttab"} {
+			w := performAuthedRequest(t, http.MethodPost, s.handler.ChooseName, nil, u.ID.String(), map[string]interface{}{"username": name})
+			require.Equal(t, http.StatusBadRequest, w.Code, name)
+			assert.Equal(t, "INVALID_PAYLOAD", jsonBody(t, w)["code"])
+		}
+		assert.True(t, u.NamePending)
+	})
+
+	t.Run("[NFR-04] an internal failure choosing the name answers a fixed message", func(t *testing.T) {
+		s := newTestUserHandlerSet()
+		u := pendingAccount(s)
+		s.userRepo.choosePendingNameErr = errors.New("pq: connection reset by peer")
+
+		w := performAuthedRequest(t, http.MethodPost, s.handler.ChooseName, nil, u.ID.String(), map[string]interface{}{"username": "Dueña"})
+
+		require.Equal(t, http.StatusInternalServerError, w.Code)
+		assert.Equal(t, "DB_ERROR", jsonBody(t, w)["code"])
+		assert.NotContains(t, w.Body.String(), "connection reset")
+	})
+}

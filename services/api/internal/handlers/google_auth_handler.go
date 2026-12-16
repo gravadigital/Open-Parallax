@@ -116,8 +116,8 @@ func (h *GoogleAuthHandler) VerifyGoogleToken(c *gin.Context) {
 			return
 		}
 
-		h.log.Info("existing google user authenticated", "user_id", resolution.User.ID)
-		c.JSON(http.StatusOK, gin.H{
+		h.log.Info("existing google user authenticated", "user_id", resolution.User.ID, "name_required", resolution.NameRequired())
+		body := gin.H{
 			"status":           "existing_user",
 			"token":            token,
 			"password_removed": resolution.PasswordRemoved,
@@ -126,8 +126,17 @@ func (h *GoogleAuthHandler) VerifyGoogleToken(c *gin.Context) {
 				"email":          resolution.User.Email,
 				"username":       resolution.User.Name,
 				"email_verified": resolution.User.IsEmailVerified(),
+				"name_required":  resolution.NameRequired(),
 			},
-		})
+		}
+		// ACC-16: the owner chooses the name before entering; the web proposes the Google one.
+		if resolution.NameRequired() {
+			body["profile"] = gin.H{
+				"email":          profile.Email,
+				"suggested_name": profile.Name,
+			}
+		}
+		c.JSON(http.StatusOK, body)
 		return
 	}
 

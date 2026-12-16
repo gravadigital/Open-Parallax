@@ -32,13 +32,13 @@ func (r Role) IsValid() bool {
 
 // User represents a system user (admin or participant)
 type User struct {
-	ID                     uuid.UUID  `json:"id" gorm:"type:uuid;primaryKey;default:uuid_generate_v4()"`
-	Name                   string     `json:"name" gorm:"not null"`
-	LastName               string     `json:"lastname" gorm:"column:lastname"`
-	Email                  string     `json:"email" gorm:"uniqueIndex;not null"`
-	PasswordHash           *string    `json:"-" gorm:"column:password_hash"`
-	GoogleID               *string    `json:"google_id,omitempty" gorm:"column:google_id;uniqueIndex"`
-	Role                   Role       `json:"role" gorm:"type:varchar(20);not null;default:'participant'"`
+	ID           uuid.UUID `json:"id" gorm:"type:uuid;primaryKey;default:uuid_generate_v4()"`
+	Name         string    `json:"name" gorm:"not null"`
+	LastName     string    `json:"lastname" gorm:"column:lastname"`
+	Email        string    `json:"email" gorm:"uniqueIndex;not null"`
+	PasswordHash *string   `json:"-" gorm:"column:password_hash"`
+	GoogleID     *string   `json:"google_id,omitempty" gorm:"column:google_id;uniqueIndex"`
+	Role         Role      `json:"role" gorm:"type:varchar(20);not null;default:'participant'"`
 	// The recovery link: only the SHA-256 hash of its token is stored (GAR-22), one per account.
 	PasswordResetTokenHash *string    `json:"-" gorm:"column:password_reset_token_hash;uniqueIndex"`
 	PasswordResetExpiresAt *time.Time `json:"-" gorm:"column:password_reset_expires_at"`
@@ -51,8 +51,11 @@ type User struct {
 	EmailVerificationSentAt    *time.Time `json:"-" gorm:"column:email_verification_sent_at"`
 	// SessionsValidFrom: a session issued before it is not valid (INV-15).
 	SessionsValidFrom *time.Time `json:"-" gorm:"column:sessions_valid_from"`
-	CreatedAt         time.Time  `json:"created_at" gorm:"autoCreateTime"`
-	UpdatedAt         time.Time  `json:"updated_at" gorm:"autoUpdateTime"`
+	// NamePending: the account was linked to Google by its email while the email was not verified,
+	// so its name was chosen by whoever registered the email; the owner chooses one (ACC-16).
+	NamePending bool      `json:"-" gorm:"column:name_pending;not null;default:false"`
+	CreatedAt   time.Time `json:"created_at" gorm:"autoCreateTime"`
+	UpdatedAt   time.Time `json:"updated_at" gorm:"autoUpdateTime"`
 }
 
 // TableName overrides the table name used by GORM

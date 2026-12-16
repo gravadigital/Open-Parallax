@@ -49,10 +49,14 @@ type UserRepository interface {
 	GetByGoogleID(googleID string) (*participant.User, error)
 	// LinkGoogleIdentity links googleID to the account and removes its password in one write, only
 	// while the account has no Google identity (ACC-04, GAR-18). It reports whether a password was
-	// removed, and returns ErrGoogleIdentityAlreadyLinked when the account already has one.
-	// The same write marks the email verified and invalidates the sessions issued before now
+	// removed and whether the name was left to choose, and returns ErrGoogleIdentityAlreadyLinked
+	// when the account already has one. The same write marks the email verified, leaves the name to
+	// choose when the email was not verified (ACC-16) and invalidates the sessions issued before now
 	// (ACC-15, INV-15).
-	LinkGoogleIdentity(userID uuid.UUID, googleID string, now time.Time) (passwordRemoved bool, err error)
+	LinkGoogleIdentity(userID uuid.UUID, googleID string, now time.Time) (GoogleLink, error)
+	// ChoosePendingName saves the name of an account that has it to choose (ACC-16), under the lock
+	// of the name (GAR-26): ErrNameNotPending, ErrUsernameAlreadyExists, ErrUserNotFound.
+	ChoosePendingName(userID uuid.UUID, name string) error
 	// CreateWithEmailVerification saves the account and its verification link, sends it with send
 	// and commits only if it was sent (GAR-21); verification nil saves the account without a link.
 	CreateWithEmailVerification(user *participant.User, verification *EmailVerification, send func() error) error

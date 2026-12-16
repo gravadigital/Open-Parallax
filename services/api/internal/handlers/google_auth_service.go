@@ -39,6 +39,12 @@ type UserResolution struct {
 	PasswordRemoved bool
 }
 
+// NameRequired tells whether the account has its name to choose before entering (ACC-16): it was
+// linked by its email while the email was not verified, now or in an earlier sign-in.
+func (r *UserResolution) NameRequired() bool {
+	return r.User != nil && r.User.NamePending
+}
+
 // ErrGoogleAuthNotConfigured is returned when GOOGLE_CLIENT_ID is not set, so
 // there is no client to check tokens against.
 var ErrGoogleAuthNotConfigured = errors.New("Google login is not configured")
@@ -185,10 +191,11 @@ func resolveUser(profile *GoogleProfile, userRepo postgres.UserRepository) (*Use
 		return nil, ErrGoogleIdentityMismatch
 	}
 
-	// 3. Link it, removing the password, verifying the email and invalidating the sessions issued
-	// before, in one conditional write (GAR-18, ACC-15, INV-15).
+	// 3. Link it, removing the password, verifying the email, leaving the name to choose if the email
+	// was not verified and invalidating the sessions issued before, in one conditional write
+	// (GAR-18, ACC-15, ACC-16, INV-15).
 	now := time.Now()
-	passwordRemoved, err := userRepo.LinkGoogleIdentity(user.ID, profile.GoogleID, now)
+	link, err := userRepo.LinkGoogleIdentity(user.ID, profile.GoogleID, now)
 	if errors.Is(err, postgres.ErrGoogleIdentityAlreadyLinked) {
 		// A simultaneous sign-in linked it first: it enters only if it linked this same identity.
 		linked, lookupErr := userRepo.GetByGoogleID(profile.GoogleID)
@@ -210,5 +217,6 @@ func resolveUser(profile *GoogleProfile, userRepo postgres.UserRepository) (*Use
 	if user.EmailVerifiedAt == nil {
 		user.EmailVerifiedAt = &now
 	}
-	return &UserResolution{Status: "existing_user", User: user, PasswordRemoved: passwordRemoved}, nil
+	user.NamePending = link.NamePending
+	return &UserResolution{Status: "existing_user", User: user, PasswordRemoved: link.PasswordRemoved}, nil
 }

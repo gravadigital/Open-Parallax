@@ -26,6 +26,25 @@ var ErrGoogleIdentityAlreadyExists = errors.New("an account with this google ide
 // already used by another account (ACC-11, ACC-E11), also one saved at the same time.
 var ErrUsernameAlreadyExists = errors.New("an account with this name already exists")
 
+// ErrNameNotPending is returned by ChoosePendingName when the account has no name to choose (ACC-E30).
+var ErrNameNotPending = errors.New("the account has no name to choose")
+
+// GoogleLink is what LinkGoogleIdentity did besides storing the identity.
+type GoogleLink struct {
+	// PasswordRemoved: the account had a password, now removed (ACC-04, ACC-12).
+	PasswordRemoved bool
+	// NamePending: the email was not verified before the link, so the name is left to choose (ACC-16).
+	NamePending bool
+}
+
+// lockAccountName serialises, within tx, every Google account that takes name (ACC-11, GAR-26).
+func lockAccountName(tx *gorm.DB, name string) error {
+	if err := tx.Exec(`SELECT pg_advisory_xact_lock(hashtextextended(?, 0))`, "account-name:"+name).Error; err != nil {
+		return fmt.Errorf("lock the account name: %w", err)
+	}
+	return nil
+}
+
 // PostgresUserRepository implements UserRepository using GORM
 type PostgresUserRepository struct {
 	db  *gorm.DB
@@ -54,8 +73,8 @@ func (r *PostgresUserRepository) Create(user *participant.User) error {
 		// it, since accounts with a password may share names: two Google registrations of the same
 		// name are serialised by a lock on the name, and the second sees the first one's account.
 		if user.GoogleID != nil {
-			if err := tx.Exec(`SELECT pg_advisory_xact_lock(hashtextextended(?, 0))`, "account-name:"+user.Name).Error; err != nil {
-				return fmt.Errorf("lock the account name: %w", err)
+			if err := lockAccountName(tx, user.Name); err != nil {
+				return err
 			}
 			var named int64
 			if err := tx.Model(&participant.User{}).Where("name = ?", user.Name).Count(&named).Error; err != nil {
@@ -188,37 +207,85 @@ func (r *PostgresUserRepository) GetByGoogleID(googleID string) (*participant.Us
 
 // LinkGoogleIdentity is a single conditional UPDATE: the row lock taken by the subquery makes a
 // simultaneous link wait, and once it commits the condition on google_id no longer holds, so only
-// one identity is ever stored, and the password, the verification of the email and the sessions
-// issued before now go with the same write (GAR-18, INV-15). The subquery returns whether the row
-// had a password before the update.
-func (r *PostgresUserRepository) LinkGoogleIdentity(userID uuid.UUID, googleID string, now time.Time) (bool, error) {
-	var hadPassword []bool
+// one identity is ever stored, and the password, the verification of the email, the name left to
+// choose and the sessions issued before now go with the same write (GAR-18, INV-15). The subquery
+// returns whether the row had a password and a verified email before the update: the name is left
+// to choose when the email was not verified (ACC-16).
+func (r *PostgresUserRepository) LinkGoogleIdentity(userID uuid.UUID, googleID string, now time.Time) (GoogleLink, error) {
+	var rows []struct {
+		HadPassword   bool
+		WasUnverified bool
+	}
 	err := r.db.Raw(`
 		UPDATE users AS u
 		SET google_id = ?, password_hash = NULL,
 		    email_verified_at = COALESCE(u.email_verified_at, ?),
 		    email_verification_token_hash = NULL, email_verification_expires_at = NULL,
+		    name_pending = (old.email_verified_at IS NULL),
 		    sessions_valid_from = ?, updated_at = NOW()
 		FROM (
-			SELECT id, (password_hash IS NOT NULL AND password_hash <> '') AS had_password
+			SELECT id, email_verified_at, (password_hash IS NOT NULL AND password_hash <> '') AS had_password
 			FROM users WHERE id = ? FOR UPDATE
 		) AS old
 		WHERE u.id = old.id AND u.google_id IS NULL
-		RETURNING old.had_password`, googleID, now, now, userID).Scan(&hadPassword).Error
+		RETURNING old.had_password AS had_password, (old.email_verified_at IS NULL) AS was_unverified`,
+		googleID, now, now, userID).Scan(&rows).Error
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == uniqueViolation {
 			// The identity was stored on this account (or another) by a simultaneous sign-in.
-			return false, ErrGoogleIdentityAlreadyLinked
+			return GoogleLink{}, ErrGoogleIdentityAlreadyLinked
 		}
 		r.log.Error("failed to link google identity", "id", userID, "error", err)
-		return false, fmt.Errorf("failed to link google identity: %w", err)
+		return GoogleLink{}, fmt.Errorf("failed to link google identity: %w", err)
 	}
-	if len(hadPassword) == 0 {
-		return false, ErrGoogleIdentityAlreadyLinked
+	if len(rows) == 0 {
+		return GoogleLink{}, ErrGoogleIdentityAlreadyLinked
 	}
-	r.log.Info("google identity linked", "id", userID, "password_removed", hadPassword[0])
-	return hadPassword[0], nil
+	link := GoogleLink{PasswordRemoved: rows[0].HadPassword, NamePending: rows[0].WasUnverified}
+	r.log.Info("google identity linked", "id", userID, "password_removed", link.PasswordRemoved, "name_pending", link.NamePending)
+	return link, nil
+}
+
+// ChoosePendingName saves the name the owner chose for an account recovered with Google whose email
+// was not verified (ACC-16). Like a Google registration (Create), it takes the lock on the name and
+// checks there that no other account uses it (ACC-11, GAR-26); the account itself may keep the name
+// it has. The account's row is locked too, so of two choices for the same account only the first
+// one is saved and the second finds no name to choose (ACC-E30).
+func (r *PostgresUserRepository) ChoosePendingName(userID uuid.UUID, name string) error {
+	err := r.db.Transaction(func(tx *gorm.DB) error {
+		if err := lockAccountName(tx, name); err != nil {
+			return err
+		}
+		var pending []bool
+		if err := tx.Raw(`SELECT name_pending FROM users WHERE id = ? FOR UPDATE`, userID).Scan(&pending).Error; err != nil {
+			return fmt.Errorf("read the account: %w", err)
+		}
+		if len(pending) == 0 {
+			return ErrUserNotFound
+		}
+		if !pending[0] {
+			return ErrNameNotPending
+		}
+		var named int64
+		if err := tx.Model(&participant.User{}).Where("name = ? AND id <> ?", name, userID).Count(&named).Error; err != nil {
+			return fmt.Errorf("failed to check username existence: %w", err)
+		}
+		if named > 0 {
+			return ErrUsernameAlreadyExists
+		}
+		return tx.Exec(`UPDATE users SET name = ?, name_pending = FALSE, updated_at = NOW() WHERE id = ?`, name, userID).Error
+	})
+	switch {
+	case errors.Is(err, ErrNameNotPending), errors.Is(err, ErrUsernameAlreadyExists), errors.Is(err, ErrUserNotFound):
+		r.log.Warn("account name not chosen", "id", userID, "reason", err)
+		return err
+	case err != nil:
+		r.log.Error("failed to choose the account name", "id", userID, "error", err)
+		return fmt.Errorf("failed to choose the account name: %w", err)
+	}
+	r.log.Info("account name chosen", "id", userID)
+	return nil
 }
 
 func (r *PostgresUserRepository) GetEventParticipants(eventID string) ([]*participant.UserWithEventRole, error) {

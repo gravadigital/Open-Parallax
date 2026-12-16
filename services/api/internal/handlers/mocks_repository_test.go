@@ -91,10 +91,6 @@ func (m *mockEventRepository) GetAll() ([]*event.Event, error) {
 	return out, nil
 }
 
-func (m *mockEventRepository) GetAllPaginated(params postgres.PaginationParams) (*postgres.PaginatedResult, error) {
-	return &postgres.PaginatedResult{}, nil
-}
-
 func (m *mockEventRepository) GetByAuthor(authorID string) ([]*event.Event, error) {
 	m.listCalls++
 	var out []*event.Event
@@ -164,11 +160,6 @@ func (m *mockEventRepository) UpdateDetails(eventID string, changes postgres.Eve
 	return e, nil
 }
 
-func (m *mockEventRepository) Delete(id string) error {
-	delete(m.events, id)
-	return nil
-}
-
 func (m *mockEventRepository) UpdateStage(eventID string, stage event.Stage) error {
 	if m.updateStageErr != nil {
 		return m.updateStageErr
@@ -201,10 +192,6 @@ func (m *mockEventRepository) UpdateEstimatedEndDate(eventID string, stage event
 	return nil
 }
 
-func (m *mockEventRepository) AddParticipant(eventID, userID string) error {
-	return m.addParticipantErr
-}
-
 func (m *mockEventRepository) AddParticipantWithRole(eventID, userID string, role event.EventParticipantRole) error {
 	if m.addParticipantErr != nil {
 		return m.addParticipantErr
@@ -231,27 +218,6 @@ func (m *mockEventRepository) RegisterParticipant(eventID, userID string) error 
 // addedParticipants lists the users AddParticipantWithRole registered in eventID, in order.
 func (m *mockEventRepository) addedParticipants(eventID string) []string {
 	return m.added[eventID]
-}
-
-func (m *mockEventRepository) GetParticipantRole(eventID, userID string) (*event.EventParticipantRole, error) {
-	return nil, fmt.Errorf("not implemented")
-}
-
-func (m *mockEventRepository) IsEventCreator(eventID, userID string) (bool, error) {
-	e, ok := m.events[eventID]
-	if !ok {
-		return false, fmt.Errorf("event not found")
-	}
-	return e.AuthorID.String() == userID, nil
-}
-
-func (m *mockEventRepository) IsEventParticipant(eventID, userID string) (bool, error) {
-	for _, e := range m.byParticipant[userID] {
-		if e.ID.String() == eventID {
-			return true, nil
-		}
-	}
-	return false, nil
 }
 
 func (m *mockEventRepository) CancelEvent(eventID string) error {
@@ -388,18 +354,6 @@ func (m *mockUserRepository) GetByGoogleID(googleID string) (*participant.User, 
 	return nil, fmt.Errorf("user not found")
 }
 
-func (m *mockUserRepository) GetAll() ([]*participant.User, error) {
-	var out []*participant.User
-	for _, u := range m.users {
-		out = append(out, u)
-	}
-	return out, nil
-}
-
-func (m *mockUserRepository) GetAllPaginated(params postgres.PaginationParams) (*postgres.PaginatedResult, error) {
-	return &postgres.PaginatedResult{}, nil
-}
-
 // LinkGoogleIdentity mirrors the real conditional write: it links and removes the password only
 // when the account has no Google identity yet (GAR-18).
 func (m *mockUserRepository) LinkGoogleIdentity(userID uuid.UUID, googleID string, now time.Time) (bool, error) {
@@ -423,20 +377,11 @@ func (m *mockUserRepository) LinkGoogleIdentity(userID uuid.UUID, googleID strin
 	return removed, nil
 }
 
-func (m *mockUserRepository) Delete(id string) error {
-	delete(m.users, id)
-	return nil
-}
-
 func (m *mockUserRepository) GetEventParticipants(eventID string) ([]*participant.UserWithEventRole, error) {
 	if m.getParticipantsErr != nil {
 		return nil, m.getParticipantsErr
 	}
 	return m.eventParticipants[eventID], nil
-}
-
-func (m *mockUserRepository) GetEventParticipantsPaginated(eventID string, params postgres.PaginationParams) (*postgres.PaginatedResult, error) {
-	return &postgres.PaginatedResult{}, nil
 }
 
 func (m *mockUserRepository) UsernameExists(username string) (bool, error) {
@@ -630,10 +575,6 @@ func (m *mockAttachmentRepository) GetByEventID(eventID string) ([]*attachment.A
 	return m.byEvent[eventID], nil
 }
 
-func (m *mockAttachmentRepository) GetByEventIDPaginated(eventID string, params postgres.PaginationParams) (*postgres.PaginatedResult, error) {
-	return &postgres.PaginatedResult{}, nil
-}
-
 // batchCall records the arguments of a batch lookup.
 type batchCall struct {
 	participantID string
@@ -661,24 +602,8 @@ func (m *mockAttachmentRepository) GetByParticipantAndEventIDs(participantID str
 	return out, nil
 }
 
-func (m *mockAttachmentRepository) Update(a *attachment.Attachment) error {
-	m.addAttachment(a)
-	return nil
-}
-
-func (m *mockAttachmentRepository) UpdatePartial(id string, updates map[string]interface{}) error {
-	return nil
-}
-
 func (m *mockAttachmentRepository) Delete(id string) error {
 	delete(m.attachments, id)
-	return nil
-}
-
-func (m *mockAttachmentRepository) UpdateVoteCount(id string, count int) error {
-	if a, ok := m.attachments[id]; ok {
-		a.VoteCount = count
-	}
 	return nil
 }
 
@@ -738,10 +663,6 @@ func (m *mockVoteRepository) GetByEventID(eventID string) ([]*vote.Vote, error) 
 	return out, nil
 }
 
-func (m *mockVoteRepository) GetByEventIDPaginated(eventID string, params postgres.PaginationParams) (*postgres.PaginatedResult, error) {
-	return &postgres.PaginatedResult{}, nil
-}
-
 func (m *mockVoteRepository) GetByVoterID(voterID string) ([]*vote.Vote, error) {
 	var out []*vote.Vote
 	for _, v := range m.votes {
@@ -750,49 +671,6 @@ func (m *mockVoteRepository) GetByVoterID(voterID string) ([]*vote.Vote, error) 
 		}
 	}
 	return out, nil
-}
-
-func (m *mockVoteRepository) GetByVoterIDPaginated(voterID string, params postgres.PaginationParams) (*postgres.PaginatedResult, error) {
-	return &postgres.PaginatedResult{}, nil
-}
-
-func (m *mockVoteRepository) GetByAttachmentID(attachmentID string) ([]*vote.Vote, error) {
-	var out []*vote.Vote
-	for _, v := range m.votes {
-		if v.AttachmentID.String() == attachmentID {
-			out = append(out, v)
-		}
-	}
-	return out, nil
-}
-
-func (m *mockVoteRepository) Update(v *vote.Vote) error {
-	for i, existing := range m.votes {
-		if existing.ID == v.ID {
-			m.votes[i] = v
-			return nil
-		}
-	}
-	return fmt.Errorf("vote not found")
-}
-
-func (m *mockVoteRepository) Delete(id string) error {
-	for i, v := range m.votes {
-		if v.ID.String() == id {
-			m.votes = append(m.votes[:i], m.votes[i+1:]...)
-			return nil
-		}
-	}
-	return nil
-}
-
-func (m *mockVoteRepository) HasVoted(eventID, voterID string) (bool, error) {
-	for _, v := range m.votes {
-		if v.EventID.String() == eventID && v.VoterID.String() == voterID {
-			return true, nil
-		}
-	}
-	return false, nil
 }
 
 func (m *mockVoteRepository) CreateAssignment(a *vote.Assignment) error {
@@ -814,10 +692,6 @@ func (m *mockVoteRepository) GetAssignmentsByEventID(eventID string) ([]*vote.As
 		}
 	}
 	return out, nil
-}
-
-func (m *mockVoteRepository) GetAssignmentsByEventIDPaginated(eventID string, params postgres.PaginationParams) (*postgres.PaginatedResult, error) {
-	return &postgres.PaginatedResult{}, nil
 }
 
 func (m *mockVoteRepository) GetAssignmentByParticipant(eventID, participantID string) (*vote.Assignment, error) {
@@ -897,11 +771,6 @@ func (m *mockVoteRepository) UpdateAssignment(a *vote.Assignment) error {
 	return nil
 }
 
-func (m *mockVoteRepository) DeleteAssignment(id string) error {
-	delete(m.assignments, id)
-	return nil
-}
-
 // ---------------------------------------------------------------------------
 // mockVotingConfigurationRepository
 // ---------------------------------------------------------------------------
@@ -924,15 +793,6 @@ func (m *mockVotingConfigurationRepository) Create(config *vote.VotingConfigurat
 	}
 	m.byEvent[config.EventID.String()] = config
 	return nil
-}
-
-func (m *mockVotingConfigurationRepository) GetByID(id string) (*vote.VotingConfiguration, error) {
-	for _, c := range m.byEvent {
-		if c.ID.String() == id {
-			return c, nil
-		}
-	}
-	return nil, fmt.Errorf("config not found")
 }
 
 func (m *mockVotingConfigurationRepository) GetByEventID(eventID string) (*vote.VotingConfiguration, error) {
@@ -991,15 +851,6 @@ func (m *mockVotingResultsRepository) Create(results *vote.VotingResults) error 
 	return nil
 }
 
-func (m *mockVotingResultsRepository) GetByID(id string) (*vote.VotingResults, error) {
-	for _, r := range m.byEvent {
-		if r.ID.String() == id {
-			return r, nil
-		}
-	}
-	return nil, fmt.Errorf("results not found")
-}
-
 func (m *mockVotingResultsRepository) GetByEventID(eventID string) (*vote.VotingResults, error) {
 	if m.getErr != nil {
 		return nil, m.getErr
@@ -1031,19 +882,6 @@ func (m *mockVotingResultsRepository) Update(results *vote.VotingResults) error 
 	}
 	m.byEvent[results.EventID.String()] = results
 	return nil
-}
-
-func (m *mockVotingResultsRepository) Delete(eventID string) error {
-	delete(m.byEvent, eventID)
-	return nil
-}
-
-func (m *mockVotingResultsRepository) GetRankingByEvent(eventID string) ([]vote.AttachmentResult, error) {
-	r, ok := m.byEvent[eventID]
-	if !ok {
-		return nil, fmt.Errorf("not found")
-	}
-	return r.GlobalRanking, nil
 }
 
 // ---------------------------------------------------------------------------

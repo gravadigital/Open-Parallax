@@ -9,10 +9,8 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
-	"github.com/gravadigital/openparallax/api/internal/domain/attachment"
 	"github.com/gravadigital/openparallax/api/internal/domain/event"
 	"github.com/gravadigital/openparallax/api/internal/domain/participant"
-	"github.com/gravadigital/openparallax/api/internal/domain/vote"
 	"github.com/gravadigital/openparallax/api/internal/logger"
 )
 
@@ -216,52 +214,6 @@ func (r *PostgresEventRepository) UpdateEstimatedEndDate(eventID string, stage e
 	}
 
 	r.log.Info("estimated end date updated", "event_id", eventID, "stage", stage.String())
-	return nil
-}
-
-func (r *PostgresEventRepository) AddParticipant(eventID, userID string) error {
-	r.log.Debug("adding participant to event", "event_id", eventID, "user_id", userID)
-
-	eventUUID, err := uuid.Parse(eventID)
-	if err != nil {
-		r.log.Error("invalid event ID format", "event_id", eventID, "error", err)
-		return errors.New("invalid event ID format")
-	}
-
-	userUUID, err := uuid.Parse(userID)
-	if err != nil {
-		r.log.Error("invalid user ID format", "user_id", userID, "error", err)
-		return errors.New("invalid user ID format")
-	}
-
-	// Verify event exists
-	var evt event.Event
-	if err := r.db.First(&evt, eventUUID).Error; err != nil {
-		r.log.Error("event not found for participant addition", "event_id", eventID, "error", err)
-		return errors.New("event not found")
-	}
-
-	// Verify user exists
-	var user participant.User
-	if err := r.db.First(&user, userUUID).Error; err != nil {
-		r.log.Error("user not found for participant addition", "user_id", userID, "error", err)
-		return errors.New("user not found")
-	}
-
-	// Insert directly into event_participants junction table
-	// Use raw SQL to avoid GORM association issues
-	query := `
-		INSERT INTO event_participants (event_id, user_id, joined_at)
-		VALUES ($1, $2, NOW())
-		ON CONFLICT (event_id, user_id) DO NOTHING
-	`
-
-	if err := r.db.Exec(query, eventUUID, userUUID).Error; err != nil {
-		r.log.Error("failed to add participant to event", "event_id", eventID, "user_id", userID, "error", err)
-		return err
-	}
-
-	r.log.Info("participant added to event successfully", "event_id", eventID, "user_id", userID)
 	return nil
 }
 
@@ -483,146 +435,6 @@ func (r *PostgresEventRepository) UpdateDetails(eventID string, changes EventCha
 	return &updated, nil
 }
 
-func (r *PostgresEventRepository) Delete(id string) error {
-	r.log.Debug("deleting event", "event_id", id)
-
-	eventID, err := uuid.Parse(id)
-	if err != nil {
-		r.log.Error("invalid event ID format", "event_id", id, "error", err)
-		return errors.New("invalid event ID format")
-	}
-
-	// Start a transaction for safe deletion
-	tx := r.db.Begin()
-	if tx.Error != nil {
-		r.log.Error("failed to start transaction for event deletion", "event_id", id, "error", tx.Error)
-		return fmt.Errorf("failed to start transaction: %w", tx.Error)
-	}
-
-	// Check if event exists
-	var event event.Event
-	if err := tx.First(&event, eventID).Error; err != nil {
-		tx.Rollback()
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			r.log.Warn("attempted to delete non-existent event", "event_id", id)
-			return errors.New("event not found")
-		}
-		r.log.Error("failed to check event existence for deletion", "event_id", id, "error", err)
-		return fmt.Errorf("failed to check event existence: %w", err)
-	}
-
-	// Delete related data first (in correct order due to foreign key constraints)
-	// 1. Delete voting results
-	if err := tx.Where("event_id = ?", eventID).Delete(&vote.VotingResults{}).Error; err != nil {
-		tx.Rollback()
-		r.log.Error("failed to delete voting results", "event_id", id, "error", err)
-		return fmt.Errorf("failed to delete voting results: %w", err)
-	}
-
-	// 2. Delete voting configurations
-	if err := tx.Where("event_id = ?", eventID).Delete(&vote.VotingConfiguration{}).Error; err != nil {
-		tx.Rollback()
-		r.log.Error("failed to delete voting configuration", "event_id", id, "error", err)
-		return fmt.Errorf("failed to delete voting configuration: %w", err)
-	}
-
-	// 3. Delete votes
-	if err := tx.Where("event_id = ?", eventID).Delete(&vote.Vote{}).Error; err != nil {
-		tx.Rollback()
-		r.log.Error("failed to delete votes", "event_id", id, "error", err)
-		return fmt.Errorf("failed to delete votes: %w", err)
-	}
-
-	// 4. Delete assignments
-	if err := tx.Where("event_id = ?", eventID).Delete(&vote.Assignment{}).Error; err != nil {
-		tx.Rollback()
-		r.log.Error("failed to delete assignments", "event_id", id, "error", err)
-		return fmt.Errorf("failed to delete assignments: %w", err)
-	}
-
-	// 5. Delete attachments
-	if err := tx.Where("event_id = ?", eventID).Delete(&attachment.Attachment{}).Error; err != nil {
-		tx.Rollback()
-		r.log.Error("failed to delete attachments", "event_id", id, "error", err)
-		return fmt.Errorf("failed to delete attachments: %w", err)
-	}
-
-	// 6. Remove participant associations
-	if err := tx.Model(&event).Association("Participants").Clear(); err != nil {
-		tx.Rollback()
-		r.log.Error("failed to clear participant associations", "event_id", id, "error", err)
-		return fmt.Errorf("failed to clear participant associations: %w", err)
-	}
-
-	// 7. Finally delete the event
-	if err := tx.Delete(&event).Error; err != nil {
-		tx.Rollback()
-		r.log.Error("failed to delete event", "event_id", id, "error", err)
-		return fmt.Errorf("failed to delete event: %w", err)
-	}
-
-	// Commit the transaction
-	if err := tx.Commit().Error; err != nil {
-		r.log.Error("failed to commit event deletion transaction", "event_id", id, "error", err)
-		return fmt.Errorf("failed to commit transaction: %w", err)
-	}
-
-	r.log.Info("event deleted successfully", "event_id", id, "name", event.Name)
-	return nil
-}
-
-func (r *PostgresEventRepository) GetAllPaginated(params PaginationParams) (*PaginatedResult, error) {
-	r.log.Debug("retrieving events with pagination", "page", params.Page, "page_size", params.PageSize)
-
-	// Set default values
-	if params.Page <= 0 {
-		params.Page = 1
-	}
-	if params.PageSize <= 0 {
-		params.PageSize = 10
-	}
-	if params.PageSize > 100 {
-		params.PageSize = 100 // Maximum page size limit
-	}
-
-	offset := (params.Page - 1) * params.PageSize
-
-	// Get total count
-	var total int64
-	if err := r.db.Model(&event.Event{}).Count(&total).Error; err != nil {
-		r.log.Error("failed to count events", "error", err)
-		return nil, fmt.Errorf("failed to count events: %w", err)
-	}
-
-	// Get paginated events
-	var events []*event.Event
-	if err := r.db.Offset(offset).Limit(params.PageSize).
-		Order("created_at DESC").
-		Find(&events).Error; err != nil {
-		r.log.Error("failed to retrieve paginated events", "error", err)
-		return nil, fmt.Errorf("failed to retrieve paginated events: %w", err)
-	}
-
-	totalPages := int((total + int64(params.PageSize) - 1) / int64(params.PageSize))
-
-	result := &PaginatedResult{
-		Data:       events,
-		Total:      total,
-		Page:       params.Page,
-		PageSize:   params.PageSize,
-		TotalPages: totalPages,
-	}
-
-	r.log.Debug("paginated events retrieved successfully",
-		"page", params.Page,
-		"page_size", params.PageSize,
-		"total", total,
-		"total_pages", totalPages,
-		"returned_count", len(events))
-
-	return result, nil
-}
-
 // AddParticipantWithRole adds a participant to an event with a specific role
 func (r *PostgresEventRepository) AddParticipantWithRole(eventID, userID string, role event.EventParticipantRole) error {
 	r.log.Debug("adding participant with role to event", "event_id", eventID, "user_id", userID, "role", role)
@@ -667,55 +479,6 @@ func (r *PostgresEventRepository) AddParticipantWithRole(eventID, userID string,
 
 	r.log.Info("participant added to event with role", "event_id", eventID, "user_id", userID, "role", role)
 	return nil
-}
-
-// GetParticipantRole gets the role of a user in a specific event
-func (r *PostgresEventRepository) GetParticipantRole(eventID, userID string) (*event.EventParticipantRole, error) {
-	r.log.Debug("getting participant role", "event_id", eventID, "user_id", userID)
-
-	eventUUID, err := uuid.Parse(eventID)
-	if err != nil {
-		return nil, errors.New("invalid event ID format")
-	}
-
-	userUUID, err := uuid.Parse(userID)
-	if err != nil {
-		return nil, errors.New("invalid user ID format")
-	}
-
-	var roleStr string
-	query := `SELECT role FROM event_participants WHERE event_id = $1 AND user_id = $2`
-
-	if err := r.db.Raw(query, eventUUID, userUUID).Scan(&roleStr).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, errors.New("participant not found in event")
-		}
-		return nil, err
-	}
-
-	role := event.EventParticipantRole(roleStr)
-	return &role, nil
-}
-
-// IsEventCreator checks if a user is the creator of an event
-func (r *PostgresEventRepository) IsEventCreator(eventID, userID string) (bool, error) {
-	role, err := r.GetParticipantRole(eventID, userID)
-	if err != nil {
-		return false, err
-	}
-	return *role == event.RoleCreator, nil
-}
-
-// IsEventParticipant checks if a user is a participant (any role) in an event
-func (r *PostgresEventRepository) IsEventParticipant(eventID, userID string) (bool, error) {
-	_, err := r.GetParticipantRole(eventID, userID)
-	if err != nil {
-		if err.Error() == "participant not found in event" {
-			return false, nil
-		}
-		return false, err
-	}
-	return true, nil
 }
 
 // PauseEvent toggles the is_paused field of an event under the event row's lock, so it waits for a

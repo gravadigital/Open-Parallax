@@ -81,7 +81,7 @@ func testRecoveredAccountChoosesItsName(t *testing.T) {
 }
 
 func testVerifiedAccountKeepsItsName(t *testing.T) {
-	owner := participantSignUp(t, "Duena Verificada")
+	owner := participantSignUp(t, "Verificada")
 	token := "e2e:" + unique("google-verified") + ":" + owner.Email + ":" + unique("Otro Nombre")
 
 	r := do(t, http.MethodPost, "/api/v1/auth/google/verify", "", map[string]any{"token": token})
@@ -89,7 +89,7 @@ func testVerifiedAccountKeepsItsName(t *testing.T) {
 	if required, _ := field(r.Body, "user", "name_required").(bool); required {
 		t.Fatalf("google verify: the account was the owner's, nothing to choose; got %s", r.Raw)
 	}
-	if str(r.Body, "user", "username") != "Duena Verificada" {
+	if str(r.Body, "user", "username") != "Verificada" {
 		t.Fatalf("google verify: want the account's own name, got %s", r.Raw)
 	}
 }

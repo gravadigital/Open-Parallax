@@ -1,49 +1,12 @@
 package auth
 
 import (
-	"fmt"
-
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/gravadigital/openparallax/api/internal/domain/event"
 	"github.com/gravadigital/openparallax/api/internal/domain/participant"
 	"github.com/gravadigital/openparallax/api/internal/storage/postgres"
 )
-
-// RequireRole is a middleware that checks if the user has one of the required roles
-func RequireRole(roles ...participant.Role) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		userRole, err := GetUserRoleFromContext(c)
-		if err != nil {
-			c.JSON(401, gin.H{
-				"error":   "UNAUTHORIZED",
-				"message": "User role not found in context",
-			})
-			c.Abort()
-			return
-		}
-
-		// Check if user has one of the required roles
-		hasRole := false
-		for _, role := range roles {
-			if userRole == role {
-				hasRole = true
-				break
-			}
-		}
-
-		if !hasRole {
-			c.JSON(403, gin.H{
-				"error":   "FORBIDDEN",
-				"message": fmt.Sprintf("This action requires one of the following roles: %v", roles),
-			})
-			c.Abort()
-			return
-		}
-
-		c.Next()
-	}
-}
 
 // RespondEventNotFound writes the 404 shared by a missing event and one in creation that the
 // caller may not see, so both answer byte for byte the same (EVE-E22).

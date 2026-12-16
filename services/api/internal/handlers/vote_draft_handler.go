@@ -55,11 +55,8 @@ func (h *VoteDraftHandler) SaveDraft(c *gin.Context) {
 		return
 	}
 
-	participantID, err := uuid.Parse(participantIDStr)
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid participant_id", "code": "INVALID_PARTICIPANT_ID"})
-		return
-	}
+	// RequireWellFormedIDs already refused a missing or malformed participant id (INS-E18).
+	participantID := uuid.MustParse(participantIDStr)
 
 	// Only the participant themselves reaches this handler: RequireSelfParticipant rejects
 	// anyone else, the event author and admins included (INS-E18).
@@ -143,11 +140,8 @@ func (h *VoteDraftHandler) GetDraft(c *gin.Context) {
 		return
 	}
 
-	participantID, err := uuid.Parse(participantIDStr)
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid participant_id", "code": "INVALID_PARTICIPANT_ID"})
-		return
-	}
+	// RequireWellFormedIDs already refused a missing or malformed participant id (INS-E18).
+	participantID := uuid.MustParse(participantIDStr)
 
 	// Get the assignment to resolve its ID
 	assignment, err := h.voteRepo.GetAssignmentByParticipant(eventIDStr, participantIDStr)

@@ -107,8 +107,7 @@ const EventResults: React.FC<EventResultsProps> = ({
     return <p className="vt-event-results__message">{t('errors.RESULTS_NOT_CALCULATED')}</p>;
   }
 
-  const { podium, rest, unevaluated, excluded } = splitResults(state.results.adjusted_ranking);
-  const allEntries = [...podium, ...rest];
+  const { ranked: allEntries, unevaluated, excluded } = splitResults(state.results.adjusted_ranking);
   const own =
     currentUserId !== null
       ? allEntries.find((entry) => entry.participant_id === currentUserId && entry.adjustment_reason)
@@ -161,12 +160,12 @@ const EventResults: React.FC<EventResultsProps> = ({
         <p className="vt-event-results__message">{t('results.noPositions')}</p>
       ) : (
         <ol className="vt-event-results__list" aria-label={t('results.rankingFinal')}>
-          {allEntries.map((entry, index) => {
-            const position = index + 1;
+          {allEntries.map((entry) => {
+            // The place in G′, shared by the proposals that share it (RES-14).
             const isYou = currentUserId !== null && entry.participant_id === currentUserId;
             return (
               <li key={entry.attachment_id} className={`vt-event-results__item${isYou ? ' vt-event-results__item--you' : ''}`}>
-                <span className="vt-event-results__position">{position}</span>
+                <span className="vt-event-results__position">{entry.adjusted_rank}</span>
                 <span className="vt-event-results__name">
                   {entry.participant_name || '—'}
                   {isYou && (

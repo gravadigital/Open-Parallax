@@ -1064,13 +1064,6 @@ export const en: Catalog = {
     more: 'More options',
   },
   results: {
-    podium: 'Podium',
-    place: 'Place {position}',
-    position: 'Position',
-    participant: 'Participant',
-    proposal: 'Proposal',
-    score: 'Score',
-    ranking: 'Full ranking',
     rankingFinal: 'Final ranking',
     stats: '{participants} participants · {evaluations}',
     statsParticipants: '{participants} participants',

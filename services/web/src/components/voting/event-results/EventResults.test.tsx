@@ -61,6 +61,28 @@ describe('EventResults', () => {
     expect(onLoaded).toHaveBeenCalledWith(results);
   });
 
+  it('[RES-14] muestra la posición de cada propuesta en G′, la misma para las que la comparten', async () => {
+    getResults.mockResolvedValue({
+      ...results,
+      adjusted_ranking: [
+        r('a-1', 'u-1', 'Ana Pérez', 'afiche.pdf', 1, 3),
+        r('a-2', 'u-2', 'Bruno Ríos', 'sol.png', 0.5, 1),
+        r('a-3', 'u-3', 'Carla Méndez', 'luna.pdf', 0.5, 1),
+        r('a-4', 'u-4', 'Diego Sosa', 'mar.jpg', 0, 4),
+      ],
+    });
+    renderWithProviders(<EventResults eventId="e-1" currentUserId={null} />);
+    const ranking = await screen.findByRole('list', { name: 'Ranking final' });
+    const items = within(ranking).getAllByRole('listitem');
+    expect(items.map((li) => li.querySelector('.vt-event-results__position')?.textContent)).toEqual(['1', '1', '3', '4']);
+    expect(items.map((li) => within(li).getByText(/Ríos|Méndez|Pérez|Sosa/).textContent)).toEqual([
+      'Bruno Ríos',
+      'Carla Méndez',
+      'Ana Pérez',
+      'Diego Sosa',
+    ]);
+  });
+
   it('muestra aparte, sin posición, las propuestas sin evaluaciones', async () => {
     const none: AttachmentResult = {
       ...r('a-9', 'u-1', 'Ana Pérez', 'nube.pdf', 0, 0),

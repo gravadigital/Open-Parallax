@@ -1064,13 +1064,6 @@ export const es = {
     more: 'Más opciones',
   },
   results: {
-    podium: 'Podio',
-    place: 'Puesto {position}',
-    position: 'Posición',
-    participant: 'Participante',
-    proposal: 'Propuesta',
-    score: 'Puntaje',
-    ranking: 'Ranking completo',
     rankingFinal: 'Ranking final',
     stats: '{participants} participantes · {evaluations}',
     statsParticipants: '{participants} participantes',

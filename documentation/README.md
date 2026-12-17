@@ -44,8 +44,9 @@ The core of the product is an implementation of **Merrifield & Saari (2009)**, *
 without tears: a distributed approach to peer review*, with a Modified Borda Count. In short:
 
 1. Each participant receives `m` proposals to evaluate — never their own.
-2. They rank them, 1 being the best. The ranks are combined into a global ranking.
-3. Each evaluator gets a quality score: how close their ranking was to the consensus.
+2. They rank them, 1 being the best. The ranks are combined into a consensus.
+3. Each evaluator gets a quality score: how close their ranking was to the consensus of the
+   others. The global ranking is computed again without the poorest evaluators.
 4. Good evaluators see their own proposal move up; poor ones, down.
 
 The fourth step is what makes the model work: evaluating carelessly costs you. The details are

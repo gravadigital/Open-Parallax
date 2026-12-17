@@ -102,15 +102,22 @@ lasts: the new one replaces the previous one whole.
 
 From all the complete rankings, OpenParallax computes:
 
+- **Each evaluator's quality**, between 0 and 1: how closely their ranking matched the consensus
+  of the others, computed without their own votes, over the proposals they were given (when two
+  of those proposals tie in that consensus, the order the evaluator gave them costs nothing). The
+  votes of someone who did not complete their ranking are discarded.
 - **The global ranking**, by Modified Borda Count: each proposal scores by the positions it
-  received, normalised to `[0, 1]`. Ties are broken by id, so the same votes always give the
-  same order.
-- **Each evaluator's quality**, between 0 and 1: how closely their ranking matched the global
-  one, over the proposals they were given. The votes of someone who did not complete their
-  ranking are discarded.
+  received, normalised to `[0, 1]`. The votes of the evaluators whose quality is at or below the
+  bad threshold are left out and the ranking is computed once more without them; a proposal whose
+  votes all come from such evaluators keeps them. Proposals with the same score share their
+  position (1, 2, 2, 4): neither the id nor the number of votes breaks a tie.
 - **The adjusted ranking**, the official one: the proposal of each good evaluator moves up by
   `n` positions, that of each poor evaluator moves down by `n`, and that of each participant who
-  did not rank receives the sanction.
+  did not rank receives the sanction. Proposals that share their position in the global ranking
+  and move the same keep sharing it.
+
+Results already stored are never recalculated on their own: the calculation above applies to the
+events that reach results and to every recalculation by the event's creator or an administrator.
 
 The public sees the adjusted ranking, only the proposals with a position; each participant sees
 the adjustment of their own proposal, and the event's creator and administrators see all of them,

@@ -115,7 +115,12 @@ al superarlo responden `429 TOO_MANY_REQUESTS`.
 | `GET` | `/events/{event_id}/voting-statistics` | autor | El avance de la votación: sus conteos, la fracción de asignaciones completas (entre 0 y 1) y quién envió su ranking |
 
 > El ranking se calcula una vez, cuando el evento entra a `results`, y `GET /distributed-results`
-> solo lo lee. Es público, pero no lo son las propuestas que quedaron sin posición (por no evaluar
+> solo lo lee; el recálculo lo vuelve a calcular con las reglas vigentes. La calidad de cada
+> evaluador se mide contra el consenso sin sus propios votos, y el ranking global se calcula sin
+> los votos de los evaluadores con calidad menor o igual al umbral malo: `vote_count` y
+> `total_votes` cuentan solo los votos que quedan. Las propuestas con el mismo puntaje comparten la
+> posición (`global_rank`, y `adjusted_rank` si además se mueven lo mismo): ni el identificador ni
+> la cantidad de votos desempatan. Es público, pero no lo son las propuestas que quedaron sin posición (por no evaluar
 > o sin votos), el total de evaluaciones ni la calidad de cada evaluador; el avance de la votación
 > lo ven solo el autor del evento y los administradores.
 

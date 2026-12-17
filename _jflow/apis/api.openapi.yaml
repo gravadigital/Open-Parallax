@@ -2,7 +2,7 @@ openapi: 3.0.3
 
 info:
   title: OpenParallax API
-  version: 1.21.0
+  version: 1.22.0
   description: |
     API de OpenParallax, plataforma de asignación de recursos escasos por revisión distribuida entre pares.
 
@@ -2388,8 +2388,8 @@ paths:
   /api/v1/events/{event_id}/distributed-results:
     get:
       operationId: getResults
-      x-requirements: [RES-05]
-      x-origin: '#653'
+      x-requirements: [RES-05, RES-02, RES-04, 656-AC-01]
+      x-origin: '#656'
       tags: [vote]
       summary: Resultados de la votación distribuida (solo lectura)
       description: |
@@ -2416,7 +2416,12 @@ paths:
 
         **Solo lectura:** devuelve la fila guardada en `voting_results` (calculada al entrar a
         la etapa `results`, o por `POST .../distributed-results/recalculate`). No escribe ni
-        recalcula.
+        recalcula: un resultado guardado antes de #656 se devuelve como se guardó (DEC-46).
+
+        Las propuestas con el mismo puntaje MBC comparten `global_rank` (1, 2, 2, 4), y comparten
+        `adjusted_rank` cuando además se mueven lo mismo (DEC-43); dentro de una posición compartida
+        el orden de la lista no significa nada. `vote_count` y `total_votes` son los votos que
+        cuentan en G: no incluyen los de los evaluadores descartados por su calidad (RES-02, DEC-45).
 
         Disponible **solo en la etapa `results`**: durante `voting` el consenso tiene que quedar
         oculto, porque quien lo viera podría copiarlo en su propio ranking y obtener Q≈1.
@@ -2472,12 +2477,16 @@ paths:
   /api/v1/events/{event_id}/distributed-results/recalculate:
     post:
       operationId: recalculateResults
-      x-requirements: [RES-06, RES-02, RES-03, RES-04]
-      x-origin: '#654'
+      x-requirements: [RES-06, RES-02, RES-03, RES-04, 656-AC-01]
+      x-origin: '#656'
       tags: [vote]
       summary: Recalcular los resultados de la votación
       description: |
         Recalcula el MBC, rellena los nombres de los autores y hace upsert en `voting_results`.
+        Usa siempre el cálculo vigente (#656): el consenso con los votos de quienes completaron su
+        ranking, la Q de cada evaluador contra el consenso sin sus votos, G sin los votos de los
+        evaluadores con Q menor o igual al umbral malo y G′ sobre ese G; también en un evento cuyo
+        resultado se había guardado con el cálculo anterior (DEC-46).
 
         **⚠️ Muta estado:** no es idempotente (aislado en este POST).
 
@@ -2487,7 +2496,8 @@ paths:
         (`RequireEventOwner`; cualquier otra cuenta recibe `403 FORBIDDEN`, VOT-E19, también una
         sesión emitida con el rol organizer antes de #642), y **solo en la etapa `results`**. A diferencia del
         GET público, la respuesta incluye `participant_qualities` (UUID del participante → Q_i
-        en [0,1]).
+        en [0,1]). Un evaluador que, sin sus propios votos, no tiene al menos dos propuestas votadas
+        por otros no tiene Q y no aparece (RES-03).
       parameters:
         - $ref: '#/components/parameters/EventId'
         - name: include_metrics
@@ -3095,9 +3105,9 @@ components:
           type: number
           format: double
           description: 'Puntaje Modified Borda Count normalizado en [0,1]'
-        global_rank: { type: integer, description: 'Posición por puntaje MBC. Solo con el detalle (autor, admin, dueño)' }
-        adjusted_rank: { type: integer, description: 'Posición tras aplicar incentivos por calidad; 0 = sin posición (`unevaluated` o `excluded`)' }
-        vote_count: { type: integer }
+        global_rank: { type: integer, description: 'Posición en G por puntaje MBC; la comparten las propuestas con el mismo puntaje (DEC-43). Solo con el detalle (autor, admin, dueño)' }
+        adjusted_rank: { type: integer, description: 'Posición tras aplicar incentivos por calidad; la comparten las propuestas que comparten `global_rank` y se mueven lo mismo (DEC-43); 0 = sin posición (`unevaluated` o `excluded`)' }
+        vote_count: { type: integer, description: 'Votos que cuentan en G: sin los de quien no completó su ranking ni los de los evaluadores descartados por su calidad, salvo que sean todos los que tiene (DEC-45)' }
         average_rank: { type: number, format: double }
         unevaluated:
           type: boolean

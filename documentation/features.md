@@ -112,7 +112,7 @@ Un ranking se puede volver a enviar mientras dura la votación: el nuevo reempla
 
 ### 4. Resultados
 
-Con todos los rankings completos, OpenParallax calcula:
+A partir de los rankings completos, OpenParallax calcula:
 
 - **La calidad de cada evaluador**, entre 0 y 1: qué tanto coincidió su ranking con el consenso de
   los demás, calculado sin sus propios votos, sobre las propuestas que le tocaron (cuando dos de esas

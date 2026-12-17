@@ -84,8 +84,8 @@ entorno, así que nunca tocan los datos con los que se trabaja. Las pruebas del 
 levantan su propio contenedor de Garage, descartable, con testcontainers: necesitan Docker pero no
 el Garage del entorno.
 
-El CI ejecuta lint, typecheck y las pruebas unitarias y de integración en cada push y pull request;
-ver [`.github/workflows/ci.yml`](../.github/workflows/ci.yml). Las pruebas de punta a punta se
+El CI ejecuta lint, typecheck y las pruebas unitarias y de integración en cada pull request y en cada
+push a `main` o `dev`, salvo cuando el cambio es solo de documentación; ver [`.github/workflows/ci.yml`](../.github/workflows/ci.yml). Las pruebas de punta a punta se
 ejecutan solo en local.
 
 ## Problemas frecuentes

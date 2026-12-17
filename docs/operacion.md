@@ -42,14 +42,14 @@ No hay procesos programados, workers ni colas. Lo único que corre fuera del ped
 
 Todo se configura con variables de entorno (ver `.env.example`). La api solo exige al arrancar `JWT_SECRET`, que
 los valores numéricos de email, verificación y límites de intentos sean mayores que 0 y que `TRUSTED_PROXIES` sea válido; la base y el almacenamiento fallan al conectarse si están mal, y el resto (email, Google)
-recién falla al usarse. Un número o booleano mal escrito toma su default sin avisar.
+solo falla cuando se usa. Un número o booleano mal escrito toma su default sin avisar.
 
 | Variable | Servicio | Para qué | Default |
 |---|---|---|---|
 | `JWT_SECRET` | api | Firma de las sesiones; obligatoria | ninguno (Compose: un valor de desarrollo público) |
 | `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`, `DB_SSLMODE` | api | La base | `localhost`, `5432`, `openparallax`, `openparallax_password`, `openparallax_db`, `disable` |
 | `PORT` | api | Puerto HTTP | `8080` |
-| `GIN_MODE` | api | `release` en producción; `debug` registra la cadena de conexión con la contraseña y el SQL | `debug` (Compose: `release`) |
+| `GIN_MODE` | api | `release` en producción; `debug` agrega los logs de nivel debug y registra cada consulta SQL con sus marcadores, nunca con sus valores | `debug` (Compose: `release`) |
 | `FRONTEND_URL` | api | Base de los enlaces de los emails | `http://localhost:3000` |
 | `CORS_ALLOW_ORIGINS`, `CORS_ALLOW_METHODS`, `CORS_ALLOW_HEADERS` | api | CORS | `*`, los que usa la web |
 | `MAX_FILE_SIZE` | api | **Tamaño máximo de propuesta**, en bytes. Una subida que supera este tamaño más 64 KiB para el resto del formulario se corta sin recibir el resto (#648); un proxy inverso delante de la api tiene que admitir al menos ese tamaño de pedido | `10485760` (10 MB) |

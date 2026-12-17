@@ -78,7 +78,7 @@ desarrollo, que son públicos:
 | Variable | Default | Para qué sirve |
 |---|---|---|
 | `PORT` | `8080` | Puerto en el que escucha la api |
-| `GIN_MODE` | `debug` | En producción, `release`. `debug` registra la cadena de conexión a la base, contraseña incluida |
+| `GIN_MODE` | `debug` | En producción, `release`. `debug` agrega los logs de nivel debug y registra cada consulta SQL con sus marcadores, nunca con sus valores |
 | `MAX_FILE_SIZE` | `10485760` (10 MB) | La propuesta más grande que se acepta, en bytes |
 | `GOOGLE_CLIENT_ID` | vacío | Activa el inicio de sesión con Google. Tiene que ser el mismo que el de la web |
 | `EMAIL_ENABLED` | `false` | Con `false`, no se envía ningún email |
@@ -95,8 +95,8 @@ desarrollo, que son públicos:
 
 Al arrancar, la api exige `JWT_SECRET`, que los valores numéricos de email, verificación y límites
 de intentos sean mayores que 0 y que `TRUSTED_PROXIES` sea válido, y se conecta a la base y al
-bucket: si algo de eso falla, no arranca. El resto (el servidor de correo, Google) recién falla al
-usarse, y un número o booleano mal escrito toma su default sin avisar. Después de desplegar, conviene
+bucket: si algo de eso falla, no arranca. El resto (el servidor de correo, Google) solo falla cuando se
+usa, y un número o booleano mal escrito toma su default sin avisar. Después de desplegar, conviene
 revisar `/health`: informa si la base responde.
 
 ### web

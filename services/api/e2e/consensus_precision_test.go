@@ -36,7 +36,7 @@ type consensusEvent struct {
 // sends the four rankings of the main case.
 func openConsensusEvent(t *testing.T, config map[string]any) consensusEvent {
 	t.Helper()
-	e := consensusEvent{organizer: signUp(t, "Organizadora consenso")}
+	e := consensusEvent{organizer: signUp(t, "OrganizadoraConsenso")}
 	e.eventID = createEvent(t, e.organizer)
 	r := do(t, http.MethodPatch, "/api/v1/events/"+e.eventID+"/stage", e.organizer.Token, map[string]any{
 		"stage": "participation", "estimated_end_date": date(7),

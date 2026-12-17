@@ -1104,7 +1104,7 @@ describe('EventDetailPage', () => {
         expect(screen.queryByRole('button', { name: /Declarar un conflicto de interés/ })).toBeNull();
       });
 
-      it('[VOT-E26][VOT-E22] the refusals show their message in the dialog', async () => {
+      it('[VOT-E26][VOT-E24][VOT-E22] the refusals show their message in the dialog', async () => {
         getAssignment.mockResolvedValue(withConflicts(0, 1));
         declareConflict.mockRejectedValueOnce(
           new ApiError({ status: 409, body: { error: 'x', code: 'CONFLICT_NOT_ALLOWED' } })
@@ -1117,6 +1117,15 @@ describe('EventDetailPage', () => {
         userEvent.click(within(dialog).getByRole('button', { name: 'Declarar conflicto' }));
         expect(
           await within(dialog).findByText('No se puede declarar este conflicto: no hay otra propuesta para reemplazarla.')
+        ).toBeInTheDocument();
+
+        declareConflict.mockRejectedValueOnce(
+          new ApiError({ status: 409, body: { error: 'x', code: 'RANKING_ALREADY_SUBMITTED' } })
+        );
+        dialog = screen.getByRole('dialog');
+        userEvent.click(within(dialog).getByRole('button', { name: 'Declarar conflicto' }));
+        expect(
+          await within(dialog).findByText('Ya enviaste tu ranking: no se pueden declarar conflictos.')
         ).toBeInTheDocument();
 
         declareConflict.mockRejectedValueOnce(

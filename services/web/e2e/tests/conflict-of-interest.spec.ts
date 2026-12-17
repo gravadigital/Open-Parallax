@@ -98,6 +98,8 @@ test('[VOT-18][VOT-15][VOT-16][VOT-17] an evaluator declares a conflict of inter
   const { page, errors, close } = await signIn(browser, evaluator.email);
   await page.goto(`/events/${eventId}`);
   await expect(page.getByRole('list', { name: 'Tu ranking de propuestas' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Declarar un conflicto de interés con/ })).toHaveCount(3);
+  await capture(page, 'conflict-action');
 
   await page.getByRole('button', { name: 'Declarar un conflicto de interés con Propuesta 2' }).click();
   const dialog = page.getByRole('dialog', { name: 'Conflicto de interés con Propuesta 2' });

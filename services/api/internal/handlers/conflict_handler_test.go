@@ -66,6 +66,19 @@ func TestDeclareConflict(t *testing.T) {
 		assert.Equal(t, false, jsonBody(t, w)["replaced"])
 	})
 
+	t.Run("[VOT-15] the api accepts the declaration with the event paused, like the ranking", func(t *testing.T) {
+		s := newTestHandlerSet()
+		e := newVotingEvent()
+		e.IsPaused = true
+		sc := setupAnonymityScenario(s, e)
+		next := vote.NewAssignment(sc.e.ID, sc.p[0].ID, []uuid.UUID{sc.a[2].ID, sc.a[1].ID})
+		s.voteRepo.declareOutcome = &postgres.ConflictOutcome{Assignment: next, Declared: 1, Limit: 1}
+		w := performRequest(t, http.MethodPost, s.handler.DeclareConflict, assignmentParams(sc.e, sc.p[0]), "",
+			declareBody(sc.a[1].ID, vote.ConflictReasonPersonal))
+		require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+		require.Len(t, s.voteRepo.declareCalls, 1)
+	})
+
 	t.Run("[VOT-15] the reason must be institutional or personal, and the proposal a UUID", func(t *testing.T) {
 		s := newTestHandlerSet()
 		sc := setupAnonymityScenario(s, newVotingEvent())
@@ -202,6 +215,19 @@ func TestGetVotingStatistics_Conflicts(t *testing.T) {
 			}
 			assert.NotContains(t, w.Body.String(), p.ID.String(), "who declared a conflict is never said")
 		}
+	})
+}
+
+func TestGetVotingStatistics_ConflictsReadFailure(t *testing.T) {
+	t.Run("[VOT-E20] when the conflicts cannot be read the progress answers 500 «Failed to get conflicts» without the internal text", func(t *testing.T) {
+		s := newTestHandlerSet()
+		sc := setupAnonymityScenario(s, newVotingEvent())
+		s.voteRepo.conflictsErr = errors.New("pq: relation does not exist")
+		w := performRequest(t, http.MethodGet, s.handler.GetVotingStatistics,
+			gin.Params{{Key: "event_id", Value: sc.e.ID.String()}}, "", nil)
+		require.Equal(t, http.StatusInternalServerError, w.Code)
+		assert.Equal(t, "Failed to get conflicts", jsonBody(t, w)["error"])
+		assert.NotContains(t, w.Body.String(), "relation")
 	})
 }
 

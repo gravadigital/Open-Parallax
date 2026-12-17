@@ -187,6 +187,15 @@ func TestDeclareConflict_Integration(t *testing.T) {
 		assert.Equal(t, 1, n)
 	})
 
+	t.Run("[VOT-15] with the event paused the declaration is accepted, like the ranking", func(t *testing.T) {
+		tx := migratedTx(t)
+		e := seedConflictEvent(t, tx, 6, 3)
+		require.NoError(t, tx.Exec(`UPDATE events SET is_paused = TRUE WHERE id = ?`, e.eventID).Error)
+		outcome, err := NewPostgresVoteRepository(tx).DeclareConflict(e.eventID, e.evaluators[0], e.proposals[1], vote.ConflictReasonPersonal)
+		require.NoError(t, err)
+		require.NotNil(t, outcome.Replacement)
+	})
+
 	t.Run("[VOT-E22] outside voting the declaration is refused with the stage", func(t *testing.T) {
 		tx := migratedTx(t)
 		e := seedConflictEvent(t, tx, 6, 3)
@@ -319,6 +328,81 @@ func TestDeclareConflict_Concurrency(t *testing.T) {
 				assert.Equal(t, 3, stored)
 			default:
 				t.Fatalf("round %d: both failed: ranking %v, conflict %v", round, rankErr, conflictErr)
+			}
+		}
+	})
+
+	t.Run("[GAR-29][VOT-15] two declarations sent at once each choose among the fewest evaluators the other left", func(t *testing.T) {
+		db := committedVotingDB(t)
+		for round := range 20 {
+			// k = 8, m = 3, evaluator i reviews i+1..i+3. Four earlier conflicts without replacement
+			// leave proposals 6 and 0 with one evaluator each and the rest with three. Evaluator 0
+			// (free: 4, 5, 6, 7) can only take 6; evaluator 1 (free: 5, 6, 7, 0) takes 6 or 0. If
+			// evaluator 0 goes first, 6 then has two evaluators and evaluator 1 must take 0: two
+			// declarations reading the counts before either is saved could both take 6.
+			e := seedConflictEvent(t, db, 8, 3)
+			for _, drop := range []struct{ evaluator, proposal int }{{3, 6}, {4, 6}, {6, 0}, {7, 0}} {
+				a := e.assignments[drop.evaluator]
+				require.NoError(t, db.Exec(`INSERT INTO conflict_declarations (event_id, assignment_id, participant_id, attachment_id, reason)
+					VALUES (?, ?, ?, ?, 'personal')`, e.eventID, a.ID, e.evaluators[drop.evaluator], e.proposals[drop.proposal]).Error)
+				var kept []uuid.UUID
+				for _, id := range a.GetAttachmentUUIDs() {
+					if id != e.proposals[drop.proposal] {
+						kept = append(kept, id)
+					}
+				}
+				require.NoError(t, db.Exec(`UPDATE assignments SET attachment_ids = ?::uuid[] WHERE id = ?`, toStringArray(kept), a.ID).Error)
+			}
+			counts := map[uuid.UUID]int{}
+			for _, p := range e.proposals {
+				counts[p] = evaluatorsOf(t, db, e, p)
+			}
+			require.Equal(t, 1, counts[e.proposals[6]])
+			require.Equal(t, 1, counts[e.proposals[0]])
+
+			repo := NewPostgresVoteRepository(db)
+			conflicted := map[int]int{0: 2, 1: 3}
+			var wg sync.WaitGroup
+			errs := make([]error, 2)
+			start := make(chan struct{})
+			for i := range 2 {
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					<-start
+					_, errs[i] = repo.DeclareConflict(e.eventID, e.evaluators[i], e.proposals[conflicted[i]], vote.ConflictReasonPersonal)
+				}()
+			}
+			close(start)
+			wg.Wait()
+			require.NoError(t, errs[0])
+			require.NoError(t, errs[1])
+
+			// Replay both declarations in the order they were saved: each replacement must be one
+			// of the candidates with the fewest evaluators after the earlier one.
+			var saved []struct {
+				ParticipantID           uuid.UUID
+				AttachmentID            uuid.UUID
+				ReplacementAttachmentID uuid.UUID
+			}
+			require.NoError(t, db.Raw(`SELECT participant_id, attachment_id, replacement_attachment_id FROM conflict_declarations
+				WHERE event_id = ? AND replacement_attachment_id IS NOT NULL ORDER BY declared_at`, e.eventID).Scan(&saved).Error)
+			require.Len(t, saved, 2)
+			free := map[uuid.UUID][]uuid.UUID{
+				e.evaluators[0]: {e.proposals[4], e.proposals[5], e.proposals[6], e.proposals[7]},
+				e.evaluators[1]: {e.proposals[5], e.proposals[6], e.proposals[7], e.proposals[0]},
+			}
+			for _, d := range saved {
+				fewest := -1
+				for _, c := range free[d.ParticipantID] {
+					if fewest < 0 || counts[c] < fewest {
+						fewest = counts[c]
+					}
+				}
+				assert.Equal(t, fewest, counts[d.ReplacementAttachmentID], "round %d: %s took a proposal with %d evaluators, but one had %d",
+					round, d.ParticipantID, counts[d.ReplacementAttachmentID], fewest)
+				counts[d.ReplacementAttachmentID]++
+				counts[d.AttachmentID]--
 			}
 		}
 	})

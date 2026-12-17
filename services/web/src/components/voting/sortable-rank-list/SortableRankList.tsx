@@ -93,27 +93,29 @@ const SortableRankList: React.FC<SortableRankListProps> = ({
                   })}
                 </p>
                 {attachment.description && <p className="srl-list__description">{attachment.description}</p>}
-                <Button
-                  variant="tertiary"
-                  size="sm"
-                  className="srl-list__view"
-                  aria-label={t('ranking.viewFileAccessible', { proposal })}
-                  onClick={() => onOpenFile(attachment, number)}
-                >
-                  {t('ranking.viewFile')}
-                </Button>
-                {mode === 'editable' && onDeclareConflict && (
+                <div className="srl-list__actions">
                   <Button
                     variant="tertiary"
                     size="sm"
-                    className="srl-list__conflict"
-                    aria-label={t('ranking.declareConflictAccessible', { proposal })}
-                    disabled={disabled}
-                    onClick={() => onDeclareConflict(attachment, number)}
+                    className="srl-list__view"
+                    aria-label={t('ranking.viewFileAccessible', { proposal })}
+                    onClick={() => onOpenFile(attachment, number)}
                   >
-                    {t('ranking.declareConflict')}
+                    {t('ranking.viewFile')}
                   </Button>
-                )}
+                  {mode === 'editable' && onDeclareConflict && (
+                    <Button
+                      variant="tertiary"
+                      size="sm"
+                      className="srl-list__conflict"
+                      aria-label={t('ranking.declareConflictAccessible', { proposal })}
+                      disabled={disabled}
+                      onClick={() => onDeclareConflict(attachment, number)}
+                    >
+                      {t('ranking.declareConflict')}
+                    </Button>
+                  )}
+                </div>
               </div>
               <span className="srl-list__label">{t(`ranking.${positionLabel(position, rows.length)}`)}</span>
               {mode === 'editable' && (

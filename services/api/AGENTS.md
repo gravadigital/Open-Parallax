@@ -38,12 +38,13 @@ the official documentation for the stable version and its recommended practices.
 | `make fmt S=api` | `go fmt ./...` (the code is not gofmt-clean today) |
 | `make migrate` | `go run ./cmd/migrate` against the Compose database |
 | `make dev S=api` | `go run ./cmd/api` with the environment that points at `make infra` |
+| `VOTE_SIMULATION=full go test ./internal/domain/vote/ -run TestEngineValidation -v -count=1` | The extended run of the voting engine validation (GAR-27): ten times the trials of the unit run, logging every measured value. Its tolerances are the constants at the top of `internal/domain/vote/engine_validation_test.go` |
 
 ## Structure
 
 - `cmd/api/main.go`: config, wiring and every route (groups decide auth: a route outside a group with `JWTAuthMiddleware` is public). After migrating it repairs the events left in results without results (`repairResultsStage`, 658-AC-01).
 - `cmd/migrate/`: the standalone migration runner (`-rollback`).
-- `internal/domain/{event,participant,attachment,vote,notification}/`: entities and pure rules (stages, MBC, Q, G′, the assignment algorithm in `vote/voting_service.go`, the proposal type recognized by content in `attachment/filetype.go`, INS-11).
+- `internal/domain/{event,participant,attachment,vote,notification}/`: entities and pure rules (stages, MBC, Q, G′, the assignment algorithm in `vote/voting_service.go`, the proposal type recognized by content in `attachment/filetype.go`, INS-11). `vote/engine_validation_test.go` simulates whole events on the real engine (the audit's simulation, RES-10 to RES-13) and `vote/paper_reference_test.go` holds the hand-computed cases of the paper: an engine change that breaks the mechanism fails there (GAR-27).
 - `internal/handlers/`: HTTP handlers per module, with their unit tests and the hand-written mocks (`mocks_*_test.go`).
 - `internal/middleware/auth/`: JWT and the permission middlewares (`permissions.go`). The order is identifiers' format → event → permission → stage. On the participant's own operations `RequireWellFormedIDs` goes first (a missing or malformed event id answers `400 INVALID_EVENT_ID`, a participant id `400 BAD_REQUEST`, EVE-E21); then the event of the URL is checked before the permission: `RequireEventOwner` and `RequireVisibleEvent` (mounted before `RequireSelfParticipant`) answer a missing event and another's event in creation with the same `404 EVENT_NOT_FOUND` (EVE-E22). `JWTAuthMiddleware` reads the account's `sessions_valid_from` on every request (`SetSessionStore`, GAR-20): a session issued before it answers 401.
 - `internal/middleware/ratelimit/`: in-memory fixed-window limit per client (`gin.Context.ClientIP`, honoring only `TRUSTED_PROXIES`), one `Limiter` per operation: the email verification routes share one (ACC-E24); login, registration and password recovery have one each (ACC-E25 to ACC-E27).

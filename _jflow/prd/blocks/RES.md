@@ -4,7 +4,7 @@ name: Resultados
 surfaces: [Web]
 covers: Calcular el ranking por Modified Borda Count, medir la calidad de cada evaluador, ajustar el ranking oficial y publicarlo
 entities: [Resultados, Asignación, Voto, Propuesta]
-last_requirement: RES-09
+last_requirement: RES-13
 last_failure: RES-E7
 ---
 
@@ -23,6 +23,10 @@ last_failure: RES-E7
 | RES-07 | En la web, en la página del evento en Resultados el inscrito ve su fila marcada «Tú» y, si completó su ranking, ese ranking solo para leer (el que guardó el navegador al enviarlo o, si no está, el último borrador); en sus eventos ve «Puesto N de M». En la gestión, si faltan los resultados, se recalculan | U-02 | initial |
 | RES-08 | En la web, si nadie envió su ranking, el diálogo «¿Cerrar votación y publicar?» explica que todavía no se puede publicar porque ningún evaluador envió su ranking, y solo ofrece «Seguir esperando» | U-03 | #658 |
 | RES-09 | En la web, la página del evento en Resultados muestra a quien no ve el detalle solo las propuestas con posición y, en el resumen, la cantidad de participantes; el autor y los administradores ven además las propuestas sin posición, separadas en «Sin evaluaciones» y «Fuera del ranking», y el resumen con las evaluaciones; el dueño de una propuesta sin posición la ve en su grupo, marcada «Tú» | U-01 | #653 |
+| RES-10 | Con evaluadores que no distinguen propuestas a menos de un décimo de la tabla, el desvío cuadrático medio del puesto de una propuesta en G y en G′ respecto de su orden por mérito no supera 0,2·k/√m si todos evalúan honestamente, ni 0,4·k/√m (DEC-36) si un 10 % ordena al azar y un 5 % invierte el orden | — | #660 |
+| RES-11 | Ordenar la asignación para perjudicar a las propuestas rivales (invertir el orden, mandar al final las que se perciben mejores que la propia, o solo la más cercana) no mejora, en promedio, el puesto de la propia propuesta en G′ respecto de evaluar honestamente | — | #660 |
+| RES-12 | Con m = 8 y los umbrales por defecto, quien ordena al azar queda como mal evaluador al menos el 55 % de las veces y como bueno a lo sumo el 5 %; quien invierte el orden, como malo al menos el 95 %; y quien evalúa honestamente, como malo a lo sumo el 2 % (DEC-37) | — | #660 |
+| RES-13 | No evaluar nunca deja la propia propuesta mejor que evaluar mal: con la exclusión queda fuera de G′, y con la penalización por defecto queda en G′ por debajo de donde quedaría si hubiera invertido el orden de su asignación (DEC-38) | — | #660 |
 
 ## Failure conditions
 

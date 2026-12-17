@@ -82,3 +82,23 @@ test('[ACC-E29] the Google identity gets an account with another email while the
   await screenshots(page, 'complete-profile-google-identity-taken');
   expect(errors).toEqual([]);
 });
+
+test('[ACC-E11] a new Google user who chooses a name another account uses is told so and stays on the step', async ({
+  page,
+  request,
+}) => {
+  const taken = `Nombre Tomado ${Date.now()}`;
+  const other = await request.post(`${apiURL}/api/v1/auth/google/register`, {
+    data: { token: `e2e:tomado-${Date.now()}:tomado-${Date.now()}@example.com:${taken}`, username: taken },
+  });
+  expect(other.status()).toBe(201);
+
+  const errors = failOnConsoleErrors(page, [/status of 409/, /Username is already in use/]);
+  await signInWithGoogleAs(page, `e2e:nueva-${Date.now()}:google-nueva-${Date.now()}@example.com:Nueva Persona`);
+  await expect(page).toHaveURL(/\/complete-profile$/);
+  await page.getByLabel(/^Nombre/).fill(taken);
+  await page.getByRole('button', { name: 'Continuar' }).click();
+  await expect(page.getByText('Ese nombre ya está en uso. Prueba con otro.')).toBeVisible();
+  await expect(page).toHaveURL(/\/complete-profile$/);
+  expect(errors).toEqual([]);
+});

@@ -2,7 +2,7 @@ openapi: 3.0.3
 
 info:
   title: OpenParallax API
-  version: 1.20.0
+  version: 1.23.0
   description: |
     API de OpenParallax, plataforma de asignación de recursos escasos por revisión distribuida entre pares.
 
@@ -181,7 +181,7 @@ paths:
   /api/v1/users/authenticate:
     post:
       operationId: authenticateUser
-      x-requirements: [ACC-02]
+      x-requirements: [ACC-02, ACC-16]
       x-origin: '#643'
       tags: [participant]
       summary: Login
@@ -421,10 +421,63 @@ paths:
           description: '`EMAIL_DISABLED` — el envío de emails está deshabilitado; no se envía nada'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
 
+  /api/v1/users/name:
+    post:
+      operationId: chooseAccountName
+      x-requirements: [ACC-16, ACC-11, GAR-26]
+      x-origin: '#719'
+      tags: [participant]
+      summary: Elegir el nombre de una cuenta recuperada con Google
+      description: |
+        La cuenta de la sesión, recuperada con Google cuando su email no estaba verificado, elige su
+        nombre (ACC-16). Como al crear una cuenta con Google, no puede ser el de otra cuenta (ACC-11);
+        puede ser el que la cuenta ya tenía. Se guarda bajo el bloqueo del nombre (GAR-26). No cambia
+        las sesiones (DEC-18).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username]
+              properties:
+                username:
+                  type: string
+                  minLength: 2
+                  maxLength: 100
+                  description: Sin tabulaciones ni saltos de línea. Se guarda sin los espacios de los extremos, y los límites y la comparación con el nombre de otra cuenta se aplican sin ellos
+      responses:
+        '200':
+          description: Nombre elegido
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user: { $ref: '#/components/schemas/UserSummary' }
+        '400':
+          x-failure: [ACC-E1]
+          description: '`INVALID_PAYLOAD`, con el detalle'
+          content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
+        '401':
+          $ref: '#/components/responses/MiddlewareUnauthorized'
+          x-failure: [ACC-E13]
+        '409':
+          x-failure: [ACC-E11, ACC-E30]
+          description: |
+            `USERNAME_ALREADY_EXISTS` (el nombre ya lo usa otra cuenta, también una que lo elige con
+            Google al mismo tiempo); `NAME_NOT_PENDING` (la cuenta no tiene el nombre por elegir). El
+            nombre no cambia.
+          content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
+        '500':
+          x-failure: [ACC-E14]
+          description: '`DB_ERROR`'
+          content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
+
   /api/v1/auth/google/verify:
     post:
       operationId: verifyGoogleToken
-      x-requirements: [ACC-03, ACC-04, ACC-12, ACC-15, GAR-18, INV-15]
+      x-requirements: [ACC-03, ACC-04, ACC-12, ACC-15, ACC-16, GAR-18, INV-15]
       x-origin: '#639'
       tags: [participant]
       summary: Verificar token de Google
@@ -444,6 +497,11 @@ paths:
         misma escritura marca el email verificado (ACC-15) e invalida las sesiones emitidas antes
         (INV-15); la sesión que devuelve esta respuesta vale. Si la cuenta del email ya tiene
         otra identidad de Google, responde `409` (ACC-E16).
+
+        Si el email no estaba verificado antes de vincularlo, la misma escritura deja el nombre de
+        la cuenta por elegir (ACC-16, GAR-18): `user.name_required` es `true` y `profile` trae el
+        nombre de Google para proponerlo. Mientras el dueño no lo elija (`chooseAccountName`),
+        cada entrada vuelve a responder `name_required: true`.
       security: []
       requestBody:
         required: true
@@ -473,9 +531,20 @@ paths:
                           email: { type: string, format: email }
                           username: { type: string, description: Mapea a User.Name }
                           email_verified: { type: boolean }
+                          name_required:
+                            type: boolean
+                            x-origin: '#719'
+                            description: El nombre de la cuenta está por elegir (ACC-16); la web no muestra el actual y lo pide antes de entrar
                       password_removed:
                         type: boolean
-                        description: Esta entrada vinculó la cuenta por su email y le borró la contraseña (ACC-04); la web lo avisa (ACC-12)
+                        description: Esta entrada vinculó la cuenta por su email y le borró la contraseña (ACC-04), o lo hizo una entrada anterior y el nombre sigue por elegir (sin una contraseña definida después); la web lo avisa (ACC-12), después de que se elija el nombre si está por elegir
+                      profile:
+                        type: object
+                        x-origin: '#719'
+                        description: Solo con `user.name_required` en `true`
+                        properties:
+                          email: { type: string, format: email }
+                          suggested_name: { type: string, description: El nombre de Google, para proponerlo }
                   - type: object
                     title: Usuario nuevo
                     properties:
@@ -524,7 +593,7 @@ paths:
                   type: string
                   minLength: 2
                   maxLength: 100
-                  description: Sin tabulaciones ni saltos de línea
+                  description: Sin tabulaciones ni saltos de línea. Se guarda sin los espacios de los extremos, y los límites y la comparación con el nombre de otra cuenta se aplican sin ellos
       responses:
         '201':
           description: Usuario creado. Sin `message` ni `code`, a diferencia de otros 201.
@@ -2054,7 +2123,7 @@ paths:
     get:
       operationId: getAssignment
       x-requirements: [VOT-06]
-      x-origin: '#715'
+      x-origin: '#657'
       tags: [vote]
       summary: Obtener la asignación de un participante
       description: |
@@ -2064,6 +2133,10 @@ paths:
         Payload construido explícitamente: **anónimo**, sin autor ni nombre original de
         cada propuesta y sin campos internos (`quality_score`, `expertise_match_score`,
         `conflict_of_interest`). Un inscrito sin asignación recibe `404 NO_ASSIGNMENT`.
+
+        Las propuestas son m, o una menos por cada conflicto de interés declarado sin reemplazo;
+        la de reemplazo toma el número («Propuesta N») de la que salió (VOT-16). Trae cuántos
+        conflictos declaró el evaluador y su tope (`conflicts_declared`, `conflict_limit`).
       parameters:
         - $ref: '#/components/parameters/EventId'
         - $ref: '#/components/parameters/ParticipantId'
@@ -2101,8 +2174,8 @@ paths:
   /api/v1/events/{event_id}/participants/{participant_id}/ranking-votes:
     post:
       operationId: submitRanking
-      x-requirements: [VOT-08, GAR-23]
-      x-origin: '#717'
+      x-requirements: [VOT-08, GAR-23, GAR-29]
+      x-origin: '#657'
       tags: [vote]
       summary: Enviar el ranking de evaluación
       description: |
@@ -2127,6 +2200,12 @@ paths:
         antes del cálculo y cuenta; uno que llega mientras se publica espera a que termine y
         responde el mismo 400 de etapa incorrecta, con `current_stage: results`, sin guardar nada.
         Nunca queda guardado después de calculados los resultados.
+
+        **Envío durante un conflicto de interés (GAR-29):** con la fila de la asignación
+        bloqueada, el envío comprueba otra vez que cada propuesta del ranking siga asignada. Un
+        ranking armado antes de que un conflicto declarado cambiara la asignación responde 400
+        (propuesta no asignada, VOT-E11) sin guardar nada. Las posiciones van de 1 a la cantidad
+        de propuestas de la asignación (m, o menos tras un conflicto sin reemplazo).
 
         Efecto: notificación `ranking_submitted` al participante.
 
@@ -2190,6 +2269,84 @@ paths:
           x-failure: [VOT-E20]
           description: Fallo al guardar los votos
           content: { application/json: { schema: { $ref: '#/components/schemas/LegacyError' } } }
+
+  /api/v1/events/{event_id}/participants/{participant_id}/conflicts:
+    post:
+      operationId: declareConflict
+      x-requirements: [VOT-15, VOT-16, GAR-28, GAR-29]
+      x-origin: '#657'
+      tags: [vote]
+      summary: Declarar un conflicto de interés con una propuesta asignada
+      description: |
+        El evaluador declara un conflicto de interés, institucional o personal, con una
+        propuesta de su asignación, y se la reemplaza en el momento, sin que nadie lo apruebe
+        (VOT-15, DEC-48). Solo el propio participante (`403 FORBIDDEN` para cualquier otro,
+        también el autor del evento y un admin, INS-E18, DEC-11), durante `voting` y mientras no
+        envió su ranking (DEC-49), hasta `max(1, ⌊m/4⌋)` conflictos (INV-16). La declaración es
+        definitiva. La api la acepta también con el evento pausado, como el ranking.
+
+        **Reemplazo (DEC-50):** entra una de las propuestas con menos evaluadores en ese momento,
+        al azar entre ellas, que no sea la del evaluador, una que ya tiene asignada ni una con la
+        que ya declaró un conflicto; toma el número («Propuesta N») de la que salió. **Sin
+        reemplazo (DEC-51)** la propuesta sale y la asignación queda con una menos; no se acepta si
+        el evaluador quedaría con una sola o la propuesta del conflicto sin evaluadores. El borrador
+        pierde la propuesta del conflicto y suma la de reemplazo al final (VOT-16).
+
+        **Concurrencia (GAR-29):** una transacción bloquea la fila del evento en modo compartido y
+        vuelve a comprobar que siga en `voting` (una declaración que llega mientras se publican los
+        resultados espera y responde la etapa incorrecta), toma un bloqueo por evento para los
+        conflictos (dos declaraciones del mismo evento eligen el reemplazo una después de la otra)
+        y bloquea la fila de la asignación, donde vuelve a comprobar que no esté completa. La base
+        rechaza además un conflicto fuera de la asignación, sobre una asignación completa o por
+        encima del tope, y una asignación que vuelva a incluir la propuesta del conflicto (GAR-28).
+      parameters:
+        - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/ParticipantId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [attachment_id, reason]
+              properties:
+                attachment_id: { type: string, format: uuid, description: 'La propuesta de su asignación' }
+                reason: { type: string, enum: [institutional, personal] }
+      responses:
+        '201':
+          description: Conflicto declarado
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  assignment: { $ref: '#/components/schemas/AnonymousAssignment' }
+                  replaced: { type: boolean, description: 'true si entró una propuesta de reemplazo; false si la asignación quedó con una menos' }
+                  conflicts_declared: { type: integer }
+                  conflict_limit: { type: integer }
+        '400':
+          x-failure: [EVE-E21, INS-E18, VOT-E22, VOT-E25]
+          description: '`INVALID_EVENT_ID` (forma ApiError: identificador del evento vacío o mal formado, antes de buscar el evento y del permiso); `BAD_REQUEST` (forma `{error, message}`: identificador del participante vacío o mal formado); `INVALID_PAYLOAD` (falta la propuesta o el motivo, la propuesta no es un UUID o el motivo no es `institutional` ni `personal`, con `details`); `INVALID_EVENT_STAGE` (el evento no está en `voting`, + `current_stage`, VOT-E22); `ATTACHMENT_NOT_ASSIGNED` (la propuesta no está en su asignación, también si ya declaró un conflicto con ella, VOT-E25)'
+          content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
+        '401':
+          $ref: '#/components/responses/MiddlewareUnauthorized'
+          x-failure: [ACC-E13]
+        '403':
+          x-failure: [VOT-E8, INS-E18]
+          description: 'El participante no está registrado en el evento (VOT-E8, forma LegacyError); `FORBIDDEN` (forma `{error, message}`, del middleware de permisos) cuando quien pide no es el participante, también para el autor y un admin (INS-E18), sobre un evento que puede ver (uno inexistente o en `creation` ajeno responde antes 404, EVE-E22)'
+          content: { application/json: { schema: { $ref: '#/components/schemas/LegacyError' } } }
+        '404':
+          x-failure: [EVE-E22, VOT-E9]
+          description: '`EVENT_NOT_FOUND`: evento inexistente o en `creation` ajeno, antes de mirar la etapa; `NO_ASSIGNMENT` si el participante no tiene asignación'
+          content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
+        '409':
+          x-failure: [VOT-E23, VOT-E24, VOT-E26]
+          description: '`CONFLICT_LIMIT_REACHED` (ya declaró el tope, con `limit`, VOT-E23); `RANKING_ALREADY_SUBMITTED` (ya envió su ranking, VOT-E24); `CONFLICT_NOT_ALLOWED` (no hay propuesta de reemplazo y quedaría con una sola, o la propuesta del conflicto se quedaría sin evaluadores, VOT-E26)'
+          content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
+        '500':
+          x-failure: [VOT-E20]
+          description: '`CONFLICT_SAVE_ERROR` — falla al guardar el conflicto; `RETRIEVAL_ERROR` — falla al leer la asignación resultante'
+          content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
 
   /api/v1/events/{event_id}/participants/{participant_id}/vote-draft:
     put:
@@ -2319,8 +2476,8 @@ paths:
   /api/v1/events/{event_id}/distributed-results:
     get:
       operationId: getResults
-      x-requirements: [RES-05]
-      x-origin: '#653'
+      x-requirements: [RES-05, RES-02, RES-04, 656-AC-01]
+      x-origin: '#656'
       tags: [vote]
       summary: Resultados de la votación distribuida (solo lectura)
       description: |
@@ -2347,7 +2504,12 @@ paths:
 
         **Solo lectura:** devuelve la fila guardada en `voting_results` (calculada al entrar a
         la etapa `results`, o por `POST .../distributed-results/recalculate`). No escribe ni
-        recalcula.
+        recalcula: un resultado guardado antes de #656 se devuelve como se guardó (DEC-46).
+
+        Las propuestas con el mismo puntaje MBC comparten `global_rank` (1, 2, 2, 4), y comparten
+        `adjusted_rank` cuando además se mueven lo mismo (DEC-43); dentro de una posición compartida
+        el orden de la lista no significa nada. `vote_count` y `total_votes` son los votos que
+        cuentan en G: no incluyen los de los evaluadores descartados por su calidad (RES-02, DEC-45).
 
         Disponible **solo en la etapa `results`**: durante `voting` el consenso tiene que quedar
         oculto, porque quien lo viera podría copiarlo en su propio ranking y obtener Q≈1.
@@ -2403,12 +2565,16 @@ paths:
   /api/v1/events/{event_id}/distributed-results/recalculate:
     post:
       operationId: recalculateResults
-      x-requirements: [RES-06, RES-02, RES-03, RES-04]
-      x-origin: '#654'
+      x-requirements: [RES-06, RES-02, RES-03, RES-04, 656-AC-01]
+      x-origin: '#656'
       tags: [vote]
       summary: Recalcular los resultados de la votación
       description: |
         Recalcula el MBC, rellena los nombres de los autores y hace upsert en `voting_results`.
+        Usa siempre el cálculo vigente (#656): el consenso con los votos de quienes completaron su
+        ranking, la Q de cada evaluador contra el consenso sin sus votos, G sin los votos de los
+        evaluadores con Q menor o igual al umbral malo y G′ sobre ese G; también en un evento cuyo
+        resultado se había guardado con el cálculo anterior (DEC-46).
 
         **⚠️ Muta estado:** no es idempotente (aislado en este POST).
 
@@ -2418,7 +2584,8 @@ paths:
         (`RequireEventOwner`; cualquier otra cuenta recibe `403 FORBIDDEN`, VOT-E19, también una
         sesión emitida con el rol organizer antes de #642), y **solo en la etapa `results`**. A diferencia del
         GET público, la respuesta incluye `participant_qualities` (UUID del participante → Q_i
-        en [0,1]).
+        en [0,1]). Un evaluador que, sin sus propios votos, no tiene al menos dos propuestas votadas
+        por otros no tiene Q y no aparece (RES-03).
       parameters:
         - $ref: '#/components/parameters/EventId'
         - name: include_metrics
@@ -2452,8 +2619,8 @@ paths:
   /api/v1/events/{event_id}/voting-statistics:
     get:
       operationId: getVotingStatistics
-      x-requirements: [VOT-10]
-      x-origin: '#653'
+      x-requirements: [VOT-10, VOT-17]
+      x-origin: '#657'
       tags: [vote]
       summary: Estadísticas de avance de la votación
       description: |
@@ -2468,6 +2635,9 @@ paths:
         No informa la calidad de los evaluadores (ni la media ni cuántos son buenos o malos):
         la calidad Q no se publica (DEC-04); el autor o un `admin` la ve al recalcular los
         resultados (RES-06).
+
+        Trae los conflictos de interés declarados (VOT-17, DEC-52): el total y, por propuesta,
+        cuántos y con qué motivo, **sin quién los declaró**.
       parameters:
         - $ref: '#/components/parameters/EventId'
       responses:
@@ -2495,6 +2665,19 @@ paths:
                         type: object
                         additionalProperties: { type: boolean }
                         description: 'UUID del participante → si ya envió su ranking'
+                      conflicts_declared:
+                        type: integer
+                        description: 'Conflictos de interés declarados en el evento (VOT-17)'
+                      conflicts_by_proposal:
+                        type: array
+                        description: 'Por propuesta con algún conflicto, de la que tiene más a la que tiene menos; nunca quién lo declaró (DEC-52)'
+                        items:
+                          type: object
+                          properties:
+                            attachment_id: { type: string, format: uuid }
+                            count: { type: integer }
+                            institutional: { type: integer, description: 'Con motivo institucional' }
+                            personal: { type: integer, description: 'Con motivo personal' }
         '400':
           x-failure: [EVE-E21]
           description: '`BAD_REQUEST` (id con formato inválido, del middleware de permisos); para un admin, `event_id` ausente (`{error}`) o `INVALID_EVENT_ID` (forma ApiError) si no es UUID'
@@ -2511,7 +2694,7 @@ paths:
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '500':
           x-failure: [VOT-E20]
-          description: Fallo al obtener votos o asignaciones
+          description: Fallo al obtener votos, asignaciones o conflictos
           content: { application/json: { schema: { $ref: '#/components/schemas/LegacyError' } } }
 
   /api/v1/events/{event_id}/reminders:
@@ -2862,6 +3045,10 @@ components:
         email_verified:
           type: boolean
           description: 'Si la cuenta verificó su email (DEC-16). Lo devuelven crear la cuenta e iniciar sesión; no la consulta de un usuario'
+        name_required:
+          type: boolean
+          x-origin: '#719'
+          description: 'La cuenta se recuperó con Google con el email sin verificar y su dueño todavía no eligió el nombre (ACC-16): la web lo pide antes de entrar, con `chooseAccountName`. Lo devuelven crear la cuenta, iniciar sesión y elegir el nombre; no la consulta de un usuario'
 
     EventListItem:
       type: object
@@ -2969,6 +3156,12 @@ components:
               mime_type: { type: string }
               file_size: { type: integer, format: int64 }
               description: { type: string, nullable: true }
+        conflicts_declared:
+          type: integer
+          description: 'Conflictos de interés que el evaluador declaró (VOT-06, VOT-15)'
+        conflict_limit:
+          type: integer
+          description: 'Cuántos puede declarar en el evento: max(1, ⌊m/4⌋) (DEC-48, INV-16)'
 
     NotificationType:
       type: string
@@ -3022,9 +3215,9 @@ components:
           type: number
           format: double
           description: 'Puntaje Modified Borda Count normalizado en [0,1]'
-        global_rank: { type: integer, description: 'Posición por puntaje MBC. Solo con el detalle (autor, admin, dueño)' }
-        adjusted_rank: { type: integer, description: 'Posición tras aplicar incentivos por calidad; 0 = sin posición (`unevaluated` o `excluded`)' }
-        vote_count: { type: integer }
+        global_rank: { type: integer, description: 'Posición en G por puntaje MBC; la comparten las propuestas con el mismo puntaje (DEC-43). Solo con el detalle (autor, admin, dueño)' }
+        adjusted_rank: { type: integer, description: 'Posición tras aplicar incentivos por calidad; la comparten las propuestas que comparten `global_rank` y se mueven lo mismo (DEC-43); 0 = sin posición (`unevaluated` o `excluded`)' }
+        vote_count: { type: integer, description: 'Votos que cuentan en G: sin los de quien no completó su ranking ni los de los evaluadores descartados por su calidad, salvo que sean todos los que tiene (DEC-45)' }
         average_rank: { type: number, format: double }
         unevaluated:
           type: boolean

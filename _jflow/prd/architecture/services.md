@@ -16,7 +16,7 @@
 | event | Evento, Inscripción | Eventos y su ciclo de vida, inscripción, recordatorios, visibilidad | initial |
 | participant | Usuario | Cuentas, sesiones (JWT), login con Google, recuperación de contraseña, permisos | initial |
 | attachment | Propuesta | Propuestas y sus archivos en el almacenamiento (local o S3) | initial |
-| vote | Configuración de votación, Asignación, Voto, Borrador de voto, Resultados | Configuración, reparto, rankings, cálculo de MBC, Q y G′ | initial |
+| vote | Configuración de votación, Asignación, Voto, Borrador de voto, Resultados, Conflicto de interés | Configuración, reparto, conflictos de interés, rankings, cálculo de MBC, Q y G′ | #657 |
 | notification | Notificación | Notificaciones dentro de la web y su retención | initial |
 | email | — | Envío de emails por SMTP | initial |
 

@@ -12,46 +12,11 @@ import (
 	"github.com/gravadigital/openparallax/api/internal/domain/vote"
 )
 
-// PaginationParams contains pagination parameters
-type PaginationParams struct {
-	Page     int `json:"page"`
-	PageSize int `json:"page_size"`
-}
-
-// PaginatedResult contains paginated results
-type PaginatedResult struct {
-	Data       interface{} `json:"data"`
-	Total      int64       `json:"total"`
-	Page       int         `json:"page"`
-	PageSize   int         `json:"page_size"`
-	TotalPages int         `json:"total_pages"`
-}
-
-// SearchParams contains search and filtering parameters
-type SearchParams struct {
-	Query    string            `json:"query"`
-	Filters  map[string]string `json:"filters"`
-	SortBy   string            `json:"sort_by"`
-	SortDesc bool              `json:"sort_desc"`
-}
-
-// RepositoryTransaction defines transaction interface for atomic operations
-type RepositoryTransaction interface {
-	Commit() error
-	Rollback() error
-}
-
-// TransactionalRepository provides transaction support
-type TransactionalRepository interface {
-	BeginTransaction() (RepositoryTransaction, error)
-}
-
 // EventRepository define los metodos para interactuar con los eventos en la DB.
 type EventRepository interface {
 	Create(event *event.Event) error
 	GetByID(id string) (*event.Event, error)
 	GetAll() ([]*event.Event, error)
-	GetAllPaginated(params PaginationParams) (*PaginatedResult, error)
 	GetByAuthor(authorID string) ([]*event.Event, error)
 	GetByParticipant(participantID string) ([]*event.Event, error)
 	GetUserParticipatingEvents(userID string) ([]*event.Event, error)
@@ -68,15 +33,10 @@ type EventRepository interface {
 	// if it is paused, ErrAlreadyRegistered if the account already is registered, *CapacityReachedError
 	// if the event is full.
 	RegisterParticipant(eventID, userID string) error
-	Delete(id string) error
 	UpdateStage(eventID string, stage event.Stage) error
 	UpdateStageWithEstimatedDate(eventID string, stage event.Stage, estimatedDate *time.Time) error
 	UpdateEstimatedEndDate(eventID string, stage event.Stage, newDate time.Time) error
-	AddParticipant(eventID, userID string) error
 	AddParticipantWithRole(eventID, userID string, role event.EventParticipantRole) error
-	GetParticipantRole(eventID, userID string) (*event.EventParticipantRole, error)
-	IsEventCreator(eventID, userID string) (bool, error)
-	IsEventParticipant(eventID, userID string) (bool, error)
 	CancelEvent(eventID string) error
 	PauseEvent(eventID string, paused bool) error
 }
@@ -87,14 +47,16 @@ type UserRepository interface {
 	GetByID(id string) (*participant.User, error)
 	GetByEmail(email string) (*participant.User, error)
 	GetByGoogleID(googleID string) (*participant.User, error)
-	GetAll() ([]*participant.User, error)
-	GetAllPaginated(params PaginationParams) (*PaginatedResult, error)
 	// LinkGoogleIdentity links googleID to the account and removes its password in one write, only
 	// while the account has no Google identity (ACC-04, GAR-18). It reports whether a password was
-	// removed, and returns ErrGoogleIdentityAlreadyLinked when the account already has one.
-	// The same write marks the email verified and invalidates the sessions issued before now
+	// removed and whether the name was left to choose, and returns ErrGoogleIdentityAlreadyLinked
+	// when the account already has one. The same write marks the email verified, leaves the name to
+	// choose when the email was not verified (ACC-16) and invalidates the sessions issued before now
 	// (ACC-15, INV-15).
-	LinkGoogleIdentity(userID uuid.UUID, googleID string, now time.Time) (passwordRemoved bool, err error)
+	LinkGoogleIdentity(userID uuid.UUID, googleID string, now time.Time) (GoogleLink, error)
+	// ChoosePendingName saves the name of an account that has it to choose (ACC-16), under the lock
+	// of the name (GAR-26): ErrNameNotPending, ErrUsernameAlreadyExists, ErrUserNotFound.
+	ChoosePendingName(userID uuid.UUID, name string) error
 	// CreateWithEmailVerification saves the account and its verification link, sends it with send
 	// and commits only if it was sent (GAR-21); verification nil saves the account without a link.
 	CreateWithEmailVerification(user *participant.User, verification *EmailVerification, send func() error) error
@@ -106,9 +68,7 @@ type UserRepository interface {
 	RenewEmailVerification(userID uuid.UUID, verification EmailVerification, interval time.Duration, send func() error) error
 	// SessionsValidFrom is read on every request with a session (GAR-20).
 	SessionsValidFrom(userID uuid.UUID) (validFrom *time.Time, found bool, err error)
-	Delete(id string) error
 	GetEventParticipants(eventID string) ([]*participant.UserWithEventRole, error)
-	GetEventParticipantsPaginated(eventID string, params PaginationParams) (*PaginatedResult, error)
 	UsernameExists(username string) (bool, error)
 	// GetByResetTokenHash finds the account with the pending reset link whose token has the hash (GAR-22).
 	GetByResetTokenHash(tokenHash string) (*participant.User, error)
@@ -129,12 +89,8 @@ type AttachmentRepository interface {
 	Create(attachment *attachment.Attachment) error
 	GetByID(id string) (*attachment.Attachment, error)
 	GetByEventID(eventID string) ([]*attachment.Attachment, error)
-	GetByEventIDPaginated(eventID string, params PaginationParams) (*PaginatedResult, error)
 	GetByParticipantAndEventIDs(participantID string, eventIDs []string) ([]*attachment.Attachment, error)
-	Update(attachment *attachment.Attachment) error
-	UpdatePartial(id string, updates map[string]interface{}) error
 	Delete(id string) error
-	UpdateVoteCount(id string, count int) error
 }
 
 // VoteRepository define los métodos para interactuar con los votos
@@ -142,29 +98,24 @@ type VoteRepository interface {
 	Create(vote *vote.Vote) error
 	GetByID(id string) (*vote.Vote, error)
 	GetByEventID(eventID string) ([]*vote.Vote, error)
-	GetByEventIDPaginated(eventID string, params PaginationParams) (*PaginatedResult, error)
-	GetByVoterID(voterID string) ([]*vote.Vote, error)
-	GetByVoterIDPaginated(voterID string, params PaginationParams) (*PaginatedResult, error)
-	GetByAttachmentID(attachmentID string) ([]*vote.Vote, error)
-	Update(vote *vote.Vote) error
-	Delete(id string) error
-	HasVoted(eventID, voterID string) (bool, error)
 
 	// Assignment methods
 	CreateAssignment(assignment *vote.Assignment) error
 	GetAssignmentsByEventID(eventID string) ([]*vote.Assignment, error)
-	GetAssignmentsByEventIDPaginated(eventID string, params PaginationParams) (*PaginatedResult, error)
 	GetAssignmentByParticipant(eventID, participantID string) (*vote.Assignment, error)
 	GetAssignmentsByParticipantAndEventIDs(participantID string, eventIDs []string) ([]*vote.Assignment, error)
 	UpdateAssignment(assignment *vote.Assignment) error
 	ReplaceAssignmentVotes(assignmentID string, votes []*vote.Vote) (replaced bool, err error)
-	DeleteAssignment(id string) error
+
+	// Conflicts of interest (VOT-15)
+	DeclareConflict(eventID, participantID, attachmentID uuid.UUID, reason string) (*ConflictOutcome, error)
+	GetConflictsByEventID(eventID string) ([]*vote.ConflictDeclaration, error)
+	CountConflictsByAssignment(assignmentID uuid.UUID) (int, error)
 }
 
 // VotingConfigurationRepository define los métodos para interactuar con configuraciones de votación
 type VotingConfigurationRepository interface {
 	Create(config *vote.VotingConfiguration) error
-	GetByID(id string) (*vote.VotingConfiguration, error)
 	GetByEventID(eventID string) (*vote.VotingConfiguration, error)
 	Update(config *vote.VotingConfiguration) error
 	Delete(eventID string) error
@@ -229,27 +180,10 @@ type NotificationRepository interface {
 // VotingResultsRepository define los métodos para interactuar con resultados de votación
 type VotingResultsRepository interface {
 	Create(results *vote.VotingResults) error
-	GetByID(id string) (*vote.VotingResults, error)
 	GetByEventID(eventID string) (*vote.VotingResults, error)
 	GetByEventIDs(eventIDs []string) ([]*vote.VotingResults, error)
 	Update(results *vote.VotingResults) error
-	Delete(eventID string) error
-	GetRankingByEvent(eventID string) ([]vote.AttachmentResult, error)
 }
-
-// RepositoryContainer provides access to all repositories
-type RepositoryContainer interface {
-	Events() EventRepository
-	Users() UserRepository
-	Attachments() AttachmentRepository
-	Votes() VoteRepository
-	VotingConfigurations() VotingConfigurationRepository
-	VotingResults() VotingResultsRepository
-	Health() error
-	Close() error
-}
-
-// Aquí iría la configuración de la conexión a la DB (sqlx, gorm, etc.)
 
 // parseUUIDs parses every id, failing on the first malformed one.
 func parseUUIDs(ids []string) ([]uuid.UUID, error) {

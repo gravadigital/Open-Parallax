@@ -30,7 +30,7 @@ async function signInWithGoogleAs(page: Page, token: string, from = '/login?next
   await page.getByRole('button', { name: 'Continuar con Google' }).click();
 }
 
-test('[ACC-04][ACC-12][ACC-E4][ACC-E16] the owner of the email signs in with Google: the password goes and the web says so; another Google identity is refused, in the login and in the register', async ({
+test('[ACC-04][ACC-12][ACC-16][ACC-E4][ACC-E16] the owner of the email signs in with Google: chooses a name of their own, the password goes and the web says so; another Google identity is refused, in the login and in the register', async ({
   browser,
   request,
 }) => {
@@ -41,12 +41,32 @@ test('[ACC-04][ACC-12][ACC-E4][ACC-E16] the owner of the email signs in with Goo
   });
   expect(signUp.status()).toBe(201);
 
-  // ACC-04 and ACC-12: the owner signs in with Google and lands where they were going, with the notice.
+  // ACC-16: the email was not verified, so its name was the other person's: the owner chooses one
+  // first, in the step of a new Google account, with the Google name proposed and the old one nowhere.
   const ownerContext = await browser.newContext();
   const owner = await ownerContext.newPage();
   const ownerErrors = failOnConsoleErrors(owner);
-  await signInWithGoogleAs(owner, `e2e:owner-${Date.now()}:${email}:Duena Real`);
+  const googleName = `Duena Google ${Date.now()}`;
+  await signInWithGoogleAs(owner, `e2e:owner-${Date.now()}:${email}:${googleName}`);
+  await expect(owner).toHaveURL(/\/complete-profile$/);
+  await expect(owner.getByRole('heading', { level: 1, name: 'Elige tu nombre' })).toBeVisible();
+  const nameField = owner.getByLabel(/^Nombre/);
+  await expect(nameField).toHaveValue(googleName);
+  await expect(owner.getByText('Ocupante')).toHaveCount(0);
+  await expect(owner.getByText('Tu cuenta ahora entra con Google.')).toHaveCount(0);
+  await owner.setViewportSize({ width: 1280, height: 800 });
+  await owner.screenshot({ path: `${screenshotsDir}/719/recovered-account-name-desktop.png`, fullPage: true });
+  await owner.setViewportSize({ width: 390, height: 844 });
+  await owner.screenshot({ path: `${screenshotsDir}/719/recovered-account-name-phone.png`, fullPage: true });
+
+  // ACC-12: with the name chosen, the owner lands where they were going, with the notice.
+  const chosenName = `Duena Real ${Date.now()}`;
+  await owner.setViewportSize({ width: 1280, height: 800 });
+  await nameField.fill(chosenName);
+  await owner.getByRole('button', { name: 'Continuar' }).click();
   await expect(owner).toHaveURL(/\/events$/);
+  await expect(owner.getByText(chosenName).first()).toBeVisible();
+  await expect(owner.getByText('Ocupante')).toHaveCount(0);
   const notice = owner.getByRole('status').filter({ hasText: 'Tu cuenta ahora entra con Google.' });
   await expect(notice).toBeVisible();
   await expect(notice).toContainText('Si quieres usar también una contraseña, créala con «¿La olvidaste?».');

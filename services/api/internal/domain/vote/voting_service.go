@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"math/big"
 	"math/rand"
 	"sort"
 	"time"
@@ -149,10 +150,88 @@ func regularAssignment(ownProposal []int, m int, rng *rand.Rand) [][]int {
 // calculate (DEC-12, RES-E6).
 var ErrNoCompletedRankings = errors.New("no evaluator completed their ranking")
 
-// CalculateModifiedBordaCount implements the MBC formula. It returns ErrNoCompletedRankings when no
-// evaluator completed their ranking.
+// tally is what a set of votes gives one proposal: its MBC points (the sum, over its votes, of
+// (m′ − position) / (m′ − 1), with m′ the number of proposals the voter ranked), how many votes
+// and the sum of the positions it received.
+//
+// The points are an exact fraction: evaluators who declared a conflict of interest without a
+// replacement rank fewer proposals than m (DEC-51), so votes of different sub-list sizes add up
+// with different denominators, and equal scores must still tie exactly (DEC-43).
+type tally struct {
+	points           *big.Rat
+	votes, positions int
+}
+
+// voteValue is what one vote gives its proposal: (m′ − position) / (m′ − 1), from 0 to 1, with m′
+// the size of the voter's sub-list (RES-02).
+func voteValue(v *Vote, size int) *big.Rat {
+	return big.NewRat(int64(size-v.RankPosition), int64(size-1))
+}
+
+func (t tally) total() *big.Rat {
+	if t.points == nil {
+		return new(big.Rat)
+	}
+	return t.points
+}
+
+func (t tally) add(v *Vote, size int) tally {
+	return tally{points: new(big.Rat).Add(t.total(), voteValue(v, size)), votes: t.votes + 1, positions: t.positions + v.RankPosition}
+}
+
+func (t tally) remove(v *Vote, size int) tally {
+	return tally{points: new(big.Rat).Sub(t.total(), voteValue(v, size)), votes: t.votes - 1, positions: t.positions - v.RankPosition}
+}
+
+// score is the MBC: the points over the votes, from 0 to 1 (RES-02).
+func (t tally) score() float64 {
+	if t.votes == 0 {
+		return 0
+	}
+	f, _ := new(big.Rat).Quo(t.total(), big.NewRat(int64(t.votes), 1)).Float64()
+	return f
+}
+
+// cmp compares the MBC of two proposals with votes exactly, as fractions: 1 if t scores higher,
+// -1 if lower, 0 on a tie. Comparing fractions makes equal scores tie even when they are not
+// round numbers (2/6 and 1/3), which comparing floats would not guarantee.
+func (t tally) cmp(o tally) int {
+	a := new(big.Rat).Mul(t.total(), big.NewRat(int64(o.votes), 1))
+	b := new(big.Rat).Mul(o.total(), big.NewRat(int64(t.votes), 1))
+	return a.Cmp(b)
+}
+
+// tallyVotes adds up the ballots of every evaluator not in skip. sizes holds the number of
+// proposals each evaluator ranked, at least two.
+func tallyVotes(ballots map[uuid.UUID][]*Vote, sizes map[uuid.UUID]int, skip map[uuid.UUID]bool) map[uuid.UUID]tally {
+	out := make(map[uuid.UUID]tally)
+	for voter, ballot := range ballots {
+		if skip[voter] {
+			continue
+		}
+		for _, v := range ballot {
+			out[v.AttachmentID] = out[v.AttachmentID].add(v, sizes[voter])
+		}
+	}
+	return out
+}
+
+// CalculateModifiedBordaCount calculates the results of an event (RES-02 to RES-04). It returns
+// ErrNoCompletedRankings when no evaluator completed their ranking.
+//
+// The steps follow Merrifield & Saari (2009):
+//  1. The consensus: the MBC of every proposal over the votes of everyone who completed their
+//     ranking (the partial votes of a non-evaluator are discarded).
+//  2. Each evaluator's quality Q, measured against the consensus without her own votes
+//     (leave-one-out), so her own ranking does not pull the reference toward her (RES-03).
+//  3. G: the consensus again, without the votes of the evaluators whose Q is at or below the
+//     bad threshold; a proposal whose votes all come from them keeps them, so discarding never
+//     leaves a proposal without a place (RES-02). Q is not measured again.
+//  4. G′, the official ranking: G with each proposal moved by its author's Q or sanction
+//     (RES-04).
+//
+// Proposals with the same MBC share their place in G, and in G′ when they also move the same.
 func (vs *VotingService) CalculateModifiedBordaCount(eventID uuid.UUID, config *VotingConfiguration) (*VotingResults, error) {
-	// Validate configuration parameters
 	if config == nil {
 		return nil, errors.New("voting configuration is required")
 	}
@@ -199,11 +278,6 @@ func (vs *VotingService) CalculateModifiedBordaCount(eventID uuid.UUID, config *
 
 	m := config.AttachmentsPerEvaluator
 
-	// Safety check to prevent division by zero
-	if m < 2 {
-		return nil, fmt.Errorf("attachments per evaluator must be at least 2, got %d", m)
-	}
-
 	// Whoever did not complete their ranking is a non-evaluator: their partial votes are
 	// discarded, so they neither help nor hurt anyone, and their own proposal is sanctioned
 	// below (Merrifield & Saari 2009).
@@ -214,101 +288,102 @@ func (vs *VotingService) CalculateModifiedBordaCount(eventID uuid.UUID, config *
 		}
 	}
 
-	votesByAttachment := make(map[uuid.UUID][]*Vote)
+	// Each evaluator's sub-list size m′: m, or fewer after a conflict of interest declared without
+	// a replacement (DEC-51). Her votes are worth (m′ − position) / (m′ − 1) (RES-02).
+	// An assignment never has fewer than two (DEC-51); one stored with fewer is scored with m, as
+	// before conflicts existed, since (m′ − position) / (m′ − 1) has no value for m′ = 1.
+	sizes := make(map[uuid.UUID]int, len(assignments))
+	for _, a := range assignments {
+		sizes[a.ParticipantID] = len(a.AttachmentIDs)
+		if sizes[a.ParticipantID] < 2 {
+			sizes[a.ParticipantID] = m
+		}
+	}
+
+	ballots := make(map[uuid.UUID][]*Vote)
 	for _, vote := range votes {
 		if nonEvaluators[vote.VoterID] {
 			continue
 		}
-		votesByAttachment[vote.AttachmentID] = append(votesByAttachment[vote.AttachmentID], vote)
+		ballots[vote.VoterID] = append(ballots[vote.VoterID], vote)
 	}
 
-	var results []AttachmentResult
-	for _, attachment := range attachments {
-		attachmentVotes := votesByAttachment[attachment.GetID()]
-
-		// Calculate MBC(f_j) = (1/(v_j(m-1))) * Σ(m - R_i(f_j)), with v_j the votes f_j received
-		var mbcSum float64
-		voteCount := len(attachmentVotes)
-
-		for _, vote := range attachmentVotes {
-			// Convert rank to Borda points: 1st place = m-1 points, last place = 0 points
-			bordaPoints := float64(m - vote.RankPosition)
-			mbcSum += bordaPoints
+	// 1 and 2: the consensus, and each evaluator's Q against it without her own votes.
+	consensus := tallyVotes(ballots, sizes, nil)
+	participantQualities := make(map[string]float64)
+	for _, a := range assignments {
+		if !a.IsCompleted {
+			continue
 		}
-
-		// Average over the votes actually received, so the score does not depend on how many
-		// evaluators the assignment gave this attachment or whether they voted. 0 ≤ MBC ≤ 1.
-		var mbcScore float64
-		if voteCount > 0 {
-			mbcScore = mbcSum / (float64(voteCount) * float64(m-1))
+		if q, ok := evaluatorQuality(a, ballots[a.ParticipantID], consensus); ok {
+			participantQualities[a.ParticipantID.String()] = q
 		}
-
-		// Calculate average rank for additional insight
-		var averageRank float64
-		if voteCount > 0 {
-			var rankSum int
-			for _, vote := range attachmentVotes {
-				rankSum += vote.RankPosition
-			}
-			averageRank = float64(rankSum) / float64(voteCount)
-		}
-
-		results = append(results, AttachmentResult{
-			AttachmentID:    attachment.GetID(),
-			Filename:        attachment.GetOriginalName(),
-			ParticipantID:   attachment.GetParticipantID(),
-			ParticipantName: "", // Will be populated later
-			MBCScore:        mbcScore,
-			VoteCount:       voteCount,
-			AverageRank:     averageRank,
-			NonEvaluator:    nonEvaluators[attachment.GetParticipantID()],
-		})
 	}
 
-	// An attachment nobody voted on has no score to rank by: a 0 would place it last as if
-	// every evaluator had ranked it worst. It is left out of G and G' (rank 0, Unevaluated)
-	// and listed after the ranked ones.
+	// 3: G without the bad evaluators' votes.
+	discarded := make(map[uuid.UUID]bool)
+	for _, a := range assignments {
+		if q, ok := participantQualities[a.ParticipantID.String()]; ok && q <= config.QualityBadThreshold {
+			discarded[a.ParticipantID] = true
+		}
+	}
+	final := tallyVotes(ballots, sizes, discarded)
+	for id, t := range consensus {
+		if final[id].votes == 0 {
+			final[id] = t
+		}
+	}
+
 	var ranked, unevaluated []AttachmentResult
-	for _, result := range results {
-		if result.VoteCount == 0 {
+	for _, attachment := range attachments {
+		t := final[attachment.GetID()]
+		result := AttachmentResult{
+			AttachmentID:  attachment.GetID(),
+			Filename:      attachment.GetOriginalName(),
+			ParticipantID: attachment.GetParticipantID(),
+			MBCScore:      t.score(),
+			VoteCount:     t.votes,
+			NonEvaluator:  nonEvaluators[attachment.GetParticipantID()],
+		}
+		// An attachment nobody voted on has no score to rank by: a 0 would place it last as if
+		// every evaluator had ranked it worst. It is left out of G and G' (rank 0, Unevaluated)
+		// and listed after the ranked ones.
+		if t.votes == 0 {
 			result.Unevaluated = true
 			unevaluated = append(unevaluated, result)
 			continue
 		}
+		result.AverageRank = float64(t.positions) / float64(t.votes)
 		ranked = append(ranked, result)
 	}
 	sort.Slice(unevaluated, func(i, j int) bool {
 		return unevaluated[i].AttachmentID.String() < unevaluated[j].AttachmentID.String()
 	})
 
-	// Sort by MBC score (highest first) to create global ranking G
-	// Ties fall back to attachment ID for deterministic ordering. Vote count is not a
-	// tiebreaker: how many evaluators an attachment got says nothing about its merit.
+	// G by MBC, highest first. Equal scores share the place (1, 2, 2, 4): no order among them is
+	// better founded than another, and neither the identifier nor how many votes each received
+	// says anything about its merit. They are listed by identifier only so the same votes always
+	// give the same list.
 	sort.Slice(ranked, func(i, j int) bool {
-		if ranked[i].MBCScore == ranked[j].MBCScore {
-			return ranked[i].AttachmentID.String() < ranked[j].AttachmentID.String()
+		if c := final[ranked[i].AttachmentID].cmp(final[ranked[j].AttachmentID]); c != 0 {
+			return c > 0
 		}
-		return ranked[i].MBCScore > ranked[j].MBCScore
+		return ranked[i].AttachmentID.String() < ranked[j].AttachmentID.String()
 	})
-
 	for i := range ranked {
 		ranked[i].GlobalRank = i + 1
+		if i > 0 && final[ranked[i].AttachmentID].cmp(final[ranked[i-1].AttachmentID]) == 0 {
+			ranked[i].GlobalRank = ranked[i-1].GlobalRank
+		}
 	}
 
-	// Calculate participant quality scores Q_i (only for whoever completed their ranking)
-	participantQualities, err := vs.calculateParticipantQualities(eventID, assignments, ranked, m)
-	if err != nil {
-		return nil, fmt.Errorf("failed to calculate participant qualities: %w", err)
-	}
-
-	// Count total votes
 	totalVotes := 0
 	for _, result := range ranked {
 		totalVotes += result.VoteCount
 	}
 
 	// G keeps every evaluated proposal, excluded ones included: the votes they received are
-	// valid and the Q of the people who ranked them is measured against that order.
+	// valid and count in the consensus.
 	globalRanking := append(append([]AttachmentResult{}, ranked...), unevaluated...)
 
 	// Under exclusion, the non-evaluators' proposals leave G' and are listed last.
@@ -335,14 +410,13 @@ func (vs *VotingService) CalculateModifiedBordaCount(eventID uuid.UUID, config *
 		unevaluatedKept = append(unevaluatedKept, result)
 	}
 
-	// Apply incentive system to create adjusted ranking G'
+	// 4: the incentive builds G' from G.
 	adjustedResults := vs.applyIncentiveSystem(candidates, participantQualities, nonEvaluators, config)
 
 	adjustedRanking := append(adjustedResults, unevaluatedKept...)
 	adjustedRanking = append(adjustedRanking, excluded...)
 
-	// Create voting results object
-	votingResults := &VotingResults{
+	return &VotingResults{
 		ID:                      uuid.New(),
 		EventID:                 eventID,
 		GlobalRanking:           globalRanking,
@@ -352,86 +426,91 @@ func (vs *VotingService) CalculateModifiedBordaCount(eventID uuid.UUID, config *
 		TotalVotes:              totalVotes,
 		AttachmentsPerEvaluator: m,
 		CalculatedAt:            time.Now(),
-	}
-
-	return votingResults, nil
+	}, nil
 }
 
-// calculateParticipantQualities implements Q_i = 1 - (1/⌊m²/2⌋) * Σ|R_i(f_j) - RelativeRank_G(f_j, A(p_i))|
-// (Merrifield & Saari 2009). ⌊m²/2⌋ is the largest possible deviation, reached by ranking the
-// subset in exactly the reverse order, so Q_i spans [0,1] without clamping.
-// Only participants who completed their ranking get a Q: a non-evaluator has nothing to measure
-// and is handled by the sanction instead.
-func (vs *VotingService) calculateParticipantQualities(eventID uuid.UUID, assignments []*Assignment, globalResults []AttachmentResult, m int) (map[string]float64, error) {
-	globalRankMap := make(map[uuid.UUID]int)
-	for _, result := range globalResults {
-		globalRankMap[result.AttachmentID] = result.GlobalRank
+// evaluatorQuality implements Q_i = 1 − Σ|R_i(f_j) − RelativeRank(f_j)| / ⌊m²/2⌋ (Merrifield &
+// Saari 2009, RES-03) for the evaluator of assignment a, whose valid votes are ballot.
+//
+// The relative rank of each of her proposals is its order by the consensus without her own votes
+// (leave-one-out): with few votes per proposal, her own vote would pull the reference toward her
+// ranking and inflate her Q. Proposals with the same score there are put in the order she gave
+// them, so a tie costs her nothing. A proposal nobody else voted on has no place without her
+// votes and does not count; the rest are measured among themselves, positions included, with
+// ⌊m'²/2⌋ for the m' that count. With fewer than two there is nothing to measure: ok is false
+// and she has no Q, so she counts as neutral. ⌊m²/2⌋ is the largest possible deviation, reached
+// by ranking in exactly the reverse order, so Q spans [0, 1].
+func evaluatorQuality(a *Assignment, ballot []*Vote, consensus map[uuid.UUID]tally) (quality float64, ok bool) {
+	size := len(a.AttachmentIDs)
+	if size < 2 {
+		return 0, false
+	}
+	assigned := make(map[uuid.UUID]bool, len(a.AttachmentIDs))
+	for _, id := range a.GetAttachmentUUIDs() {
+		assigned[id] = true
 	}
 
-	qualities := make(map[string]float64)
-
-	for _, assignment := range assignments {
-		participantID := assignment.ParticipantID.String()
-
-		if !assignment.IsCompleted {
+	// Her votes per proposal, and the consensus without them.
+	own := make(map[uuid.UUID]*Vote)
+	others := make(map[uuid.UUID]tally)
+	for _, v := range ballot {
+		if !assigned[v.AttachmentID] {
 			continue
 		}
-
-		participantVotes, err := vs.voteRepo.GetByVoterID(participantID)
-		if err != nil {
-			// If we can't get votes, assume quality of 0
-			qualities[participantID] = 0.0
-			continue
+		t, seen := others[v.AttachmentID]
+		if !seen {
+			t = consensus[v.AttachmentID]
 		}
-
-		var eventVotes []*Vote
-		for _, vote := range participantVotes {
-			if vote.EventID == eventID {
-				eventVotes = append(eventVotes, vote)
-			}
+		others[v.AttachmentID] = t.remove(v, size)
+		if prev, dup := own[v.AttachmentID]; !dup || v.RankPosition < prev.RankPosition {
+			own[v.AttachmentID] = v
 		}
-
-		// Skip if no votes found
-		if len(eventVotes) == 0 {
-			qualities[participantID] = 0.0
-			continue
-		}
-
-		relativeRanks := vs.calculateRelativeRanks(assignment.GetAttachmentUUIDs(), globalRankMap)
-
-		// Calculate quality score
-		var deviationSum float64
-		validVotes := 0
-		for _, vote := range eventVotes {
-			relativeRank, exists := relativeRanks[vote.AttachmentID]
-			if exists {
-				deviation := math.Abs(float64(vote.RankPosition - relativeRank))
-				deviationSum += deviation
-				validVotes++
-			}
-		}
-
-		// If no valid votes, quality is 0
-		if validVotes == 0 {
-			qualities[participantID] = 0.0
-			continue
-		}
-
-		// Q_i = 1 - (1/⌊m²/2⌋) * Σ|R_i(f_j) - RelativeRank_G(f_j, A(p_i))|
-		quality := 1.0 - deviationSum/float64(maxRankDeviation(m))
-
-		// Clamp quality to [0, 1] as a safety net (e.g. duplicated votes)
-		if quality < 0 {
-			quality = 0
-		}
-		if quality > 1 {
-			quality = 1
-		}
-
-		qualities[participantID] = quality
 	}
 
-	return qualities, nil
+	type item struct {
+		id     uuid.UUID
+		given  int // the position she gave it among the items that count
+		others tally
+	}
+	var items []item
+	for id, v := range own {
+		if others[id].votes > 0 {
+			items = append(items, item{id: id, given: v.RankPosition, others: others[id]})
+		}
+	}
+	if len(items) < 2 {
+		return 0, false
+	}
+
+	sort.Slice(items, func(i, j int) bool {
+		if items[i].given != items[j].given {
+			return items[i].given < items[j].given
+		}
+		return items[i].id.String() < items[j].id.String()
+	})
+	for i := range items {
+		items[i].given = i + 1
+	}
+
+	reference := append([]item{}, items...)
+	sort.SliceStable(reference, func(i, j int) bool {
+		if c := reference[i].others.cmp(reference[j].others); c != 0 {
+			return c > 0
+		}
+		return reference[i].given < reference[j].given
+	})
+
+	deviation := 0
+	for r, it := range reference {
+		d := it.given - (r + 1)
+		if d < 0 {
+			d = -d
+		}
+		deviation += d
+	}
+
+	quality = 1.0 - float64(deviation)/float64(maxRankDeviation(len(items)))
+	return math.Max(0, math.Min(1, quality)), true
 }
 
 // maxRankDeviation returns ⌊m²/2⌋, the largest Σ|R_i - RelativeRank| over m items:
@@ -440,36 +519,8 @@ func maxRankDeviation(m int) int {
 	return m * m / 2
 }
 
-// calculateRelativeRanks computes the relative ranking within a subset A(p_i)
-func (vs *VotingService) calculateRelativeRanks(assignedAttachments []uuid.UUID, globalRankMap map[uuid.UUID]int) map[uuid.UUID]int {
-	type attachmentRank struct {
-		ID         uuid.UUID
-		GlobalRank int
-	}
-
-	var attachmentRanks []attachmentRank
-	for _, attachmentID := range assignedAttachments {
-		if globalRank, exists := globalRankMap[attachmentID]; exists {
-			attachmentRanks = append(attachmentRanks, attachmentRank{
-				ID:         attachmentID,
-				GlobalRank: globalRank,
-			})
-		}
-	}
-
-	sort.Slice(attachmentRanks, func(i, j int) bool {
-		return attachmentRanks[i].GlobalRank < attachmentRanks[j].GlobalRank
-	})
-
-	relativeRanks := make(map[uuid.UUID]int)
-	for i, ar := range attachmentRanks {
-		relativeRanks[ar.ID] = i + 1
-	}
-
-	return relativeRanks
-}
-
 // applyIncentiveSystem builds the adjusted ranking G' from G, the official ranking (DEC-02).
+// results are the proposals that may have a place in G', in the order of G.
 //
 // Merrifield & Saari (2009) move the proposal of a good evaluator up n places, and that of a bad
 // one down n, "relative to the middle-ranking referees": the proposals of neutral evaluators are
@@ -478,6 +529,8 @@ func (vs *VotingService) calculateRelativeRanks(assignedAttachments []uuid.UUID,
 // lands on, and one moving down goes after it, so the shift is exactly n places past neutral
 // proposals; only the ends of the table can cut it short. Positions are counted over results,
 // which no longer contains the excluded proposals, so an exclusion leaves no gap to skip.
+// Proposals that share their place in G share it among results too, and keep sharing it in G'
+// when they move the same.
 //
 // Under SanctionPenalty the proposal of a non-evaluator moves NonEvaluatorPenalty places down
 // instead of the quality adjustment.
@@ -511,6 +564,9 @@ func (vs *VotingService) applyIncentiveSystem(results []AttachmentResult, qualit
 			direction = 2
 		}
 		position := i + 1
+		if i > 0 && results[i].GlobalRank == results[i-1].GlobalRank {
+			position = items[i-1].position
+		}
 		items[i] = keyed{result: result, key: position - shift, direction: direction, position: position}
 	}
 
@@ -527,6 +583,12 @@ func (vs *VotingService) applyIncentiveSystem(results []AttachmentResult, qualit
 	adjusted := make([]AttachmentResult, len(items))
 	for i, item := range items {
 		item.result.AdjustedRank = i + 1
+		if i > 0 {
+			prev := items[i-1]
+			if item.key == prev.key && item.direction == prev.direction && item.position == prev.position {
+				item.result.AdjustedRank = adjusted[i-1].AdjustedRank
+			}
+		}
 		adjusted[i] = item.result
 	}
 	return adjusted

@@ -60,53 +60,6 @@ func (r *PostgresVotingResultsRepository) GetByEventID(eventID string) (*vote.Vo
 	return &results, nil
 }
 
-// GetByID retrieves voting results by their unique ID
-func (r *PostgresVotingResultsRepository) GetByID(id string) (*vote.VotingResults, error) {
-	r.log.Debug("retrieving voting results by ID", "results_id", id)
-	resultsID, err := uuid.Parse(id)
-	if err != nil {
-		r.log.Error("invalid results ID format", "results_id", id, "error", err)
-		return nil, errors.New("invalid results ID format")
-	}
-
-	var results vote.VotingResults
-	if err := r.db.Where("id = ?", resultsID).First(&results).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			r.log.Debug("voting results not found", "results_id", id)
-			return nil, errors.New("voting results not found")
-		}
-		r.log.Error("failed to retrieve voting results", "results_id", id, "error", err)
-		return nil, err
-	}
-
-	r.log.Debug("voting results retrieved successfully", "results_id", id, "event_id", results.EventID)
-	return &results, nil
-}
-
-// GetRankingByEvent returns the ranking of attachments for an event
-func (r *PostgresVotingResultsRepository) GetRankingByEvent(eventID string) ([]vote.AttachmentResult, error) {
-	r.log.Debug("retrieving ranking by event", "event_id", eventID)
-
-	eventUUID, err := uuid.Parse(eventID)
-	if err != nil {
-		r.log.Error("invalid event ID format", "event_id", eventID, "error", err)
-		return nil, errors.New("invalid event ID format")
-	}
-
-	var results vote.VotingResults
-	if err := r.db.Where("event_id = ?", eventUUID).First(&results).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			r.log.Debug("voting results not found for ranking", "event_id", eventID)
-			return nil, errors.New("voting results not found")
-		}
-		r.log.Error("failed to retrieve voting results for ranking", "event_id", eventID, "error", err)
-		return nil, err
-	}
-
-	r.log.Debug("ranking retrieved successfully", "event_id", eventID, "count", len(results.GlobalRanking))
-	return results.GlobalRanking, nil
-}
-
 func (r *PostgresVotingResultsRepository) Update(results *vote.VotingResults) error {
 	r.log.Debug("updating voting results", "results_id", results.ID)
 
@@ -116,24 +69,6 @@ func (r *PostgresVotingResultsRepository) Update(results *vote.VotingResults) er
 	}
 
 	r.log.Info("voting results updated successfully", "results_id", results.ID)
-	return nil
-}
-
-func (r *PostgresVotingResultsRepository) Delete(eventID string) error {
-	r.log.Debug("deleting voting results", "event_id", eventID)
-
-	eventUUID, err := uuid.Parse(eventID)
-	if err != nil {
-		r.log.Error("invalid event ID format", "event_id", eventID, "error", err)
-		return errors.New("invalid event ID format")
-	}
-
-	if err := r.db.Where("event_id = ?", eventUUID).Delete(&vote.VotingResults{}).Error; err != nil {
-		r.log.Error("failed to delete voting results", "error", err, "event_id", eventID)
-		return err
-	}
-
-	r.log.Info("voting results deleted successfully", "event_id", eventID)
 	return nil
 }
 

@@ -37,6 +37,8 @@ export const API_CONFIG: ApiConfig = {
       `/api/v1/events/${eventId}/participants/${participantId}/assignment`,
     SUBMIT_RANKING_VOTES: (eventId: string, participantId: string) =>
       `/api/v1/events/${eventId}/participants/${participantId}/ranking-votes`,
+    DECLARE_CONFLICT: (eventId: string, participantId: string) =>
+      `/api/v1/events/${eventId}/participants/${participantId}/conflicts`,
     DISTRIBUTED_RESULTS: (eventId: string) =>
       `/api/v1/events/${eventId}/distributed-results`,
     VOTING_STATISTICS: (eventId: string) =>
@@ -74,6 +76,7 @@ export const API_CONFIG: ApiConfig = {
     // Verificación del email (ACC-13, ACC-14)
     USER_VERIFY_EMAIL: '/api/v1/users/verify-email',
     USER_VERIFICATION_EMAIL: '/api/v1/users/verification-email',
+    USER_NAME: '/api/v1/users/name',
   }
 };
 
@@ -147,7 +150,11 @@ export const apiRequest = async <T = any>(
   const headers: Record<string, string> = {
     ...(isFormData ? {} : DEFAULT_HEADERS),
     ...(options.headers as Record<string, string> || {}),
-    ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
+    // An explicit session (the one held in memory while the name is chosen, ACC-16) wins over the
+    // stored one.
+    ...(token && !(options.headers as Record<string, string> | undefined)?.Authorization
+      ? { 'Authorization': `Bearer ${token}` }
+      : {}),
   };
 
   const config: RequestInit = {

@@ -49,10 +49,25 @@
   color: var(--text-muted);
 }
 
-.srl-list__view {
+/* «Ver archivo» y «Declarar conflicto de interés»: pasan a otra línea en lugar de salirse. */
+.srl-list__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-inline-sm);
   margin-top: var(--space-stack-sm);
+  min-width: 0;
+}
+
+.srl-list__view,
+.srl-list__conflict {
   min-width: 44px;
   min-height: 44px;
+}
+
+.srl-list__actions .srl-list__conflict,
+.srl-list__actions .srl-list__conflict * {
+  white-space: normal;
+  text-align: start;
 }
 
 .srl-list__label {

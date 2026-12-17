@@ -1,22 +1,22 @@
-# Installation
+# Instalación
 
-Everything runs from the repository root with `make`. Run `make` alone to list the commands.
+Todo se ejecuta desde la raíz del repositorio con `make`. `make` solo lista los comandos.
 
-## What you need
+## Qué hace falta
 
 | | |
 |---|---|
-| **Docker** with Compose v2 | for the stack: PostgreSQL, Garage (S3 storage), and optionally the api and web themselves |
-| **Go 1.26** | only to run or test the api outside Docker — see [`services/api/go.mod`](../services/api/go.mod) |
-| **Node.js 22** | only to run or test the web outside Docker — see [`services/web/.nvmrc`](../services/web/.nvmrc) |
-| **make** | comes with Linux and macOS |
+| **Docker** con Compose v2 | para el entorno: PostgreSQL, Garage (almacenamiento S3), Mailpit y, si se quiere, la api y la web |
+| **Go 1.26** | solo para ejecutar o probar la api fuera de Docker; ver [`services/api/go.mod`](../services/api/go.mod) |
+| **Node.js 22** | solo para ejecutar o probar la web fuera de Docker; ver [`services/web/.nvmrc`](../services/web/.nvmrc) |
+| **make** | viene con Linux y macOS |
 
-No configuration file is needed: every setting has a working local default. See
-[configuration.md](configuration.md) for what can be changed.
+No hace falta ningún archivo de configuración: cada valor tiene un default que funciona en local.
+Qué se puede cambiar está en [configuration.md](configuration.md).
 
-## Everything in Docker
+## Todo en Docker
 
-The quickest way to see it working. Builds both services from the repository:
+La forma más rápida de verlo funcionando. Construye los dos servicios desde el repositorio:
 
 ```sh
 make up
@@ -26,87 +26,90 @@ make up
 |---|---|
 | web | http://localhost:3000 |
 | api | http://localhost:8080 |
+| Mailpit (los emails que envía la api) | http://localhost:8025 |
 
-The database starts empty and the api runs the migrations when it starts. A few sample users
-and an event are loaded on the first start; they have no password, so to log in, register a
-new account from the web.
+La base arranca vacía y la api aplica las migraciones al arrancar. No se carga ningún usuario ni
+evento de ejemplo: para entrar, crea una cuenta desde la web. El enlace para confirmar el email, que
+hace falta para inscribirse en un evento, llega a Mailpit.
 
 ```sh
-make stop     # stop everything, keeping the data — the one to use at the end of the day
-make down     # remove the containers, keeping the data
-make reset    # remove everything, data included
-make logs     # follow the logs; one service with: make logs s=api
+make stop     # detiene todo y conserva los datos: el que conviene al terminar el día
+make down     # quita los contenedores y conserva los datos
+make reset    # quita todo, datos incluidos
+make logs     # sigue los logs; un solo servicio con: make logs s=api
 ```
 
-The storage service runs Garage, which has no web console. To look at the stored files, use
-its CLI inside the container:
+El servicio de almacenamiento ejecuta Garage, que no tiene consola web. Para ver los archivos
+guardados, se usa su CLI dentro del contenedor:
 
 ```sh
 docker compose exec storage /garage bucket info openparallax
 docker compose exec storage /garage key list
 ```
 
-`make up` always rebuilds, so code changes are picked up. Configuration changes do not need a
-rebuild: the containers read it when they start.
+`make up` siempre reconstruye, así que toma los cambios del código. Los cambios de configuración no
+necesitan reconstruir: los contenedores la leen al arrancar.
 
-## Each part by hand
+## Cada parte a mano
 
-For working on the code: the database and Garage in Docker, the api and web running natively
-with their own reload. Three terminals:
-
-```sh
-make infra    # 1. database + Garage, which creates the bucket
-make api      # 2. the api with go run, on :8080
-make web      # 3. the web with npm start, on :3000
-```
-
-- `make infra` stops the `api` and `web` containers if they are running, so their ports are
-  free. It uses the same database as `make up`: switching between the two keeps your data.
-- `make api` passes the api the settings that point at the stack. The api's built-in defaults
-  do not match it, which is why running `go run` directly fails to connect.
-- `make web` installs the dependencies the first time. It reloads on every change; the api does
-  not, so restart `make api` after changing Go code.
-
-## Tests
+Para trabajar en el código: la base, Garage y Mailpit en Docker; la api y la web en la máquina, cada
+una con su propia recarga. Tres terminales:
 
 ```sh
-make test-unit          # api (go test -race) and web (Jest) — no Docker needed
-make test-integration   # api integration tests, against the stack's PostgreSQL and a Garage of their own
-make test-e2e           # brings the product up with the test overrides and runs the end-to-end tests
-make check              # lint + typecheck + every test level
+make infra    # 1. base + Garage + Mailpit; Garage crea el bucket
+make api      # 2. la api con go run, en :8080
+make web      # 3. la web con npm start, en :3000
 ```
 
-The integration tests use their own database, `openparallax_test`, inside the stack's PostgreSQL,
-so they never touch the data you work with. The storage tests start their own throwaway
-Garage container with testcontainers, so they need Docker but not the stack's Garage.
+`make dev` hace lo mismo en una sola terminal: levanta `make infra` y ejecuta la api y la web juntas.
 
-CI runs the same unit suites on every push and pull request — see
-[`.github/workflows/ci.yml`](../.github/workflows/ci.yml). The integration tests do not run
-in CI.
+- `make infra` detiene los contenedores `api` y `web` si están corriendo, para liberar sus puertos.
+  Usa la misma base que `make up`: pasar de uno a otro conserva los datos.
+- `make api` le pasa a la api la configuración que apunta al entorno. Los defaults propios de la api
+  no coinciden con él, por eso ejecutar `go run` directamente no logra conectarse.
+- `make web` instala las dependencias la primera vez. Se recarga con cada cambio; la api no, así que
+  hay que reiniciar `make api` después de cambiar código en Go.
 
-## Troubleshooting
+## Pruebas
 
-**`port is already allocated`** — something else is using that port. Change it in
-`.env` (`WEB_PORT=3001`, `API_PORT=8081`, …); see
+```sh
+make test-unit          # api (go test -race) y web (Jest), sin Docker
+make test-integration   # pruebas de integración de la api, contra el PostgreSQL del entorno y un Garage propio
+make test-e2e           # levanta el producto con la configuración de pruebas y ejecuta las pruebas de punta a punta
+make check              # lint + typecheck + todos los niveles de pruebas
+```
+
+Las pruebas de integración usan su propia base, `openparallax_test`, dentro del PostgreSQL del
+entorno, así que nunca tocan los datos con los que se trabaja. Las pruebas del almacenamiento
+levantan su propio contenedor de Garage, descartable, con testcontainers: necesitan Docker pero no
+el Garage del entorno.
+
+El CI ejecuta lint, typecheck y las pruebas unitarias y de integración en cada pull request y en cada
+push a `main` o `dev`, salvo cuando el cambio es solo de documentación; ver [`.github/workflows/ci.yml`](../.github/workflows/ci.yml). Las pruebas de punta a punta se
+ejecutan solo en local.
+
+## Problemas frecuentes
+
+**`port is already allocated`**: otro programa usa ese puerto. Se cambia en `.env`
+(`WEB_PORT=3001`, `API_PORT=8081`, …); ver [configuration.md](configuration.md).
+
+**La api no arranca: `bucket "openparallax" not reachable`**: la api comprueba el bucket al arrancar
+y nunca lo crea. Garage lo crea al arrancar, así que `make logs s=storage` muestra qué pasó. Un `400`
+en ese mensaje significa que `S3_REGION` no coincide con el `s3_region` de Garage (`garage`).
+
+**Garage no arranca después de cambiar `S3_SECRET_ACCESS_KEY`**: el secreto nuevo no coincide con la
+clave que ya está en su volumen. `make reset` empieza de cero, datos incluidos.
+
+**La web carga pero no muestra datos**: la api no está corriendo, o no está en la URL que tiene
+configurada la web (`API_URL` en el contenedor; con `make web`, el `API_PORT` de `.env`).
+`curl http://localhost:8080/health` tiene que responder `"status":"ok"`.
+
+**Se cerró la sesión después de cambiar `JWT_SECRET`**: es lo esperado, las sesiones abiertas dejan
+de valer. Hay que volver a iniciar sesión.
+
+## En un servidor
+
+Este repositorio solo ejecuta OpenParallax en local. Las imágenes publicadas son
+`gravadigital/openparallax-api` y `gravadigital/openparallax-web` en Docker Hub; cómo las ejecuta un
+servidor está en un repositorio de despliegue aparte. Qué tiene que configurar un servidor está en
 [configuration.md](configuration.md).
-
-**The api does not start: `bucket "openparallax" not reachable`** — the api checks the bucket on
-start and never creates it. Garage creates it when it starts, so `make logs s=storage` shows
-what happened. A `400` in that message means `S3_REGION` does not match Garage's `s3_region`
-(`garage`).
-
-**Garage does not start after changing `S3_SECRET_ACCESS_KEY`** — the new secret does not match
-the key already in its volume. `make reset` starts over, data included.
-
-**The web loads but shows no data** — the api is not running, or not on the port the web was
-built for. `curl http://localhost:8080/health` should answer `"status":"ok"`.
-
-**Logged out after changing `JWT_SECRET`** — expected: existing tokens are no longer valid.
-Log in again.
-
-## On a server
-
-This repository only runs OpenParallax locally. The published images are
-`gravadigital/openparallax-api` and `gravadigital/openparallax-web` on Docker Hub; how a server runs
-them is kept in a separate deployment repository. See [configuration.md](configuration.md) for
-what a server must set.

@@ -12,7 +12,7 @@ describes: Las m propuestas que un evaluador tiene que ordenar en un evento
 |---|---|---|---|---|---|
 | evento | referencia | sí | — | no | initial |
 | evaluador | referencia | sí | una por evaluador y evento | no | initial |
-| propuestas | referencia | sí | exactamente m, del mismo evento, ninguna propia | no | initial |
+| propuestas | referencia | sí | m al abrir la votación, menos los conflictos declarados sin reemplazo; del mismo evento, ninguna propia ni con un conflicto declarado (INV-02, INV-16) | no | #657 |
 
 ## Derived attributes
 
@@ -25,6 +25,7 @@ describes: Las m propuestas que un evaluador tiene que ordenar en un evento
 
 - Una Asignación pertenece a un Evento y a un evaluador (Usuario), y reúne m Propuestas.
 - Una Asignación tiene cero o más Votos y a lo sumo un Borrador de voto.
+- Una Asignación tiene cero o más Conflictos de interés, a lo sumo max(1, ⌊m/4⌋) (INV-16).
 
 ## Removal
 

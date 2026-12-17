@@ -96,19 +96,6 @@ func (s *LocalStorage) Delete(ctx context.Context, key string) error {
 	return nil
 }
 
-func (s *LocalStorage) GetURL(ctx context.Context, key string) (string, error) {
-	fullPath := filepath.Join(s.basePath, key)
-
-	if _, err := os.Stat(fullPath); err != nil {
-		if os.IsNotExist(err) {
-			return "", fmt.Errorf("file not found: %s", key)
-		}
-		return "", fmt.Errorf("failed to check file: %w", err)
-	}
-
-	return key, nil
-}
-
 // Exists checks if a file exists in the local filesystem
 func (s *LocalStorage) Exists(ctx context.Context, key string) (bool, error) {
 	fullPath := filepath.Join(s.basePath, key)

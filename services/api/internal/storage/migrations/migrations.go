@@ -232,6 +232,24 @@ func GetMigrations() []Migration {
 			Up:   migration034Up,
 			Down: migration034Down,
 		},
+		{
+			ID:   "035",
+			Name: "user_name_pending",
+			Up:   migration035Up,
+			Down: migration035Down,
+		},
+		{
+			ID:   "036",
+			Name: "user_link_removed_password",
+			Up:   migration036Up,
+			Down: migration036Down,
+		},
+		{
+			ID:   "037",
+			Name: "conflict_declarations",
+			Up:   migration037Up,
+			Down: migration037Down,
+		},
 	}
 }
 

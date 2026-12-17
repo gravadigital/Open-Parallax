@@ -7,13 +7,14 @@
 | Inscrito | Usuario inscrito en un evento como participante; el autor no cuenta | initial |
 | Evaluador | Inscrito que subió su propuesta antes de abrirse la votación: recibe una asignación | initial |
 | k | Cantidad de propuestas del evento al abrir la votación | initial |
-| m | Propuestas por evaluador, y evaluadores por propuesta | initial |
+| m | Propuestas por evaluador, y evaluadores por propuesta, al abrir la votación; un conflicto declarado sin reemplazo deja a ese evaluador con una menos | #657 |
 | n | Magnitud del ajuste: cuántos puestos sube o baja la propuesta de un buen o mal evaluador; por defecto se calcula con k y m, y nunca supera el 10 % de las propuestas (al menos 1) | #655 |
 | MBC | Modified Borda Count: puntaje de 0 a 1 de una propuesta según las posiciones que le dieron | initial |
-| G | Ranking global, por puntaje MBC | initial |
-| Q | Calidad de un evaluador: qué tan parecido a G ordenó sus propuestas, de 0 a 1 | initial |
+| G | Ranking global, por puntaje MBC, sin los votos de los malos evaluadores; las propuestas con el mismo puntaje comparten la posición | #656 |
+| Q | Calidad de un evaluador: qué tan parecido al consenso sin sus propios votos ordenó sus propuestas, de 0 a 1 | #656 |
 | G′ | Ranking ajustado según la calidad de cada evaluador; es el oficial | initial |
 | No evaluador | Evaluador que no completó su ranking: sus votos se descartan y su propuesta recibe la sanción | initial |
 | Propuesta no evaluada | Propuesta sin votos: no tiene posición y va al final | initial |
 | Cierre estimado | Fecha que el autor anuncia para el fin de Participación o de Votación; solo se pospone y no cierra la etapa por sí sola | initial |
+| Conflicto de interés | Motivo institucional o personal por el que un evaluador no debe evaluar una propuesta de su asignación; al declararlo, la propuesta se reemplaza por otra | #657 |
 | Email verificado | El de una cuenta cuyo dueño probó que lo recibe: con el enlace de verificación, con Google o con el enlace de recuperación. Hace falta para inscribirse | #639 |

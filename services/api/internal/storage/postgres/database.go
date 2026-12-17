@@ -232,27 +232,6 @@ func HealthCheck(db *gorm.DB) error {
 	return testConnection(db)
 }
 
-// HealthCheckWithTimeout performs a health check with custom timeout
-func HealthCheckWithTimeout(db *gorm.DB, timeout time.Duration) error {
-	if db == nil {
-		return fmt.Errorf("database connection is nil")
-	}
-
-	sqlDB, err := db.DB()
-	if err != nil {
-		return fmt.Errorf("failed to get database instance: %w", err)
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	defer cancel()
-
-	if err := sqlDB.PingContext(ctx); err != nil {
-		return fmt.Errorf("database health check failed: %w", err)
-	}
-
-	return nil
-}
-
 // AutoMigrate applies the pending migrations; files deletes the stored files of the records a
 // migration removes (nil logs them as not deleted).
 func AutoMigrate(db *gorm.DB, files migrations.FileRemover) error {
@@ -281,88 +260,4 @@ func AutoMigrate(db *gorm.DB, files migrations.FileRemover) error {
 	duration := time.Since(startTime)
 	log.Info("Database migrations completed successfully", "duration", duration)
 	return nil
-}
-
-// Close closes the database connection with cleanup
-func Close() error {
-	log := logger.Database()
-
-	if DB == nil {
-		log.Warn("Attempted to close nil database connection")
-		return nil
-	}
-
-	sqlDB, err := DB.DB()
-	if err != nil {
-		log.Error("Failed to get database instance for closing", "error", err)
-		return fmt.Errorf("failed to get database instance: %w", err)
-	}
-
-	// Get final metrics before closing
-	metrics := GetDatabaseMetrics(DB)
-	log.Debug("Database metrics before closing",
-		"open_connections", metrics.OpenConnections,
-		"in_use_connections", metrics.InUseConnections,
-		"idle_connections", metrics.IdleConnections)
-
-	if err := sqlDB.Close(); err != nil {
-		log.Error("Failed to close database connection", "error", err)
-		return fmt.Errorf("failed to close database connection: %w", err)
-	}
-
-	// Clear global DB variable
-	DB = nil
-
-	log.Info("Database connection closed successfully")
-	return nil
-}
-
-// CloseWithTimeout closes the database connection with a timeout
-func CloseWithTimeout(timeout time.Duration) error {
-	done := make(chan error, 1)
-
-	go func() {
-		done <- Close()
-	}()
-
-	select {
-	case err := <-done:
-		return err
-	case <-time.After(timeout):
-		return fmt.Errorf("database close operation timed out after %v", timeout)
-	}
-}
-
-// GetConnectionInfo returns information about the current database connection
-func GetConnectionInfo() map[string]interface{} {
-	if DB == nil {
-		return map[string]interface{}{
-			"connected": false,
-			"error":     "no database connection",
-		}
-	}
-
-	metrics := GetDatabaseMetrics(DB)
-	sqlDB, err := DB.DB()
-	if err != nil {
-		return map[string]interface{}{
-			"connected": false,
-			"error":     err.Error(),
-		}
-	}
-
-	stats := sqlDB.Stats()
-
-	return map[string]interface{}{
-		"connected":            true,
-		"open_connections":     metrics.OpenConnections,
-		"in_use_connections":   metrics.InUseConnections,
-		"idle_connections":     metrics.IdleConnections,
-		"max_open_connections": stats.MaxOpenConnections,
-		"wait_count":           stats.WaitCount,
-		"wait_duration":        stats.WaitDuration.String(),
-		"max_idle_closed":      stats.MaxIdleClosed,
-		"max_idle_time_closed": stats.MaxIdleTimeClosed,
-		"max_lifetime_closed":  stats.MaxLifetimeClosed,
-	}
 }

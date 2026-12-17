@@ -82,6 +82,7 @@ export interface ApiConfig {
     EVENT_REMINDERS: (eventId: string) => string;
     GET_ASSIGNMENT: (eventId: string, participantId: string) => string;
     SUBMIT_RANKING_VOTES: (eventId: string, participantId: string) => string;
+    DECLARE_CONFLICT: (eventId: string, participantId: string) => string;
     DISTRIBUTED_RESULTS: (eventId: string) => string;
     VOTING_STATISTICS: (eventId: string) => string;
     UPLOAD_ATTACHMENT: (eventId: string, participantId: string) => string;
@@ -107,6 +108,7 @@ export interface ApiConfig {
     USER_RESET_PASSWORD: string;
     USER_VERIFY_EMAIL: string;
     USER_VERIFICATION_EMAIL: string;
+    USER_NAME: string;
   };
 }
 
@@ -238,6 +240,27 @@ export interface AnonymousAssignment {
   is_completed: boolean;
   completed_at: string | null;
   attachments: AssignedAttachment[];
+  /** Conflictos de interés que declaró y cuántos puede declarar (VOT-06, VOT-15). */
+  conflicts_declared?: number;
+  conflict_limit?: number;
+}
+
+export type ConflictReason = 'institutional' | 'personal';
+
+/** Respuesta de declarar un conflicto de interés (VOT-15). */
+export interface ConflictDeclarationResult {
+  assignment: AnonymousAssignment;
+  replaced: boolean;
+  conflicts_declared: number;
+  conflict_limit: number;
+}
+
+/** Conflictos declarados con una propuesta, sin quién los declaró (VOT-17). */
+export interface ProposalConflicts {
+  attachment_id: string;
+  count: number;
+  institutional: number;
+  personal: number;
 }
 
 export interface RankingVote {
@@ -316,6 +339,8 @@ export interface VotingStatistics {
   total_votes: number;
   completion_rate: number;
   participant_voting_status?: { [participantId: string]: boolean };
+  conflicts_declared?: number;
+  conflicts_by_proposal?: ProposalConflicts[];
 }
 
 export interface EventCreateInput {

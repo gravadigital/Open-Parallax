@@ -132,15 +132,7 @@ func (h *AttachmentHandler) UploadAttachment(c *gin.Context) {
 		return
 	}
 
-	participantUUID, err := uuid.Parse(participantID)
-	if err != nil {
-		h.log.Warn("invalid participant ID format", "participant_id", participantID, "error", err)
-		c.JSON(http.StatusBadRequest, gin.H{
-			"error": "Invalid participant ID format",
-			"code":  "INVALID_PARTICIPANT_ID",
-		})
-		return
-	}
+	participantUUID := uuid.MustParse(participantID)
 
 	// The event must exist and be visible to the caller before its stage is looked at: another's
 	// event in creation answers like a missing one (EVE-E22, INS-E7).

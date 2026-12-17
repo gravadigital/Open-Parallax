@@ -39,7 +39,6 @@ type Config struct {
 		LocalPath string
 		// S3-compatible object storage (Garage). Endpoints carry the scheme.
 		S3Endpoint        string
-		S3PresignEndpoint string
 		S3Region          string
 		S3Bucket          string
 		S3AccessKeyID     string
@@ -120,7 +119,6 @@ func Load() *Config {
 	config.Storage.Provider = getEnv("STORAGE_PROVIDER", "local") // "local" or "s3"
 	config.Storage.LocalPath = getEnv("STORAGE_LOCAL_PATH", "./uploads")
 	config.Storage.S3Endpoint = getEnv("S3_ENDPOINT", "http://localhost:3900")
-	config.Storage.S3PresignEndpoint = getEnv("S3_PRESIGN_ENDPOINT", "")
 	// Must match the server's s3_region; Garage's default is "garage".
 	config.Storage.S3Region = getEnv("S3_REGION", "garage")
 	config.Storage.S3Bucket = getEnv("S3_BUCKET", "openparallax")

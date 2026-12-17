@@ -195,28 +195,22 @@ export const progressSteps = (
 };
 
 /**
- * Podio = las 3 primeras por `adjusted_rank`; el resto desde la 4.ª. Las propuestas sin posición
- * van aparte: `unevaluated` (nadie la evaluó) y `excluded` (su autor no evaluó). A quien no ve el
- * detalle la api solo le manda, de estas, la suya (RES-05). No muta la entrada.
+ * Las propuestas con posición en G′, por `adjusted_rank` (las que la comparten quedan en el orden en
+ * que las manda la api), y aparte las que no tienen posición: `unevaluated` (nadie la evaluó) y
+ * `excluded` (su autor no evaluó). A quien no ve el detalle la api solo le manda, de estas, la suya
+ * (RES-05). No muta la entrada.
  */
 export const splitResults = (
   ranking: AttachmentResult[]
 ): {
-  podium: AttachmentResult[];
-  rest: AttachmentResult[];
+  ranked: AttachmentResult[];
   unevaluated: AttachmentResult[];
   excluded: AttachmentResult[];
-} => {
-  const sorted = ranking
-    .filter((r) => !r.unevaluated && !r.excluded)
-    .sort((a, b) => a.adjusted_rank - b.adjusted_rank);
-  return {
-    podium: sorted.slice(0, 3),
-    rest: sorted.slice(3),
-    unevaluated: ranking.filter((r) => r.unevaluated && !r.excluded),
-    excluded: ranking.filter((r) => r.excluded),
-  };
-};
+} => ({
+  ranked: ranking.filter((r) => !r.unevaluated && !r.excluded).sort((a, b) => a.adjusted_rank - b.adjusted_rank),
+  unevaluated: ranking.filter((r) => r.unevaluated && !r.excluded),
+  excluded: ranking.filter((r) => r.excluded),
+});
 
 export const shareUrl = (origin: string, eventId: string): string => `${origin}/events/${eventId}`;
 

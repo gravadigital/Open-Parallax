@@ -274,3 +274,68 @@ func TestRecalculateOldEventWithoutCompletedRanking(t *testing.T) {
 		assert.Equal(t, "results", stateOf(t, tx, e.id).stage)
 	})
 }
+
+func TestStoredResultsAreKeptAndRecalculationUsesTheNewCalculation(t *testing.T) {
+	t.Run("[656-AC-01][DEC-46] a stored result is served and kept as it was, and recalculating it applies the calculation of #656", func(t *testing.T) {
+		tx := migratedTx(t)
+		e := seedVotingEvent(t, tx)
+		// Each evaluator puts first the proposal the next one puts last: a cycle where every
+		// proposal scores 1 point over 2 votes and, without her own votes, every evaluator ranked
+		// against the rest (Q = 0).
+		for i := range e.assignments {
+			e.rank(t, tx, i, true)
+		}
+		require.NoError(t, tx.Exec(`UPDATE events SET stage = 'results' WHERE id = ?`, e.id).Error)
+
+		// The result the calculation before #656 stored: the three tied proposals ordered by
+		// identifier, in places 1, 2 and 3.
+		proposals := []uuid.UUID{e.assignments[1].GetAttachmentUUIDs()[1], e.assignments[0].GetAttachmentUUIDs()[0], e.assignments[0].GetAttachmentUUIDs()[1]}
+		var old []vote.AttachmentResult
+		for i, id := range proposals {
+			old = append(old, vote.AttachmentResult{AttachmentID: id, MBCScore: 0.5, GlobalRank: i + 1, AdjustedRank: i + 1, VoteCount: 2, AverageRank: 1.5})
+		}
+		calculatedAt := time.Now().UTC().Add(-72 * time.Hour).Truncate(time.Second)
+		stored := &vote.VotingResults{ID: uuid.New(), EventID: e.id, GlobalRanking: old, AdjustedRanking: old,
+			ParticipantQualities: map[string]float64{}, TotalParticipants: 3, TotalVotes: 6, AttachmentsPerEvaluator: 2, CalculatedAt: calculatedAt}
+		require.NoError(t, postgres.NewPostgresVotingResultsRepository(tx).Create(stored))
+
+		// Starting the api again (migrations, then the repair of events in results) leaves it alone.
+		require.NoError(t, postgres.AutoMigrate(tx, nil))
+		_, err := postgres.NewPostgresVotingSetupRepository(tx).RepairResultsStage(calculatorOn(tx))
+		require.NoError(t, err)
+
+		h := NewDistributedVoteHandler(
+			postgres.NewPostgresVoteRepository(tx), postgres.NewPostgresEventRepository(tx),
+			postgres.NewPostgresAttachmentRepository(tx), postgres.NewPostgresUserRepository(tx),
+			postgres.NewPostgresVotingConfigurationRepository(tx), postgres.NewPostgresVotingResultsRepository(tx),
+			&config.Config{}, nil,
+		)
+		params := gin.Params{{Key: "event_id", Value: e.id.String()}}
+		places := func(body map[string]interface{}) []float64 {
+			t.Helper()
+			data, _ := body["data"].(map[string]interface{})
+			ranking, _ := data["adjusted_ranking"].([]interface{})
+			var out []float64
+			for _, row := range ranking {
+				out = append(out, row.(map[string]interface{})["adjusted_rank"].(float64))
+			}
+			return out
+		}
+
+		w := performRequest(t, http.MethodGet, h.GetStoredResults, params, "", nil)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		assert.Equal(t, []float64{1, 2, 3}, places(jsonBody(t, w)), "the stored result is served as it was")
+		var kept vote.VotingResults
+		require.NoError(t, tx.Where("event_id = ?", e.id).First(&kept).Error)
+		assert.Equal(t, stored.ID, kept.ID)
+		assert.Equal(t, calculatedAt, kept.CalculatedAt.UTC(), "the stored result is not rewritten")
+
+		// The author's or an admin's recalculation uses the new calculation: the tie is shared.
+		w = performRequest(t, http.MethodPost, h.GetDistributedResults, params, "", nil)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		assert.Equal(t, []float64{1, 1, 1}, places(jsonBody(t, w)))
+		w = performRequest(t, http.MethodGet, h.GetStoredResults, params, "", nil)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		assert.Equal(t, []float64{1, 1, 1}, places(jsonBody(t, w)), "and it is what is stored from then on")
+	})
+}

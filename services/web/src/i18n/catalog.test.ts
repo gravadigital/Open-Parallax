@@ -25,6 +25,9 @@ const flattenLeaves = (node: unknown, prefix = ''): Array<[string, string]> => {
 
 const NOT_ERROR_CODES = ['GOOGLE_CLIENT_ID'];
 
+// Messages of the errors section that are the web's own, not an api error code.
+const WEB_OWN_ERROR_KEYS = ['generic', 'network'];
+
 const collectApiCodes = (): Set<string> => {
   const file = path.resolve(__dirname, '../../../../_jflow/apis/api.openapi.yaml');
   const doc = YAML.parse(fs.readFileSync(file, 'utf8'));
@@ -54,7 +57,7 @@ const collectApiCodes = (): Set<string> => {
 describe('catálogo', () => {
   it('TS-23: cubre todos los códigos de api.yaml', () => {
     const codes = collectApiCodes();
-    expect(codes.size).toBe(114);
+    expect(codes.size).toBe(120);
     ['EVENT_NOT_FOUND', 'UNAUTHORIZED', 'FORBIDDEN', 'INSUFFICIENT_ATTACHMENTS'].forEach((c) =>
       expect(codes.has(c)).toBe(true)
     );
@@ -67,6 +70,16 @@ describe('catálogo', () => {
       }
       expect(errors.generic).toBeTruthy();
       expect(errors.network).toBeTruthy();
+    }
+  });
+
+  it('[743-AC-01] the errors section has no message for a code the api contract does not have', () => {
+    const codes = collectApiCodes();
+    for (const catalog of [es, en]) {
+      const extra = Object.keys(catalog.errors).filter(
+        (key) => !codes.has(key) && !WEB_OWN_ERROR_KEYS.includes(key)
+      );
+      expect(extra).toEqual([]);
     }
   });
 

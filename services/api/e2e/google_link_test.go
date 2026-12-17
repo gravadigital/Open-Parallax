@@ -12,7 +12,7 @@ import (
 // Google (the fake of docker-compose.test.yml). The account becomes the owner's and the password
 // stops working; a second Google identity with the same email is refused.
 func TestGoogleLinkRemovesThePassword(t *testing.T) {
-	t.Run("[ACC-04][ACC-E4][ACC-E16] the Google sign-in of the email's owner removes the password, and another Google identity is refused", testGoogleLinkRemovesThePassword)
+	t.Run("[ACC-04][ACC-12][ACC-E4][ACC-E16] the Google sign-in of the email's owner removes the password, and another Google identity is refused", testGoogleLinkRemovesThePassword)
 }
 
 func testGoogleLinkRemovesThePassword(t *testing.T) {
@@ -47,11 +47,19 @@ func testGoogleLinkRemovesThePassword(t *testing.T) {
 		t.Fatalf("log in with the removed password: want the same INVALID_CREDENTIALS answer as an unknown email (%s), got %s", unknown.Raw, r.Raw)
 	}
 
-	// Signing in again with the same identity enters without reporting a removal.
+	// Signing in again with the same identity, the name still to choose (ACC-16), still reports the
+	// removal: the notice goes after the name (ACC-12). Once chosen, it no longer does.
 	r = do(t, http.MethodPost, "/api/v1/auth/google/verify", "", map[string]any{"token": ownerToken})
 	expect(t, r, http.StatusOK, "google verify again")
+	if removed, _ := r.Body["password_removed"].(bool); !removed {
+		t.Fatalf("google verify again with the name to choose: want password_removed true, got %s", r.Raw)
+	}
+	r = do(t, http.MethodPost, "/api/v1/users/name", str(r.Body, "token"), map[string]any{"username": unique("Duena Real")})
+	expect(t, r, http.StatusOK, "the owner chooses the name")
+	r = do(t, http.MethodPost, "/api/v1/auth/google/verify", "", map[string]any{"token": ownerToken})
+	expect(t, r, http.StatusOK, "google verify after choosing the name")
 	if removed, _ := r.Body["password_removed"].(bool); removed {
-		t.Fatalf("google verify again: want password_removed false, got %s", r.Raw)
+		t.Fatalf("google verify after choosing the name: want password_removed false, got %s", r.Raw)
 	}
 
 	// ACC-E16: another Google identity with the same email does not enter.

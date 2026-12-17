@@ -40,23 +40,22 @@ No hay procesos programados, workers ni colas. Lo único que corre fuera del ped
 
 ## Configuración
 
-Todo se configura con variables de entorno (ver `.env.example`). La api solo exige `JWT_SECRET` (y que
-los tres parámetros de verificación del email sean mayores que 0) al arrancar; la base y el almacenamiento fallan al conectarse si están mal, y el resto (email, Google)
-recién falla al usarse. Un número o booleano mal escrito toma su default sin avisar.
+Todo se configura con variables de entorno (ver `.env.example`). La api solo exige al arrancar `JWT_SECRET`, que
+los valores numéricos de email, verificación y límites de intentos sean mayores que 0 y que `TRUSTED_PROXIES` sea válido; la base y el almacenamiento fallan al conectarse si están mal, y el resto (email, Google)
+solo falla cuando se usa. Un número o booleano mal escrito toma su default sin avisar.
 
 | Variable | Servicio | Para qué | Default |
 |---|---|---|---|
 | `JWT_SECRET` | api | Firma de las sesiones; obligatoria | ninguno (Compose: un valor de desarrollo público) |
 | `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`, `DB_SSLMODE` | api | La base | `localhost`, `5432`, `openparallax`, `openparallax_password`, `openparallax_db`, `disable` |
 | `PORT` | api | Puerto HTTP | `8080` |
-| `GIN_MODE` | api | `release` en producción; `debug` registra la cadena de conexión con la contraseña y el SQL | `debug` (Compose: `release`) |
+| `GIN_MODE` | api | `release` en producción; `debug` agrega los logs de nivel debug y registra cada consulta SQL con sus marcadores, nunca con sus valores | `debug` (Compose: `release`) |
 | `FRONTEND_URL` | api | Base de los enlaces de los emails | `http://localhost:3000` |
 | `CORS_ALLOW_ORIGINS`, `CORS_ALLOW_METHODS`, `CORS_ALLOW_HEADERS` | api | CORS | `*`, los que usa la web |
 | `MAX_FILE_SIZE` | api | **Tamaño máximo de propuesta**, en bytes. Una subida que supera este tamaño más 64 KiB para el resto del formulario se corta sin recibir el resto (#648); un proxy inverso delante de la api tiene que admitir al menos ese tamaño de pedido | `10485760` (10 MB) |
 | `STORAGE_PROVIDER` | api | `s3` o `local` | `local` (Compose: `s3`) |
 | `STORAGE_LOCAL_PATH` | api | Carpeta con `STORAGE_PROVIDER=local` | `./uploads` |
 | `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | api | El almacenamiento S3; el bucket tiene que existir | `http://localhost:3900`, `garage`, `openparallax`, vacío, vacío |
-| `S3_PRESIGN_ENDPOINT` | api | Hoy sin efecto | vacío |
 | `GOOGLE_CLIENT_ID` | api, web | Login con Google; vacío lo desactiva | vacío |
 | `GOOGLE_TOKENINFO_URL`, `GOOGLE_USERINFO_URL` | api | Endpoints de Google; solo los tests los cambian | los de Google |
 | `EMAIL_ENABLED` | api | Enviar emails | `false` (Compose: `true`, a Mailpit) |
@@ -115,7 +114,7 @@ repositorio. GitHub: *Settings → Secrets and variables → Actions*.
 
 Ninguno: el producto se despliega como imágenes. El CI publica en Docker Hub
 `gravadigital/openparallax-api` y `gravadigital/openparallax-web` con los tags `dev` y `dev-{sha}`
-en cada push a `dev`, y `X.Y.Z`, `X.Y` y `latest` en cada tag `vX.Y.Z`. Los reportes JUnit de cada
+en cada push a `dev` que no cambie solo documentación (`*.md`, `docs/`, `LICENSE`), y `X.Y.Z`, `X.Y` y `latest` en cada tag `vX.Y.Z`. Los reportes JUnit de cada
 corrida del CI quedan como artefactos (`junit-api`, `junit-web`).
 
 ## Despliegue
@@ -163,5 +162,10 @@ El despliegue a servidores vive en otro repositorio. Lo que necesita una instala
   eventos en Resultados no cambian, y no se avisa a nadie (DEC-39). Para ver la configuración de los
   eventos en Votación antes y después:
   `SELECT e.id, vc.attachments_per_evaluator, vc.adjustment_magnitude, vc.quality_good_threshold, vc.quality_bad_threshold, vc.non_evaluator_penalty FROM voting_configurations vc JOIN events e ON e.id = vc.event_id WHERE e.stage = 'voting';`
+- La migración 037 (#657) agrega la tabla de los conflictos de interés que declaran los evaluadores
+  y hace que la base controle el tamaño de cada asignación con ellos (m menos los conflictos sin
+  reemplazo). No cambia ningún dato: los eventos en Votación al desplegar siguen con sus asignaciones
+  y sus evaluadores pueden declarar conflictos desde ese momento. Para ver los conflictos de un evento:
+  `SELECT attachment_id, reason, replacement_attachment_id, declared_at FROM conflict_declarations WHERE event_id = '<evento>';`
 - El primer usuario se crea desde la web («Crear cuenta»). El rol admin se asigna escribiendo
   `users.role` en la base; es el único rol global además de `participant`.

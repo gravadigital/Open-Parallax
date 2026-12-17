@@ -1,104 +1,115 @@
-# Configuration
+# Configuración
 
-OpenParallax has two kinds of configuration: what you may change when running it **locally**,
-and what a **server** must set. Locally nothing is required.
+OpenParallax tiene dos tipos de configuración: lo que se puede cambiar al ejecutarlo **en local** y
+lo que tiene que definir un **servidor**. En local no hace falta nada.
 
-## Locally
+## En local
 
-Every setting has a working default in `docker-compose.yml`. To change one, create
-`.env` — it is read both by docker compose and by the `Makefile`, so the same file
-applies whether you use `make up` or `make api` / `make web`. It is not versioned.
+Cada valor tiene un default que funciona en `docker-compose.yml`. Para cambiar uno, crea `.env`: lo
+leen tanto docker compose como el `Makefile`, así que el mismo archivo vale con `make up` y con
+`make api` / `make web`. No se versiona.
 
-### Login with Google
+### Iniciar sesión con Google
 
-The only setting most people will want. Without it, login is by email and password only, and
-the web hides the Google button.
+El único valor que casi todos van a querer. Sin él, se entra solo con email y contraseña, y la web
+oculta el botón de Google.
 
 ```sh
 # .env
 GOOGLE_CLIENT_ID=xxxxxxxx.apps.googleusercontent.com
 ```
 
-In the Google Cloud console, the client ID must list `http://localhost:3000` among its
-authorised JavaScript origins. No client secret is needed: the web uses the implicit flow, and
-the api checks with Google that the token was issued for this client ID and that the email is
-verified.
+En la consola de Google Cloud, el client ID tiene que incluir `http://localhost:3000` entre sus
+orígenes de JavaScript autorizados. No hace falta un client secret: la web usa el flujo implícito, y
+la api comprueba con Google que el token se emitió para este client ID y que el email está
+verificado.
 
-Rebuild afterwards (`make up`, or restart `make web`): the web reads the client ID at build
-time.
+Después, `make up` (recrea los contenedores con el valor nuevo) o reiniciar `make web`: el
+contenedor de la web lee el client ID al arrancar, y `make web`, al iniciar.
 
-### Everything else
+### Todo lo demás
 
-| Variable | Default | What it is for |
+| Variable | Default | Para qué sirve |
 |---|---|---|
-| `WEB_PORT` / `API_PORT` | `3000` / `8080` | Published ports of the web and the api |
-| `POSTGRES_PORT` | `5432` | Published port of the database |
-| `STORAGE_PORT` | `3900` | Published port of the storage's S3 API |
-| `JWT_SECRET` | a fixed development value | Signs the session tokens |
-| `EMAIL_ENABLED` | `true` | Email goes to the local Mailpit (http://localhost:8025, `MAILPIT_PORT`); `false` sends none. A real server needs the `SMTP_*` variables below |
-| `GIN_MODE` | `release` (`debug` with `make api`) | `debug` for verbose api logs |
-| `POSTGRES_DB` / `POSTGRES_USER` / `POSTGRES_PASSWORD` | `openparallax_db` / `openparallax` / `openparallax_password` | Database credentials |
-| `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` / `S3_BUCKET` | `GKopenparallaxlocal01` / a fixed development value / `openparallax` | The api's storage key and bucket. Garage creates both on start. The ID needs 8 or more characters (`A-Z a-z 0-9 - _ .`) and the secret 16 or more |
-| `STORAGE_RPC_SECRET` / `STORAGE_ADMIN_TOKEN` | fixed development values | The storage's internal secret and its admin token (Garage's `rpc_secret` and `admin_token`) |
+| `WEB_PORT` / `API_PORT` | `3000` / `8080` | Puertos publicados de la web y de la api |
+| `POSTGRES_PORT` | `5432` | Puerto publicado de la base |
+| `STORAGE_PORT` | `3900` | Puerto publicado de la API S3 del almacenamiento |
+| `MAILPIT_PORT` | `8025` | Puerto publicado de Mailpit, que recibe los emails |
+| `JWT_SECRET` | un valor fijo de desarrollo | Firma las sesiones |
+| `EMAIL_ENABLED` | `true` | Los emails van al Mailpit local (http://localhost:8025); con `false` no se envía ninguno. Con `make api` no se pasa y la api no envía emails. Un servidor real necesita las variables `SMTP_*` de más abajo |
+| `GIN_MODE` | `release` (`debug` con `make api`) | `debug` para logs detallados de la api |
+| `POSTGRES_DB` / `POSTGRES_USER` / `POSTGRES_PASSWORD` | `openparallax_db` / `openparallax` / `openparallax_password` | Credenciales de la base |
+| `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` / `S3_BUCKET` | `GKopenparallaxlocal01` / un valor fijo de desarrollo / `openparallax` | La clave y el bucket de la api en el almacenamiento. Garage crea los dos al arrancar. El ID necesita 8 caracteres o más (`A-Z a-z 0-9 - _ .`) y el secreto, 16 o más |
+| `STORAGE_RPC_SECRET` / `STORAGE_ADMIN_TOKEN` | valores fijos de desarrollo | El secreto interno del almacenamiento y su token de administración (`rpc_secret` y `admin_token` de Garage) |
 
-Changing the database credentials after the first start has no effect on the existing
-database: PostgreSQL only reads them when it initialises an empty volume. The same goes for
-Garage: with its volume already created, a different `S3_SECRET_ACCESS_KEY` does not match the
-existing key and Garage does not start. `make reset` starts over.
+Cambiar las credenciales de la base después del primer arranque no tiene efecto sobre la base que
+ya existe: PostgreSQL solo las lee al inicializar un volumen vacío. Lo mismo pasa con Garage: con su
+volumen ya creado, un `S3_SECRET_ACCESS_KEY` distinto no coincide con la clave existente y Garage no
+arranca. `make reset` empieza de cero.
 
-## On a server
+## En un servidor
 
-Both published images read their configuration from environment variables when the
-container starts. Neither carries the settings of any installation, so the same image runs
-anywhere: changing a value means recreating the container, not rebuilding the image.
+Las dos imágenes publicadas leen su configuración de variables de entorno al arrancar el
+contenedor. Ninguna trae la configuración de una instalación, así que la misma imagen sirve en
+cualquier lugar: cambiar un valor es recrear el contenedor, no reconstruir la imagen.
 
 ### api
 
-**These must be set.** `JWT_SECRET` has no default in the api; the others have development defaults that are public:
+**Estas hay que definirlas.** `JWT_SECRET` no tiene default en la api; las demás tienen defaults de
+desarrollo, que son públicos:
 
-| Variable | What goes in it |
+| Variable | Qué va |
 |---|---|
-| `JWT_SECRET` | A random secret: `openssl rand -base64 32`. Changing it logs everybody out |
-| `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` | The PostgreSQL connection |
-| `DB_SSLMODE` | `require` if the database is not on the same private network |
-| `STORAGE_PROVIDER` | `s3`. The other value, `local`, writes to the container's disk. `minio` no longer exists: the api refuses to start with it |
-| `S3_ENDPOINT` | The URL of the S3 API, with scheme: `http://storage:3900`, `https://storage.example.com` |
-| `S3_REGION` | Must match the server's `s3_region`. Garage's default is `garage`, which is also the api's default. A mismatch makes every request fail with 400 |
-| `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | The bucket and the api's own key, with `read` and `write` on it (never the admin credentials). **The bucket must exist**: the api checks it on start and does not create it, because a bucket created through the S3 API gets only a local alias in Garage |
-| `S3_PRESIGN_ENDPOINT` | Optional. The public URL presigned links are signed with, since the signature covers the host. Empty means `S3_ENDPOINT`. Today downloads go through the api, so no link reaches the browser |
-| `FRONTEND_URL` | The public URL of the web, used in the links inside emails |
-| `CORS_ALLOW_ORIGINS` | The public URL of the web. The default, `*`, accepts any origin |
+| `JWT_SECRET` | Un secreto aleatorio: `openssl rand -base64 32`. Cambiarlo cierra la sesión de todos |
+| `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` | La conexión a PostgreSQL |
+| `DB_SSLMODE` | `require` si la base no está en la misma red privada |
+| `STORAGE_PROVIDER` | `s3`. El otro valor, `local`, escribe en el disco del contenedor. `minio` ya no existe: la api no arranca con él |
+| `S3_ENDPOINT` | La URL de la API S3, con el esquema: `http://storage:3900`, `https://storage.example.com` |
+| `S3_REGION` | Tiene que coincidir con el `s3_region` del servidor. El default de Garage es `garage`, que también es el de la api. Si no coinciden, todo pedido falla con 400 |
+| `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | El bucket y la clave propia de la api, con `read` y `write` sobre él (nunca las credenciales de administración). **El bucket tiene que existir**: la api lo comprueba al arrancar y no lo crea, porque un bucket creado por la API S3 queda en Garage solo con un alias local |
+| `FRONTEND_URL` | La URL pública de la web, que se usa en los enlaces de los emails |
+| `CORS_ALLOW_ORIGINS` | La URL pública de la web. El default, `*`, acepta cualquier origen |
 
-> If `JWT_SECRET` is missing, the api refuses to start and logs `JWT_SECRET is required`. The
-> development value from `make` and the compose file is public: never reuse it on a server.
+> Si falta `JWT_SECRET`, la api no arranca y registra `JWT_SECRET is required`. El valor de
+> desarrollo de `make` y del archivo de Compose es público: nunca lo reutilices en un servidor.
 
-**Optional:**
+**Opcionales:**
 
-| Variable | Default | What it is for |
+| Variable | Default | Para qué sirve |
 |---|---|---|
-| `PORT` | `8080` | Port the api listens on |
-| `GIN_MODE` | `debug` | Set `release` in production. `debug` logs the database connection string, password included |
-| `MAX_FILE_SIZE` | `10485760` (10 MB) | Largest proposal accepted, in bytes |
-| `GOOGLE_CLIENT_ID` | empty | Enables login with Google. Must be the one the web was built with |
-| `EMAIL_ENABLED` | `false` | With `false`, no email is sent and nothing fails |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` | —, `587`, —, — | The mail server |
-| `SMTP_SECURE` | `false` | `true` for TLS from the start (port 465), `false` for STARTTLS (587) |
-| `EMAIL_FROM`, `EMAIL_FROM_NAME` | —, `OpenParallax` | The sender |
-| `CORS_ALLOW_METHODS`, `CORS_ALLOW_HEADERS` | the ones the web uses | Rarely changed |
+| `PORT` | `8080` | Puerto en el que escucha la api |
+| `GIN_MODE` | `debug` | En producción, `release`. `debug` agrega los logs de nivel debug y registra cada consulta SQL con sus marcadores, nunca con sus valores |
+| `MAX_FILE_SIZE` | `10485760` (10 MB) | La propuesta más grande que se acepta, en bytes |
+| `GOOGLE_CLIENT_ID` | vacío | Activa el inicio de sesión con Google. Tiene que ser el mismo que el de la web |
+| `EMAIL_ENABLED` | `false` | Con `false`, no se envía ningún email |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` | —, `587`, —, — | El servidor de correo |
+| `SMTP_SECURE` | `false` | `true` para TLS desde el inicio (puerto 465), `false` para STARTTLS (587) |
+| `SMTP_TIMEOUT_SECONDS` | `10` | Segundos que la api espera al servidor de correo en cada paso del envío; si no responde a tiempo, el envío falla |
+| `EMAIL_FROM`, `EMAIL_FROM_NAME` | —, `OpenParallax` | El remitente |
+| `EMAIL_VERIFICATION_TTL_HOURS` | `24` | Horas que vale el enlace para confirmar el email |
+| `EMAIL_VERIFICATION_RESEND_INTERVAL_SECONDS` | `60` | Segundos entre dos enlaces de confirmación de una misma cuenta |
+| `EMAIL_VERIFICATION_RATE_LIMIT_PER_MINUTE` | `20` | Intentos de confirmar el email o pedir otro enlace, por cliente y por minuto |
+| `LOGIN_RATE_LIMIT_PER_MINUTE`, `REGISTRATION_RATE_LIMIT_PER_MINUTE`, `PASSWORD_RECOVERY_RATE_LIMIT_PER_MINUTE` | `10`, `5`, `3` | Intentos de iniciar sesión, crear una cuenta y pedir la recuperación de la contraseña, por cliente y por minuto |
+| `TRUSTED_PROXIES` | vacío | IPs o rangos CIDR, separados por comas, de los proxies inversos cuyo `X-Forwarded-For` identifica al cliente en los límites de intentos. Vacío: el cliente es la dirección que se conecta; detrás de un proxy sin configurarlo, todos los clientes comparten el límite |
+| `CORS_ALLOW_METHODS`, `CORS_ALLOW_HEADERS` | los que usa la web | Casi nunca se cambian |
 
-Configuration is not validated at startup: a wrong value shows up later, when it is first
-used. Check `/health` after deploying — it reports whether the database is reachable.
+Al arrancar, la api exige `JWT_SECRET`, que los valores numéricos de email, verificación y límites
+de intentos sean mayores que 0 y que `TRUSTED_PROXIES` sea válido, y se conecta a la base y al
+bucket: si algo de eso falla, no arranca. El resto (el servidor de correo, Google) solo falla cuando se
+usa, y un número o booleano mal escrito toma su default sin avisar. Después de desplegar, conviene
+revisar `/health`: informa si la base responde.
 
 ### web
 
-> **Upgrading from an image built before this change:** those images had the api URL baked in
-> and needed no variables. Current images need `API_URL` set on the web container, or the web
-> points at `http://localhost:8080`. Add it before pulling the new image.
+> **Al actualizar desde una imagen construida antes de la configuración al arrancar:** esas imágenes
+> traían la URL de la api incluida y no necesitaban variables. Las imágenes actuales necesitan
+> `API_URL` en el contenedor de la web; sin ella, la web apunta a `http://localhost:8080`. Hay que
+> agregarla antes de descargar la imagen nueva.
 
-| Variable | What goes in it |
+| Variable | Qué va |
 |---|---|
-| `API_URL` | The public URL of the api, **as the browser sees it** — never an internal container name like `http://api:8080`. Empty falls back to `http://localhost:8080` |
-| `GOOGLE_CLIENT_ID` | Same value as the api's `GOOGLE_CLIENT_ID`, or empty to hide the Google button |
+| `API_URL` | La URL pública de la api, **como la ve el navegador**: nunca el nombre interno de un contenedor, como `http://api:8080`. Vacía, usa `http://localhost:8080` |
+| `GOOGLE_CLIENT_ID` | El mismo valor que el `GOOGLE_CLIENT_ID` de la api, o vacío para ocultar el botón de Google |
 
 ```sh
 docker run -p 80:80 \
@@ -107,11 +118,11 @@ docker run -p 80:80 \
   gravadigital/openparallax-web:1.2.3
 ```
 
-How it works: the web is a static bundle, and Create React App would bake any
-`REACT_APP_*` into it at build time. Instead, when the container starts, a script writes
-these two variables into `/config.js`, which `index.html` loads before the app. The file is
-served with `Cache-Control: no-store`, so a new value is picked up on the next page load.
-The container logs what it wrote: `runtime config: API_URL=...`.
+Cómo funciona: la web es un paquete de archivos estáticos, y Create React App incluiría cualquier
+`REACT_APP_*` en él al construirlo. En cambio, al arrancar el contenedor, un script escribe estas dos
+variables en `/config.js`, que `index.html` carga antes de la aplicación. El archivo se sirve con
+`Cache-Control: no-store`, así que un valor nuevo se toma en la siguiente carga de la página. El
+contenedor registra lo que escribió: `runtime config: API_URL=...`.
 
-`REACT_APP_API_URL` and `REACT_APP_GOOGLE_CLIENT_ID` still work, but only outside Docker:
-`make web` uses them, because there is no container to write `config.js`.
+`REACT_APP_API_URL` y `REACT_APP_GOOGLE_CLIENT_ID` siguen funcionando, pero solo fuera de Docker:
+`make web` los usa, porque no hay un contenedor que escriba `config.js`.

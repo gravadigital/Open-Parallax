@@ -67,9 +67,9 @@ func TestLinkGoogleIdentity(t *testing.T) {
 		id := insertLinkTestUser(t, db, &hash, nil)
 		sub := "g-" + uuid.NewString()
 
-		removed, err := repo.LinkGoogleIdentity(id, sub, time.Now())
+		link, err := repo.LinkGoogleIdentity(id, sub, time.Now())
 		require.NoError(t, err)
-		assert.True(t, removed)
+		assert.True(t, link.PasswordRemoved)
 		row := readLinkedRow(t, db, id)
 		assert.Nil(t, row.PasswordHash)
 		require.NotNil(t, row.GoogleID)
@@ -80,9 +80,9 @@ func TestLinkGoogleIdentity(t *testing.T) {
 		id := insertLinkTestUser(t, db, nil, nil)
 		sub := "g-" + uuid.NewString()
 
-		removed, err := repo.LinkGoogleIdentity(id, sub, time.Now())
+		link, err := repo.LinkGoogleIdentity(id, sub, time.Now())
 		require.NoError(t, err)
-		assert.False(t, removed)
+		assert.False(t, link.PasswordRemoved)
 		row := readLinkedRow(t, db, id)
 		require.NotNil(t, row.GoogleID)
 		assert.Equal(t, sub, *row.GoogleID)
@@ -110,7 +110,7 @@ func TestLinkGoogleIdentity(t *testing.T) {
 		subs := []string{"g-" + uuid.NewString(), "g-" + uuid.NewString()}
 
 		errs := make([]error, len(subs))
-		removed := make([]bool, len(subs))
+		removed := make([]GoogleLink, len(subs))
 		var start, done sync.WaitGroup
 		start.Add(1)
 		for i := range subs {
@@ -136,7 +136,7 @@ func TestLinkGoogleIdentity(t *testing.T) {
 			}
 		}
 		require.NotEqual(t, -1, winner, "one link must succeed")
-		assert.True(t, removed[winner])
+		assert.True(t, removed[winner].PasswordRemoved)
 		row := readLinkedRow(t, db, id)
 		require.NotNil(t, row.GoogleID)
 		assert.Equal(t, subs[winner], *row.GoogleID)

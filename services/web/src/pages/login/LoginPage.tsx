@@ -65,7 +65,13 @@ const LoginPage: React.FC = () => {
     }
     setSubmitting(true);
     try {
-      const { user, token } = await UserService.authenticateUser(formData.email.trim(), formData.password);
+      const { user, token, nameRequired } = await UserService.authenticateUser(formData.email.trim(), formData.password);
+      if (nameRequired) {
+        // ACC-16: the account was recovered with Google and its name is still to choose; the
+        // session stays in memory until the owner chooses it.
+        navigate('/complete-profile', { state: { sessionToken: token, suggestedName: '', next } });
+        return;
+      }
       login(user, token);
       navigate(safeNextPath(next), { replace: true });
     } catch (err) {

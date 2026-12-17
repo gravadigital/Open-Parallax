@@ -89,8 +89,8 @@ Para correr un servidor contra él, su compose (en el repo de deploy) tiene que 
   `dxflrs/garage:v2.4.1`, que crea la clave y el bucket al arrancar, y la api pasa de
   `minio-go` a `aws-sdk-go-v2`. **Incompatible en la configuración:** `STORAGE_PROVIDER=minio`
   pasa a ser `s3`, y las variables `MINIO_*` pasan a ser `S3_ENDPOINT` (con esquema),
-  `S3_REGION` (por defecto `garage`), `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`
-  y `S3_PRESIGN_ENDPOINT`. La api ya no crea el bucket: lo verifica al arrancar y aborta si
+  `S3_REGION` (por defecto `garage`), `S3_BUCKET`, `S3_ACCESS_KEY_ID` y
+  `S3_SECRET_ACCESS_KEY`. La api ya no crea el bucket: lo verifica al arrancar y aborta si
   no existe. Los tests de integración del storage corren contra Garage con testcontainers.
 - **`deploy/` es sólo para levantarlo local**, sin `.env`: cada variable trae su default,
   incluido un `JWT_SECRET` de desarrollo, y el bucket de MinIO lo crea el propio compose.
@@ -98,7 +98,7 @@ Para correr un servidor contra él, su compose (en el repo de deploy) tiene que 
 - **`Makefile` en la raíz** como único punto de entrada: `make up` / `stop` / `down` /
   `reset` para el stack en Docker, `make infra` + `make api` + `make web` para correr cada
   parte a mano, y `make test` / `test-integration`.
-- **`documentation/`** (en inglés): features, instalación, configuración y referencia de la
+- **`documentation/`** (en español): features, instalación, configuración y referencia de la
   API. `README.md` y `CONTRIBUTING.md` nuevos en la raíz.
 - Se eliminan la documentación, los composes y los scripts propios de `api/` y `web/`,
   restos de cuando eran repositorios separados. La licencia pasa a la raíz.

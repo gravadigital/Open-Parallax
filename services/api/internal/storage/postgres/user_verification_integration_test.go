@@ -251,9 +251,9 @@ func TestCredentialChangesInvalidateSessions(t *testing.T) {
 		hash := "$2a$10$abcdefghijklmnopqrstuv"
 		id := insertLinkTestUser(t, db, &hash, nil)
 		now := time.Now()
-		removed, err := repo.LinkGoogleIdentity(id, "g-"+id.String(), now)
+		link, err := repo.LinkGoogleIdentity(id, "g-"+id.String(), now)
 		require.NoError(t, err)
-		assert.True(t, removed)
+		assert.True(t, link.PasswordRemoved)
 		row := readVerificationRow(t, db, id)
 		assert.Nil(t, row.PasswordHash)
 		require.NotNil(t, row.EmailVerifiedAt)

@@ -33,6 +33,7 @@ const submitRanking = DistributedVotingService.submitRankingVotes as jest.Mock;
 const getDraft = VoteDraftService.getDraft as jest.Mock;
 const saveDraft = VoteDraftService.saveDraft as jest.Mock;
 const openAttachment = AttachmentService.openAssignedAttachment as jest.Mock;
+const declareConflict = DistributedVotingService.declareConflict as jest.Mock;
 
 const now = new Date(2026, 9, 5, 10, 0);
 
@@ -1037,6 +1038,105 @@ describe('EventDetailPage', () => {
       expect(await screen.findByRole('alert')).toHaveTextContent('No pudimos abrir el archivo. Intenta de nuevo.');
       expect(titles()).toEqual(['Propuesta 1', 'Propuesta 2', 'Propuesta 3']);
       expect(saveDraft).not.toHaveBeenCalled();
+    });
+
+    describe('conflicto de interés (VOT-18)', () => {
+      const withConflicts = (declared: number, limit: number) => ({ ...A, conflicts_declared: declared, conflict_limit: limit });
+
+      it('[VOT-18][VOT-15] each proposal offers to declare a conflict; the dialog asks the reason, says how many are left and replaces it', async () => {
+        getAssignment.mockResolvedValue(withConflicts(0, 2));
+        const replacedAssignment = {
+          ...withConflicts(1, 2),
+          attachments: [A.attachments[0], { ...A.attachments[1], id: 'f9' }, A.attachments[2]],
+        };
+        declareConflict.mockResolvedValue({ assignment: replacedAssignment, replaced: true, conflicts_declared: 1, conflict_limit: 2 });
+        renderPage(signedIn());
+        await ready();
+
+        userEvent.click(screen.getByRole('button', { name: 'Declarar un conflicto de interés con Propuesta 2' }));
+        const dialog = await screen.findByRole('dialog', { name: 'Conflicto de interés con Propuesta 2' });
+        expect(within(dialog).getByText(/la reemplazamos por otra en tu asignación. No se puede deshacer./)).toBeInTheDocument();
+        expect(within(dialog).getByText('Te quedan 2 conflictos por declarar en este evento, contando este.')).toBeInTheDocument();
+        const confirm = within(dialog).getByRole('button', { name: 'Declarar conflicto' });
+        expect(confirm).toBeDisabled();
+
+        getAssignment.mockResolvedValue(replacedAssignment);
+        userEvent.click(within(dialog).getByRole('radio', { name: /Personal/ }));
+        userEvent.click(confirm);
+
+        await waitFor(() => expect(declareConflict).toHaveBeenCalledWith('e-1', 'u-1', 'f2', 'personal'));
+        expect(await screen.findByText('Listo: la Propuesta 2 ahora es otra propuesta.')).toBeInTheDocument();
+        expect(screen.queryByRole('dialog')).toBeNull();
+        await waitFor(() => expect(getAssignment).toHaveBeenCalledTimes(2));
+      });
+
+      it('[VOT-18] without a replacement the page says how many proposals are left to rank', async () => {
+        getAssignment.mockResolvedValue(withConflicts(0, 1));
+        const smaller = { ...withConflicts(1, 1), attachments: [A.attachments[0], A.attachments[2]] };
+        declareConflict.mockResolvedValue({ assignment: smaller, replaced: false, conflicts_declared: 1, conflict_limit: 1 });
+        renderPage(signedIn());
+        await ready();
+
+        userEvent.click(screen.getByRole('button', { name: 'Declarar un conflicto de interés con Propuesta 2' }));
+        const dialog = await screen.findByRole('dialog');
+        getAssignment.mockResolvedValue(smaller);
+        userEvent.click(within(dialog).getByRole('radio', { name: /Institucional/ }));
+        userEvent.click(within(dialog).getByRole('button', { name: 'Declarar conflicto' }));
+
+        expect(
+          await screen.findByText('No había otra propuesta para reemplazarla: ahora ordenas 2 propuestas.')
+        ).toBeInTheDocument();
+        expect(declareConflict).toHaveBeenCalledWith('e-1', 'u-1', 'f2', 'institutional');
+      });
+
+      it('[VOT-18][VOT-E23] with no conflicts left the action is no longer offered and the page says so', async () => {
+        getAssignment.mockResolvedValue(withConflicts(1, 1));
+        renderPage(signedIn());
+        await ready();
+        expect(screen.queryByRole('button', { name: /Declarar un conflicto de interés/ })).toBeNull();
+        expect(screen.getByText('Ya declaraste todos los conflictos que permite este evento.')).toBeInTheDocument();
+      });
+
+      it('[VOT-18][VOT-E24] once the ranking is sent the action is not offered', async () => {
+        getAssignment.mockResolvedValue({ ...withConflicts(0, 1), is_completed: true, completed_at: '2026-10-05T09:00:00Z' });
+        renderPage(signedIn());
+        await ready();
+        expect(screen.queryByRole('button', { name: /Declarar un conflicto de interés/ })).toBeNull();
+      });
+
+      it('[VOT-E26][VOT-E24][VOT-E22] the refusals show their message in the dialog', async () => {
+        getAssignment.mockResolvedValue(withConflicts(0, 1));
+        declareConflict.mockRejectedValueOnce(
+          new ApiError({ status: 409, body: { error: 'x', code: 'CONFLICT_NOT_ALLOWED' } })
+        );
+        renderPage(signedIn());
+        await ready();
+        userEvent.click(screen.getByRole('button', { name: 'Declarar un conflicto de interés con Propuesta 1' }));
+        let dialog = await screen.findByRole('dialog');
+        userEvent.click(within(dialog).getByRole('radio', { name: /Personal/ }));
+        userEvent.click(within(dialog).getByRole('button', { name: 'Declarar conflicto' }));
+        expect(
+          await within(dialog).findByText('No se puede declarar este conflicto: no hay otra propuesta para reemplazarla.')
+        ).toBeInTheDocument();
+
+        declareConflict.mockRejectedValueOnce(
+          new ApiError({ status: 409, body: { error: 'x', code: 'RANKING_ALREADY_SUBMITTED' } })
+        );
+        dialog = screen.getByRole('dialog');
+        userEvent.click(within(dialog).getByRole('button', { name: 'Declarar conflicto' }));
+        expect(
+          await within(dialog).findByText('Ya enviaste tu ranking: no se pueden declarar conflictos.')
+        ).toBeInTheDocument();
+
+        declareConflict.mockRejectedValueOnce(
+          new ApiError({ status: 400, body: { error: 'x', code: 'INVALID_EVENT_STAGE', current_stage: 'results' } })
+        );
+        dialog = screen.getByRole('dialog');
+        userEvent.click(within(dialog).getByRole('button', { name: 'Declarar conflicto' }));
+        expect(
+          await within(dialog).findByText('La votación ya cerró. No se pueden declarar conflictos.')
+        ).toBeInTheDocument();
+      });
     });
   });
 

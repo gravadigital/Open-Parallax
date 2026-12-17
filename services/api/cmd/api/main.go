@@ -151,6 +151,7 @@ func main() {
 		usersProtected.Use(auth.JWTAuthMiddleware())
 		{
 			usersProtected.POST("/verification-email", verificationLimiter.Middleware(), userHandler.ResendEmailVerification) // Another verification link (ACC-14)
+			usersProtected.POST("/name", userHandler.ChooseName)                                                              // Choose the name of an account recovered with Google (ACC-16)
 			usersProtected.GET("/:user_id", userHandler.GetUser)
 			usersProtected.GET("/:user_id/events", userHandler.GetUserEvents) // Get events where user participates
 		}
@@ -277,6 +278,14 @@ func main() {
 				auth.RequireVisibleEvent(eventRepo),
 				auth.RequireSelfParticipant(),
 				distributedVoteHandler.SubmitRankingVotes)
+
+			// Declare a conflict of interest with an assigned proposal - Only the participant
+			// themselves (VOT-15, INS-E18)
+			events.POST("/:event_id/participants/:participant_id/conflicts",
+				auth.RequireWellFormedIDs(),
+				auth.RequireVisibleEvent(eventRepo),
+				auth.RequireSelfParticipant(),
+				distributedVoteHandler.DeclareConflict)
 
 			// Vote draft - save/restore partial ranking selections before submit; only the participant themselves (INS-E18)
 			events.PUT("/:event_id/participants/:participant_id/vote-draft",

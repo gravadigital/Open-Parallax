@@ -16,6 +16,8 @@ import {
   ReminderType,
   ReminderResult,
   AnonymousAssignment,
+  ConflictDeclarationResult,
+  ConflictReason,
   RankingVote,
   VotingResults,
   VotingStatistics,
@@ -59,7 +61,19 @@ interface ApiUser {
   joined_event_ids?: string[];
   created_event_ids?: string[];
   email_verified?: boolean;
+  /** El nombre está por elegir (ACC-16): la web lo pide antes de guardar la sesión. */
+  name_required?: boolean;
 }
+
+const toSessionUser = (apiUser: ApiUser): User => ({
+  id: apiUser.id,
+  name: apiUser.name,
+  email: apiUser.email,
+  role: apiUser.role,
+  joinedEventIDs: apiUser.joined_event_ids || [],
+  createdEventIDs: apiUser.created_event_ids || [],
+  emailVerified: apiUser.email_verified === true,
+});
 
 // Mapea el detalle de la api (`EventDetail`) al tipo del front.
 // `organizer` nunca se inventa: la api ya cae al nombre del autor.
@@ -357,7 +371,10 @@ export const UserService = {
     }
   },
 
-  async authenticateUser(email: string, password: string): Promise<{ user: User; token: string }> {
+  async authenticateUser(
+    email: string,
+    password: string
+  ): Promise<{ user: User; token: string; nameRequired: boolean }> {
     try {
       const response = await apiRequest<{ message: string; user: ApiUser; token: string }>(
         API_CONFIG.ENDPOINTS.USER_AUTHENTICATE,
@@ -370,23 +387,28 @@ export const UserService = {
         }
       );
 
-      const apiUser = response.user;
       return {
-        user: {
-          id: apiUser.id,
-          name: apiUser.name,
-          email: apiUser.email,
-          role: apiUser.role,
-          joinedEventIDs: apiUser.joined_event_ids || [],
-          createdEventIDs: apiUser.created_event_ids || [],
-          emailVerified: apiUser.email_verified === true,
-        },
-        token: response.token
+        user: toSessionUser(response.user),
+        token: response.token,
+        nameRequired: response.user.name_required === true,
       };
     } catch (error) {
       console.error("Failed to authenticate user:", error);
       throw error;
     }
+  },
+
+  /**
+   * ACC-16: la cuenta recuperada con Google elige su nombre con la sesión que la web tiene en
+   * memoria (todavía no guardada).
+   */
+  async chooseName(sessionToken: string, username: string): Promise<User> {
+    const response = await apiRequest<{ user: ApiUser }>(API_CONFIG.ENDPOINTS.USER_NAME, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${sessionToken}` },
+      body: JSON.stringify({ username }),
+    });
+    return toSessionUser(response.user);
   },
 
   async forgotPassword(email: string): Promise<void> {
@@ -666,6 +688,20 @@ export const DistributedVotingService = {
   /**
    * Obtener estadísticas de votación del evento
    */
+  /** Declara un conflicto de interés con una propuesta asignada y la reemplaza (VOT-15). */
+  async declareConflict(
+    eventId: string,
+    participantId: string,
+    attachmentId: string,
+    reason: ConflictReason
+  ): Promise<ConflictDeclarationResult> {
+    return apiRequest<ConflictDeclarationResult>(API_CONFIG.ENDPOINTS.DECLARE_CONFLICT(eventId, participantId), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ attachment_id: attachmentId, reason }),
+    });
+  },
+
   async getVotingStatistics(eventId: string): Promise<VotingStatistics> {
     try {
       const response = await apiRequest<{ data: VotingStatistics }>(
@@ -753,6 +789,8 @@ interface GoogleApiUser {
   email: string;
   username: string;
   email_verified?: boolean;
+  /** El nombre está por elegir (ACC-16): la web no muestra `username` y lo pide antes de entrar. */
+  name_required?: boolean;
 }
 
 interface GoogleVerifyResponse {
@@ -761,6 +799,7 @@ interface GoogleVerifyResponse {
   user?: GoogleApiUser;
   /** El usuario existente se vinculó por su email y se le borró la contraseña (ACC-04, ACC-12). */
   password_removed?: boolean;
+  /** Usuario nuevo, o existente con el nombre por elegir (ACC-16): el nombre de Google para proponerlo. */
   profile?: { suggested_name: string; email: string };
 }
 

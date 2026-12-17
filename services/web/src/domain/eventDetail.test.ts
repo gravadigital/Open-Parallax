@@ -170,35 +170,36 @@ describe('splitResults', () => {
     r('a-4', 'u-4', 'Diego Sosa', 'mar.jpg', 0.51, 3),
   ];
 
-  it('TS-10 podio y resto sin mutar la entrada', () => {
+  it('TS-10 las propuestas con posición, por posición, sin mutar la entrada', () => {
     const before = ranking.map(x => x.attachment_id);
-    const { podium, rest } = splitResults(ranking);
-    expect(podium.map(x => x.attachment_id)).toEqual(['a-2', 'a-3', 'a-4']);
-    expect(rest.map(x => x.attachment_id)).toEqual(['a-1', 'a-5']);
+    const { ranked } = splitResults(ranking);
+    expect(ranked.map(x => x.attachment_id)).toEqual(['a-2', 'a-3', 'a-4', 'a-1', 'a-5']);
     expect(ranking.map(x => x.attachment_id)).toEqual(before);
   });
 
   it('TS-11 pocas propuestas', () => {
     const two = splitResults([r('a-3', 'u-3', 'C', 'l.pdf', 0.6, 2), r('a-2', 'u-2', 'B', 's.png', 0.7, 1)]);
-    expect(two.podium).toHaveLength(2);
-    expect(two.rest).toEqual([]);
-    expect(splitResults([])).toEqual({ podium: [], rest: [], unevaluated: [], excluded: [] });
+    expect(two.ranked.map(x => x.attachment_id)).toEqual(['a-2', 'a-3']);
+    expect(splitResults([])).toEqual({ ranked: [], unevaluated: [], excluded: [] });
   });
 
-  it('las propuestas sin evaluaciones no entran al podio ni al resto', () => {
+  it('[RES-14] las propuestas que comparten posición quedan juntas, en el orden de la api', () => {
+    const tied = [r('a-4', 'u-4', 'D', 'd.pdf', 0, 4), r('a-3', 'u-3', 'C', 'c.pdf', 0.5, 1), r('a-1', 'u-1', 'A', 'a.pdf', 1, 3), r('a-2', 'u-2', 'B', 'b.pdf', 0.5, 1)];
+    expect(splitResults(tied).ranked.map(x => [x.attachment_id, x.adjusted_rank])).toEqual([['a-3', 1], ['a-2', 1], ['a-1', 3], ['a-4', 4]]);
+  });
+
+  it('las propuestas sin evaluaciones no entran entre las que tienen posición', () => {
     const none = { ...r('a-9', 'u-9', 'Iván Gil', 'nube.pdf', 0, 0), vote_count: 0, global_rank: 0, unevaluated: true };
-    const { podium, rest, unevaluated } = splitResults([none, ...ranking]);
-    expect(podium.map(x => x.attachment_id)).toEqual(['a-2', 'a-3', 'a-4']);
-    expect(rest.map(x => x.attachment_id)).toEqual(['a-1', 'a-5']);
+    const { ranked, unevaluated } = splitResults([none, ...ranking]);
+    expect(ranked.map(x => x.attachment_id)).toEqual(['a-2', 'a-3', 'a-4', 'a-1', 'a-5']);
     expect(unevaluated.map(x => x.attachment_id)).toEqual(['a-9']);
   });
 
   it('las propuestas excluidas por no evaluar van aparte, aunque tampoco tengan votos', () => {
     const out = { ...r('a-8', 'u-8', 'Eva Paz', 'mar.pdf', 0.9, 0), adjusted_rank: 0, excluded: true, non_evaluator: true };
     const outNoVotes = { ...r('a-7', 'u-7', 'Leo Sol', 'sol.pdf', 0, 0), vote_count: 0, unevaluated: true, excluded: true };
-    const { podium, rest, unevaluated, excluded } = splitResults([out, outNoVotes, ...ranking]);
-    expect(podium.map(x => x.attachment_id)).toEqual(['a-2', 'a-3', 'a-4']);
-    expect(rest.map(x => x.attachment_id)).toEqual(['a-1', 'a-5']);
+    const { ranked, unevaluated, excluded } = splitResults([out, outNoVotes, ...ranking]);
+    expect(ranked.map(x => x.attachment_id)).toEqual(['a-2', 'a-3', 'a-4', 'a-1', 'a-5']);
     expect(unevaluated).toEqual([]);
     expect(excluded.map(x => x.attachment_id)).toEqual(['a-8', 'a-7']);
   });

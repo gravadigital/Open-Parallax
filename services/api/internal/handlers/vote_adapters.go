@@ -90,30 +90,6 @@ func (a *VoteRepositoryAdapter) GetByEventID(eventID string) ([]*vote.Vote, erro
 	return result, nil
 }
 
-func (a *VoteRepositoryAdapter) GetByVoterID(voterID string) ([]*vote.Vote, error) {
-	if voterID == "" {
-		a.log.Error("empty voter ID provided")
-		return nil, fmt.Errorf("voter ID cannot be empty")
-	}
-
-	// Validate UUID format
-	if _, err := uuid.Parse(voterID); err != nil {
-		a.log.Error("invalid voter ID format", "voter_id", voterID, "error", err)
-		return nil, fmt.Errorf("invalid voter ID format: %w", err)
-	}
-
-	a.log.Debug("retrieving votes by voter ID", "voter_id", voterID)
-
-	result, err := a.repo.GetByVoterID(voterID)
-	if err != nil {
-		a.log.Error("failed to retrieve votes by voter", "voter_id", voterID, "error", err)
-		return nil, fmt.Errorf("failed to retrieve votes for voter %s: %w", voterID, err)
-	}
-
-	a.log.Debug("votes retrieved successfully", "voter_id", voterID, "count", len(result))
-	return result, nil
-}
-
 func (a *VoteRepositoryAdapter) GetAssignmentsByEventID(eventID string) ([]*vote.Assignment, error) {
 	if eventID == "" {
 		a.log.Error("empty event ID provided for assignments")

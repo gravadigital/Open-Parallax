@@ -18,6 +18,8 @@ export interface SortableRankListProps {
   onOpenFile: (attachment: AssignedAttachment, number: number) => void;
   /** Deshabilita ↑ ↓ (p. ej. durante el envío). */
   disabled?: boolean;
+  /** Si está, cada propuesta ofrece declarar un conflicto de interés con ella (VOT-18). */
+  onDeclareConflict?: (attachment: AssignedAttachment, number: number) => void;
 }
 
 type Direction = 'up' | 'down';
@@ -29,6 +31,7 @@ const SortableRankList: React.FC<SortableRankListProps> = ({
   onChange,
   onOpenFile,
   disabled = false,
+  onDeclareConflict,
 }) => {
   const { t, locale } = useT();
   const [announcement, setAnnouncement] = useState('');
@@ -90,15 +93,29 @@ const SortableRankList: React.FC<SortableRankListProps> = ({
                   })}
                 </p>
                 {attachment.description && <p className="srl-list__description">{attachment.description}</p>}
-                <Button
-                  variant="tertiary"
-                  size="sm"
-                  className="srl-list__view"
-                  aria-label={t('ranking.viewFileAccessible', { proposal })}
-                  onClick={() => onOpenFile(attachment, number)}
-                >
-                  {t('ranking.viewFile')}
-                </Button>
+                <div className="srl-list__actions">
+                  <Button
+                    variant="tertiary"
+                    size="sm"
+                    className="srl-list__view"
+                    aria-label={t('ranking.viewFileAccessible', { proposal })}
+                    onClick={() => onOpenFile(attachment, number)}
+                  >
+                    {t('ranking.viewFile')}
+                  </Button>
+                  {mode === 'editable' && onDeclareConflict && (
+                    <Button
+                      variant="tertiary"
+                      size="sm"
+                      className="srl-list__conflict"
+                      aria-label={t('ranking.declareConflictAccessible', { proposal })}
+                      disabled={disabled}
+                      onClick={() => onDeclareConflict(attachment, number)}
+                    >
+                      {t('ranking.declareConflict')}
+                    </Button>
+                  )}
+                </div>
               </div>
               <span className="srl-list__label">{t(`ranking.${positionLabel(position, rows.length)}`)}</span>
               {mode === 'editable' && (

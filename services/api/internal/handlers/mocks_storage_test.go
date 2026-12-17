@@ -65,10 +65,6 @@ func (m *mockFileStorage) Delete(ctx context.Context, key string) error {
 	return nil
 }
 
-func (m *mockFileStorage) GetURL(ctx context.Context, key string) (string, error) {
-	return "https://example.com/" + key, nil
-}
-
 func (m *mockFileStorage) Exists(ctx context.Context, key string) (bool, error) {
 	_, ok := m.files[key]
 	return ok, nil

@@ -19,7 +19,6 @@ func NewFileStorage(cfg *config.Config) (FileStorage, error) {
 		defer cancel()
 		return NewS3Storage(ctx, S3Config{
 			Endpoint:        cfg.Storage.S3Endpoint,
-			PresignEndpoint: cfg.Storage.S3PresignEndpoint,
 			Region:          cfg.Storage.S3Region,
 			Bucket:          cfg.Storage.S3Bucket,
 			AccessKeyID:     cfg.Storage.S3AccessKeyID,

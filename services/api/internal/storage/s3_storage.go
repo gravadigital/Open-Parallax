@@ -18,17 +18,10 @@ import (
 	"github.com/gravadigital/openparallax/api/internal/logger"
 )
 
-// MaxPresignExpiry is the longest a presigned URL may live: SigV4 caps it at one week and
-// Garage enforces it.
-const MaxPresignExpiry = 7 * 24 * time.Hour
-
 // S3Config is what S3Storage needs to reach the bucket.
 type S3Config struct {
 	// Endpoint is the URL the api uses, with scheme (http://storage:3900).
 	Endpoint string
-	// PresignEndpoint is the URL presigned links are signed with. The signature covers the
-	// host, so it must be the one whoever opens the link uses. Empty means Endpoint.
-	PresignEndpoint string
 	// Region must match the server's s3_region ("garage" by default in Garage).
 	Region          string
 	Bucket          string
@@ -39,24 +32,19 @@ type S3Config struct {
 // S3Storage implements FileStorage over any S3-compatible service (Garage in every
 // environment of OpenParallax).
 type S3Storage struct {
-	client    *s3.Client
-	presigner *s3.PresignClient
-	bucket    string
-	log       *log.Logger
+	client *s3.Client
+	bucket string
+	log    *log.Logger
 }
 
-func newS3Client(endpoint string, cfg S3Config, extra ...func(*s3.Options)) *s3.Client {
-	opts := s3.Options{
-		BaseEndpoint: aws.String(endpoint),
+func newS3Client(cfg S3Config) *s3.Client {
+	return s3.New(s3.Options{
+		BaseEndpoint: aws.String(cfg.Endpoint),
 		Region:       cfg.Region,
 		// Path style: virtual-host style would need a wildcard DNS for the bucket.
 		UsePathStyle: true,
 		Credentials:  credentials.NewStaticCredentialsProvider(cfg.AccessKeyID, cfg.SecretAccessKey, ""),
-	}
-	for _, f := range extra {
-		f(&opts)
-	}
-	return s3.New(opts)
+	})
 }
 
 // NewS3Storage connects to the bucket and checks it exists. It never creates it: a bucket
@@ -70,21 +58,10 @@ func NewS3Storage(ctx context.Context, cfg S3Config) (*S3Storage, error) {
 		return nil, errors.New("S3 credentials not configured")
 	}
 
-	presignEndpoint := cfg.PresignEndpoint
-	if presignEndpoint == "" {
-		presignEndpoint = cfg.Endpoint
-	}
-	signer := newS3Client(presignEndpoint, cfg, func(o *s3.Options) {
-		// Without it the SDK embeds a checksum of an empty body in presigned PUTs and the
-		// real upload gets 400 InvalidDigest.
-		o.RequestChecksumCalculation = aws.RequestChecksumCalculationWhenRequired
-	})
-
 	st := &S3Storage{
-		client:    newS3Client(cfg.Endpoint, cfg),
-		presigner: s3.NewPresignClient(signer),
-		bucket:    cfg.Bucket,
-		log:       logger.Handler("s3-storage"),
+		client: newS3Client(cfg),
+		bucket: cfg.Bucket,
+		log:    logger.Handler("s3-storage"),
 	}
 
 	// Fail fast. A region that does not match s3_region shows up here as a 400 with no body.
@@ -146,18 +123,6 @@ func (s *S3Storage) Delete(ctx context.Context, key string) error {
 	}
 	s.log.Debug("file deleted successfully", "key", key, "bucket", s.bucket)
 	return nil
-}
-
-// GetURL returns a presigned GET link, valid for the longest time S3 allows. It stops working
-// at once if the signing key loses read on the bucket or is deleted.
-func (s *S3Storage) GetURL(ctx context.Context, key string) (string, error) {
-	req, err := s.presigner.PresignGetObject(ctx,
-		&s3.GetObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(key)},
-		s3.WithPresignExpires(MaxPresignExpiry))
-	if err != nil {
-		return "", fmt.Errorf("failed to generate presigned URL: %w", err)
-	}
-	return req.URL, nil
 }
 
 // Exists checks if a file exists.

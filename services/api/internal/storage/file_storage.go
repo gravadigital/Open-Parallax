@@ -9,7 +9,6 @@ type FileStorage interface {
 	Put(ctx context.Context, key string, reader io.Reader, size int64, contentType string) (string, error)
 	Get(ctx context.Context, key string) (io.ReadCloser, error)
 	Delete(ctx context.Context, key string) error
-	GetURL(ctx context.Context, key string) (string, error)
 	Exists(ctx context.Context, key string) (bool, error)
 	GetInfo(ctx context.Context, key string) (*FileInfo, error)
 }

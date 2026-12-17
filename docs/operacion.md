@@ -56,7 +56,6 @@ recién falla al usarse. Un número o booleano mal escrito toma su default sin a
 | `STORAGE_PROVIDER` | api | `s3` o `local` | `local` (Compose: `s3`) |
 | `STORAGE_LOCAL_PATH` | api | Carpeta con `STORAGE_PROVIDER=local` | `./uploads` |
 | `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | api | El almacenamiento S3; el bucket tiene que existir | `http://localhost:3900`, `garage`, `openparallax`, vacío, vacío |
-| `S3_PRESIGN_ENDPOINT` | api | Hoy sin efecto | vacío |
 | `GOOGLE_CLIENT_ID` | api, web | Login con Google; vacío lo desactiva | vacío |
 | `GOOGLE_TOKENINFO_URL`, `GOOGLE_USERINFO_URL` | api | Endpoints de Google; solo los tests los cambian | los de Google |
 | `EMAIL_ENABLED` | api | Enviar emails | `false` (Compose: `true`, a Mailpit) |

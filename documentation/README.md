@@ -61,8 +61,9 @@ script, a seed, a test) is still checked.
 Two consequences worth knowing:
 
 - A trigger violation reaches the client as a generic `500`, not as a structured error.
-- The conflict-of-interest rule exists twice, in Go and in the database. Changing one without
-  the other leaves the system inconsistent.
+- The conflict-of-interest rules exist twice, in Go and in the database: one's own proposal is
+  never assigned, and a proposal with a declared conflict never comes back to that evaluator.
+  Changing one without the other leaves the system inconsistent.
 
 ## Going further
 

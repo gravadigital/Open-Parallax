@@ -92,9 +92,21 @@ assignments, afterwards.
 The system hands each participant exactly `m` proposals, never their own, and every proposal
 gets exactly `m` evaluators.
 
+**Conflicts of interest.** Before submitting their ranking, an evaluator who has an institutional
+or personal conflict of interest with one of their proposals declares it, with its reason, and it
+is replaced at once by one of the proposals with the fewest evaluators (never their own, one they
+already have or one they already declared a conflict with); the replacement keeps the number
+("Proposal N") of the one it replaces. Nobody approves it and it cannot be undone. Each evaluator
+may declare up to a quarter of `m`, at least one (two with `m = 8`). When no proposal is available
+the evaluator keeps one fewer and ranks the rest; a declaration that would leave a single
+proposal, or the conflicted proposal without evaluators, is refused. The event's creator and the
+administrators see, in the voting progress, how many conflicts were declared per proposal and
+reason, never who declared them; the proposal's author never sees them.
+
 ### 3. Ranking
 
-Each participant orders their `m` proposals from best (1) to worst. Progress is saved as a
+Each participant orders their proposals (`m`, or fewer after a conflict without replacement) from
+best (1) to worst. Progress is saved as a
 draft, so the work can be left and resumed. A ranking can be submitted again while voting
 lasts: the new one replaces the previous one whole.
 
@@ -107,7 +119,7 @@ From all the complete rankings, OpenParallax computes:
   of those proposals tie in that consensus, the order the evaluator gave them costs nothing). The
   votes of someone who did not complete their ranking are discarded.
 - **The global ranking**, by Modified Borda Count: each proposal scores by the positions it
-  received, normalised to `[0, 1]`. The votes of the evaluators whose quality is at or below the
+  received, normalised to `[0, 1]` over the number of proposals each evaluator ranked. The votes of the evaluators whose quality is at or below the
   bad threshold are left out and the ranking is computed once more without them; a proposal whose
   votes all come from such evaluators keeps them. Proposals with the same score share their
   position (1, 2, 2, 4): neither the id nor the number of votes breaks a tie.
@@ -128,7 +140,8 @@ more than evaluating badly.**
 
 ## What OpenParallax does not do
 
-- **No re-evaluation.** Assignments and the voting configuration are fixed once voting opens.
+- **No re-evaluation.** The voting configuration is fixed once voting opens, and assignments only
+  change through the conflicts of interest the evaluators declare.
 - **No going back a stage.** Advancing is irreversible.
 - **No managing administrators from the interface.** The `admin` role is set in the database.
 - **No retries for email.** If a notification fails, it is lost.

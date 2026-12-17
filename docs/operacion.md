@@ -163,5 +163,10 @@ El despliegue a servidores vive en otro repositorio. Lo que necesita una instala
   eventos en Resultados no cambian, y no se avisa a nadie (DEC-39). Para ver la configuración de los
   eventos en Votación antes y después:
   `SELECT e.id, vc.attachments_per_evaluator, vc.adjustment_magnitude, vc.quality_good_threshold, vc.quality_bad_threshold, vc.non_evaluator_penalty FROM voting_configurations vc JOIN events e ON e.id = vc.event_id WHERE e.stage = 'voting';`
+- La migración 037 (#657) agrega la tabla de los conflictos de interés que declaran los evaluadores
+  y hace que la base controle el tamaño de cada asignación con ellos (m menos los conflictos sin
+  reemplazo). No cambia ningún dato: los eventos en Votación al desplegar siguen con sus asignaciones
+  y sus evaluadores pueden declarar conflictos desde ese momento. Para ver los conflictos de un evento:
+  `SELECT attachment_id, reason, replacement_attachment_id, declared_at FROM conflict_declarations WHERE event_id = '<evento>';`
 - El primer usuario se crea desde la web («Crear cuenta»). El rol admin se asigna escribiendo
   `users.role` en la base; es el único rol global además de `participant`.

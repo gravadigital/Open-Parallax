@@ -9,4 +9,4 @@
 | Funcionamiento sin conexión | initial |
 | Varias rondas de asignación en un mismo evento | initial |
 | Confianza, tiempo de evaluación y notas en cada voto | initial |
-| Asignación por afinidad o experiencia del evaluador, y detección de conflictos de interés más allá de la propia propuesta | initial |
+| Asignación por afinidad o experiencia del evaluador, y detección automática de conflictos de interés: solo existe la declaración del propio evaluador (VOT-15, DEC-48) | #657 |

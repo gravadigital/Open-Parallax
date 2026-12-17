@@ -40,8 +40,8 @@ No hay procesos programados, workers ni colas. Lo único que corre fuera del ped
 
 ## Configuración
 
-Todo se configura con variables de entorno (ver `.env.example`). La api solo exige `JWT_SECRET` (y que
-los tres parámetros de verificación del email sean mayores que 0) al arrancar; la base y el almacenamiento fallan al conectarse si están mal, y el resto (email, Google)
+Todo se configura con variables de entorno (ver `.env.example`). La api solo exige al arrancar `JWT_SECRET`, que
+los valores numéricos de email, verificación y límites de intentos sean mayores que 0 y que `TRUSTED_PROXIES` sea válido; la base y el almacenamiento fallan al conectarse si están mal, y el resto (email, Google)
 recién falla al usarse. Un número o booleano mal escrito toma su default sin avisar.
 
 | Variable | Servicio | Para qué | Default |

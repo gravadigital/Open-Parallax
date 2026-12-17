@@ -75,7 +75,7 @@ al superarlo responden `429 TOO_MANY_REQUESTS`.
 | `GET` | `/events/{event_id}` | sesión opcional | El detalle de un evento. `include_stats=true` agrega la cantidad de participantes y la duración |
 | `GET` | `/events/{event_id}/share` | sesión opcional | Metadatos para compartir el enlace del evento (Open Graph, Twitter) |
 | `POST` | `/events` | con sesión | Crear un evento. El autor sale de la sesión |
-| `PATCH` | `/events/{event_id}` | autor | Editar los datos del evento (nombre, descripción, organizador, cupo, color de portada). Solo en `creation` o `participation`, salvo el color de portada, que se cambia en cualquier etapa. El cupo no puede quedar por debajo de los inscritos. Las fechas no se editan acá |
+| `PATCH` | `/events/{event_id}` | autor | Editar los datos del evento (nombre, descripción, organizador, cupo, color de portada). Solo en `creation` o `participation`, salvo el color de portada, que se cambia en cualquier etapa. El cupo no puede quedar por debajo de los inscritos. Las fechas no se editan aquí |
 | `PATCH` | `/events/{event_id}/stage` | autor | Pasar a la etapa siguiente (`creation → participation → voting → results`, sin retroceder ni saltar). Exige `estimated_end_date` al entrar a `participation` o `voting`. Entrar a `voting` exige al menos 3 participantes con propuesta y `voting_config` (`m`, y opcionalmente los umbrales, `n`, la evaluación mínima por propuesta y la sanción): guarda la configuración y reparte las propuestas en la misma operación. Entrar a `results` exige al menos un ranking completo, y calcula y guarda el ranking |
 | `PATCH` | `/events/{event_id}/estimated-end-date` | autor | Posponer la fecha estimada de cierre de la etapa. No se puede adelantar |
 | `PATCH` | `/events/{event_id}/pause` | autor | Pausar o reanudar: invierte el estado actual. Un evento cancelado no se pausa ni se reanuda |
@@ -148,7 +148,7 @@ otras formas:
 
 | Dónde | Forma |
 |---|---|
-| Los controles de autenticación y de permisos (`400`, `401`, `403` antes del handler) | `{"error": "UNAUTHORIZED", "message": "..."}` — acá `error` lleva el código |
+| Los controles de autenticación y de permisos (`400`, `401`, `403` antes del handler) | `{"error": "UNAUTHORIZED", "message": "..."}` — aquí `error` lleva el código |
 | Algunas operaciones de votación | `{"error": "..."}`, sin `code` |
 | `/health` | `{"status", "service", ...}` |
 | Una regla que controla un trigger de la base | un `500` genérico |

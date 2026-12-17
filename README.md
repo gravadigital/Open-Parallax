@@ -30,7 +30,7 @@ para compartir, con una cuenta que confirmó su email; una propuesta por partici
 resultados publicados; y avisos en la web y por email en cada cambio de etapa. Se entra con email y
 contraseña, o con Google.
 
-Descripción completa en [documentation/features.md](documentation/features.md) (en inglés).
+Descripción completa en [documentation/features.md](documentation/features.md).
 
 ## Cómo levantarlo
 
@@ -94,7 +94,7 @@ Para trabajar en el código hacen falta también **Go** (versión en
 | [docker-compose.yml](docker-compose.yml) | El producto completo, en local |
 | [_jflow/](_jflow/) | La definición del producto: qué hace, reglas, decisiones, contratos |
 | [docs/](docs/) | La guía de operación y el reporte de adopción |
-| [documentation/](documentation/README.md) | La documentación pública de uso e instalación (en inglés) |
+| [documentation/](documentation/README.md) | La documentación pública de uso e instalación |
 
 ## Documentación
 
@@ -102,7 +102,7 @@ Para trabajar en el código hacen falta también **Go** (versión en
 - [`docs/adopcion.md`](docs/adopcion.md): el reporte de la adopción de jiku flow — bugs sospechados,
   comportamientos a confirmar y mejoras sugeridas.
 - [`documentation/`](documentation/README.md): uso, instalación, configuración y referencia de la
-  api, en inglés.
+  api.
 - [`CHANGELOG.md`](CHANGELOG.md): los cambios por versión.
 - La definición del producto (qué hace, reglas y decisiones) está en
   [`_jflow/prd/index.md`](_jflow/prd/index.md), y el contrato HTTP en

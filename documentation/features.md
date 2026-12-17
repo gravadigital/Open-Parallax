@@ -1,147 +1,148 @@
-# What OpenParallax does
+# Qué hace OpenParallax
 
-An organizer opens a call, participants submit one proposal each, and then the participants
-themselves evaluate each other's proposals. The result is a ranking nobody had to produce by
-hand.
+Alguien abre una convocatoria, cada participante envía una propuesta y después los mismos
+participantes evalúan las propuestas de los demás. El resultado es un ranking que nadie tuvo que
+elaborar a mano.
 
-## Events and their stages
+## Los eventos y sus etapas
 
-An **event** is a call for proposals. It moves through four stages, always forward, never
-skipping one:
+Un **evento** es una convocatoria de propuestas. Pasa por cuatro etapas, siempre hacia adelante y
+sin saltarse ninguna:
 
 ```
-creation → participation → voting → results
+creación → participación → votación → resultados
 ```
 
-| Stage | What happens |
+| Etapa | Qué pasa |
 |---|---|
-| `creation` | The organizer sets it up. Nobody else can join yet. |
-| `participation` | People register through the event's shareable link and upload their proposal. |
-| `voting` | The organizer configures the voting and generates the assignments; each participant ranks the proposals they got. |
-| `results` | The ranking is calculated once and published. Anyone with the event link can see it, without an account. |
+| `creation` (creación) | El autor del evento lo prepara. Solo él y los administradores lo ven; nadie puede sumarse todavía. |
+| `participation` (participación) | Las personas se inscriben con el enlace del evento para compartir y suben su propuesta. |
+| `voting` (votación) | Al abrirla, el autor fija la configuración de la votación y el sistema reparte las asignaciones; cada participante ordena las propuestas que le tocaron. |
+| `results` (resultados) | El ranking se calcula al llegar a la etapa y se publica. Cualquiera con el enlace del evento puede verlo, sin cuenta. |
 
-Only the organizer advances the stage, and each step is irreversible from the interface.
-Entering `participation` or `voting` requires an estimated end date for that stage; entering
-`voting` requires at least three participants with a proposal.
+Solo el autor del evento, o un administrador, avanza la etapa, una por vez y sin vuelta atrás. Entrar
+en `participation` o en `voting` pide una fecha estimada de cierre de esa etapa; entrar en `voting`
+pide al menos tres propuestas.
 
-Independently of the stage, an event can be **paused** (nobody can register or upload while
-paused) and **cancelled** (permanent). The estimated end date of a stage can be postponed,
-never brought forward.
+Más allá de la etapa, un evento puede estar **pausado** (nadie puede inscribirse ni subir propuestas
+mientras dura la pausa) y **cancelado** (para siempre; la api lo permite, pero la web no ofrece la
+acción). La fecha estimada de cierre de una etapa se puede posponer, nunca adelantar mientras ese
+cierre no pasó.
 
-Every stage change, pause, cancellation and new deadline is emailed to the participants, if
-email is configured.
+Cada cambio de etapa, pausa, cancelación y nueva fecha de cierre se avisa por email a los inscritos,
+si el email está configurado.
 
-## People and roles
+## Personas y roles
 
-Anyone can create an account with email and password, or with Google if it is configured.
+Cualquiera puede crear una cuenta con email y contraseña, o con Google si está configurado.
 
-**Registering for an event requires an account with a verified email.** The event's shareable
-link asks to sign in, and registering signs up the account of the session: it asks for no name
-or email and never creates an account.
+**Para inscribirse en un evento hace falta una cuenta con el email verificado.** El enlace del
+evento para compartir pide iniciar sesión, e inscribirse inscribe la cuenta de la sesión: no pide
+nombre ni email y nunca crea una cuenta.
 
-Roles exist at two levels:
+Los roles existen en dos niveles:
 
-| Level | Values | What it decides |
+| Nivel | Valores | Qué decide |
 |---|---|---|
-| Global | `admin`, `participant` | What someone can do in the system. `admin` passes every event permission check. There is no global organizer role: only an event's creator and administrators act on it. |
-| Per event | `creator`, `participant` | Who runs *this* event. |
+| Global | `admin`, `participant` | Qué puede hacer alguien en el sistema. `admin` pasa todos los controles de permisos de los eventos. No hay un rol global de organizador: sobre un evento actúan solo su autor y los administradores. |
+| Por evento | `creator`, `participant` | Quién gestiona *este* evento. |
 
-The same person can be the creator of one event and a participant in another. **The creator of
-an event cannot take part in it**: they cannot register or submit a proposal.
+La misma persona puede ser autora de un evento y participante de otro. **El autor de un evento no
+puede participar en él**: no puede inscribirse ni enviar una propuesta.
 
-## Proposals
+## Propuestas
 
-Each participant submits **one** proposal per event, during `participation`: a file of up to
-10 MB (JPEG, PNG, GIF, WebP, PDF, TXT, DOC or DOCX) with an optional description of up to 1000
-characters. It can be deleted and replaced while the stage lasts.
+Cada participante envía **una** propuesta por evento, durante `participation`: un archivo de hasta
+10 MB (JPG, PNG, GIF, WebP, PDF, TXT, DOC o DOCX) con una descripción opcional de hasta 1000 bytes
+(una letra con tilde cuenta dos). Se puede eliminar y reemplazar mientras dura la etapa.
 
-A proposal can be downloaded by its owner, the event's creator and administrators, and by the
-participants who have it assigned to rank, during `voting` and `results`: they get it under a
-neutral name, never the original one.
+Pueden descargar una propuesta su dueño, el autor del evento y los administradores, y los
+participantes que la tienen asignada para ordenar, durante `voting` y `results`: ellos la reciben
+con un nombre neutro, nunca con el original.
 
-## How the voting works
+## Cómo funciona la votación
 
-This is what makes OpenParallax different, and what participants most need to understand.
+Esto es lo que hace distinto a OpenParallax, y lo que más necesitan entender los participantes.
 
-### 1. Configuration
+### 1. Configuración
 
-The organizer sets the parameters when opening the voting stage, which needs at least three
-participants with a proposal. The dialog shows the recommended values, computed by the api:
+El autor fija los parámetros al abrir la etapa de votación, que pide al menos tres propuestas. El
+diálogo muestra los valores recomendados, que calcula la api:
 
-| Parameter | Default | Meaning |
+| Parámetro | Default | Significado |
 |---|---|---|
-| `m` — proposals per evaluator | `min(8, k − 1)` for `k` proposals | How many proposals each participant ranks, and how many evaluators each proposal gets |
-| good quality threshold | 0.7 | At or above this, an evaluator is rewarded |
-| bad quality threshold | 0.45 | At or below this, an evaluator is penalised |
-| adjustment `n` | `k / (4·√m)`, rounded | How many positions a reward or penalty moves a proposal |
-| sanction for not ranking | exclusion | The proposal of someone who does not submit leaves the adjusted ranking, or drops a number of positions: `max(10, 2·n)` by default |
+| `m`: propuestas por evaluador | `min(8, k − 1)` con `k` propuestas | Cuántas propuestas ordena cada participante, y cuántos evaluadores recibe cada propuesta |
+| umbral de buena calidad | 0,7 | En este valor o por encima, el evaluador recibe un premio |
+| umbral de mala calidad | 0,45 | En este valor o por debajo, el evaluador recibe una penalización |
+| ajuste `n` | `k / (4·√m)`, redondeado | Cuántos puestos mueve una propuesta un premio o una penalización |
+| sanción por no ordenar | exclusión | La propuesta de quien no envía su ranking sale del ranking ajustado, o baja una cantidad de puestos: `max(10, 2·n)` por defecto |
 
-`m` goes from `min(3, k − 1)` to `k − 1` — nobody evaluates their own proposal — and never above 50. Eight is
-enough for a ranking whose error stays below the uncertainty of the process itself; a lower `m`
-is accepted, and the dialog warns that the final ranking is less precise. With few proposals
-the range is narrow: with four, `m` can only be 3.
+`m` va de `min(3, k − 1)` a `k − 1` (nadie evalúa su propia propuesta) y nunca pasa de 50. Ocho
+alcanza para un ranking cuyo error queda por debajo de la incertidumbre del propio proceso; un `m`
+menor se acepta, y el diálogo avisa que el ranking final es menos preciso. Con pocas propuestas el
+rango es estrecho: con cuatro, `m` solo puede ser 3.
 
-The adjustment `n` never exceeds a tenth of the proposals (at least 1): with ten proposals it is
-1, with a hundred and `m = 8` it is 9. That cap also applies when the organizer chooses `n`.
+El ajuste `n` nunca supera un décimo de las propuestas (al menos 1): con diez propuestas es 1; con
+cien y `m = 8`, es 9. Ese tope vale también cuando el autor elige `n`.
 
-**The configuration is set once.** There is no way to change it, or to regenerate the
-assignments, afterwards.
+**La configuración se fija una sola vez.** Después no hay forma de cambiarla ni de volver a generar
+las asignaciones.
 
-### 2. Assignment
+### 2. Asignación
 
-The system hands each participant exactly `m` proposals, never their own, and every proposal
-gets exactly `m` evaluators.
+El sistema le da a cada participante exactamente `m` propuestas, nunca la suya, y cada propuesta
+recibe exactamente `m` evaluadores.
 
-**Conflicts of interest.** Before submitting their ranking, an evaluator who has an institutional
-or personal conflict of interest with one of their proposals declares it, with its reason, and it
-is replaced at once by one of the proposals with the fewest evaluators (never their own, one they
-already have or one they already declared a conflict with); the replacement keeps the number
-("Proposal N") of the one it replaces. Nobody approves it and it cannot be undone. Each evaluator
-may declare up to a quarter of `m`, at least one (two with `m = 8`). When no proposal is available
-the evaluator keeps one fewer and ranks the rest; a declaration that would leave a single
-proposal, or the conflicted proposal without evaluators, is refused. The event's creator and the
-administrators see, in the voting progress, how many conflicts were declared per proposal and
-reason, never who declared them; the proposal's author never sees them.
+**Conflictos de interés.** Antes de enviar su ranking, un evaluador que tiene un conflicto de interés
+institucional o personal con una de sus propuestas lo declara, con su motivo, y la propuesta se
+reemplaza en el acto por una de las que tienen menos evaluadores (nunca la suya, una que ya tiene ni
+una con la que ya declaró un conflicto); la de reemplazo conserva el número («Propuesta N») de la que
+reemplaza. Nadie lo aprueba y no se puede deshacer. Cada evaluador puede declarar hasta un cuarto de
+`m`, al menos uno (dos con `m = 8`). Cuando no hay ninguna propuesta disponible, el evaluador sigue
+con una menos y ordena el resto; se rechaza la declaración que lo dejaría con una sola propuesta o
+que dejaría sin evaluadores a la propuesta del conflicto. El autor del evento y los administradores
+ven, en el avance de la votación, cuántos conflictos se declararon por propuesta y motivo, nunca
+quién los declaró; el autor de la propuesta nunca los ve.
 
 ### 3. Ranking
 
-Each participant orders their proposals (`m`, or fewer after a conflict without replacement) from
-best (1) to worst. Progress is saved as a
-draft, so the work can be left and resumed. A ranking can be submitted again while voting
-lasts: the new one replaces the previous one whole.
+Cada participante ordena sus propuestas (`m`, o menos después de un conflicto sin reemplazo) de la
+mejor (1) a la peor. El avance se guarda como borrador, así que se puede dejar el trabajo y retomarlo.
+Un ranking se puede volver a enviar mientras dura la votación: el nuevo reemplaza entero al anterior.
 
-### 4. Results
+### 4. Resultados
 
-From all the complete rankings, OpenParallax computes:
+Con todos los rankings completos, OpenParallax calcula:
 
-- **Each evaluator's quality**, between 0 and 1: how closely their ranking matched the consensus
-  of the others, computed without their own votes, over the proposals they were given (when two
-  of those proposals tie in that consensus, the order the evaluator gave them costs nothing). The
-  votes of someone who did not complete their ranking are discarded.
-- **The global ranking**, by Modified Borda Count: each proposal scores by the positions it
-  received, normalised to `[0, 1]` over the number of proposals each evaluator ranked. The votes of the evaluators whose quality is at or below the
-  bad threshold are left out and the ranking is computed once more without them; a proposal whose
-  votes all come from such evaluators keeps them. Proposals with the same score share their
-  position (1, 2, 2, 4): neither the id nor the number of votes breaks a tie.
-- **The adjusted ranking**, the official one: the proposal of each good evaluator moves up by
-  `n` positions, that of each poor evaluator moves down by `n`, and that of each participant who
-  did not rank receives the sanction. Proposals that share their position in the global ranking
-  and move the same keep sharing it.
+- **La calidad de cada evaluador**, entre 0 y 1: qué tanto coincidió su ranking con el consenso de
+  los demás, calculado sin sus propios votos, sobre las propuestas que le tocaron (cuando dos de esas
+  propuestas empatan en ese consenso, el orden en que las puso el evaluador no le cuesta nada). Los
+  votos de quien no completó su ranking se descartan.
+- **El ranking global**, por recuento de Borda modificado: cada propuesta suma puntos según las
+  posiciones que recibió, normalizados a `[0, 1]` sobre la cantidad de propuestas que ordenó cada
+  evaluador. Los votos de los evaluadores cuya calidad está en el umbral malo o por debajo se dejan
+  fuera y el ranking se calcula otra vez sin ellos; una propuesta cuyos votos vienen todos de esos
+  evaluadores los conserva. Las propuestas con el mismo puntaje comparten la posición (1, 2, 2, 4):
+  ni el identificador ni la cantidad de votos desempatan.
+- **El ranking ajustado**, el oficial: la propuesta de cada buen evaluador sube `n` puestos, la de
+  cada mal evaluador baja `n`, y la de cada participante que no ordenó recibe la sanción. Las
+  propuestas que comparten su posición en el ranking global y se mueven lo mismo la siguen
+  compartiendo.
 
-Results already stored are never recalculated on their own: the calculation above applies to the
-events that reach results and to every recalculation by the event's creator or an administrator.
+Los resultados ya guardados nunca se recalculan solos: el cálculo de arriba se aplica a los eventos
+que llegan a resultados y a cada recálculo que hace el autor del evento o un administrador.
 
-The public sees the adjusted ranking, only the proposals with a position; each participant sees
-the adjustment of their own proposal, and the event's creator and administrators see all of them,
-those left without a position included. The voting progress is only for the creator and
-administrators. The consequence to explain to participants:
-**evaluating carefully improves your own proposal's position, and not evaluating at all costs
-more than evaluating badly.**
+El público ve el ranking ajustado, solo con las propuestas que tienen posición; cada participante ve
+el ajuste de su propia propuesta, y el autor del evento y los administradores los ven todos,
+incluidas las propuestas que quedaron sin posición. El avance de la votación es solo para el autor y
+los administradores. La consecuencia que hay que explicarles a los participantes:
+**evaluar con cuidado mejora la posición de la propia propuesta, y no evaluar cuesta más que evaluar
+mal.**
 
-## What OpenParallax does not do
+## Lo que OpenParallax no hace
 
-- **No re-evaluation.** The voting configuration is fixed once voting opens, and assignments only
-  change through the conflicts of interest the evaluators declare.
-- **No going back a stage.** Advancing is irreversible.
-- **No managing administrators from the interface.** The `admin` role is set in the database.
-- **No retries for email.** If a notification fails, it is lost.
+- **No hay reevaluación.** La configuración de la votación queda fija al abrirse la votación, y las
+  asignaciones solo cambian por los conflictos de interés que declaran los evaluadores.
+- **No se vuelve a una etapa anterior.** Avanzar no tiene vuelta atrás.
+- **No se gestionan administradores desde la interfaz.** El rol `admin` se asigna en la base.
+- **No se reintentan los emails.** Si un aviso falla, se pierde.

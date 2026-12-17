@@ -1,73 +1,75 @@
-# OpenParallax documentation
+# Documentación de OpenParallax
 
-Distributed peer review for calls where proposals outnumber the people available to judge
-them: the participants rank each other's proposals, and evaluating carefully is what moves your
-own proposal up.
+Revisión entre pares distribuida para convocatorias con más propuestas que personas disponibles
+para evaluarlas: los participantes ordenan las propuestas de los demás, y evaluar con cuidado es lo
+que hace subir la propia.
 
-This is the documentation for **using and running OpenParallax**. The product definition —
-rules, decisions, contracts, flows — lives in [`_jflow/`](../_jflow/), and the operations guide in
-[`docs/operacion.md`](../docs/operacion.md); both are written in Spanish for the team that builds it.
+Esta es la documentación para **usar y ejecutar OpenParallax**. La definición del producto
+—reglas, decisiones, contratos, flujos— está en [`_jflow/`](../_jflow/), y la guía de operación en
+[`docs/operacion.md`](../docs/operacion.md); las dos están pensadas para el equipo que lo construye.
 
 | | |
 |---|---|
-| [features.md](features.md) | what the product does, and how the voting works |
-| [installation.md](installation.md) | how to run it, all in Docker or each part by hand |
-| [configuration.md](configuration.md) | what to configure |
-| [api-reference.md](api-reference.md) | the HTTP endpoints |
+| [features.md](features.md) | qué hace el producto y cómo funciona la votación |
+| [installation.md](installation.md) | cómo ejecutarlo, todo en Docker o cada parte a mano |
+| [configuration.md](configuration.md) | qué configurar |
+| [api-reference.md](api-reference.md) | las operaciones HTTP |
 
-## How the parts fit together
+## Cómo encajan las partes
 
 ```
-   browser
+   navegador
       │
       │  HTTP + JWT
       ▼
      web  ─────── HTTP ───────▶  api  ──────▶  PostgreSQL
-   (React SPA,                  (Go)    ├───▶  Garage S3 (proposal files)
-    static files)                       └───▶  SMTP (notifications)
+   (SPA en React,               (Go)    ├───▶  Garage S3 (archivos de las propuestas)
+    archivos estáticos)                 └───▶  SMTP (avisos por email)
 ```
 
-Two deployables:
+Dos partes desplegables:
 
-| Part | What it is responsible for |
+| Parte | De qué se encarga |
 |---|---|
-| `web` | The only user interface. A single-page app served as static files, with no business logic of its own: it shows what the api answers. |
-| `api` | Everything else: events and their stages, identity, proposal files, and the voting engine that produces the ranking. The only service with state. |
+| `web` | La única interfaz de usuario. Una aplicación de una sola página servida como archivos estáticos, sin lógica de negocio propia: muestra lo que responde la api. |
+| `api` | Todo lo demás: los eventos y sus etapas, la identidad, los archivos de las propuestas y el motor de votación que produce el ranking. El único servicio con estado. |
 
-There is no bus and no service-to-service communication. The voting calculation reads every
-vote of an event in one pass, and keeping it in one process is what keeps the result exact
-and reproducible.
+No hay bus ni comunicación entre servicios. El cálculo de la votación lee todos los votos de un
+evento de una sola vez, y mantenerlo en un único proceso es lo que hace que el resultado sea exacto
+y reproducible.
 
-## The voting engine
+## El motor de votación
 
-The core of the product is an implementation of **Merrifield & Saari (2009)**, *Telescope time
-without tears: a distributed approach to peer review*, with a Modified Borda Count. In short:
+El centro del producto es una implementación de **Merrifield y Saari (2009)**, *Telescope time
+without tears: a distributed approach to peer review*, con un recuento de Borda modificado
+(Modified Borda Count). En resumen:
 
-1. Each participant receives `m` proposals to evaluate — never their own.
-2. They rank them, 1 being the best. The ranks are combined into a consensus.
-3. Each evaluator gets a quality score: how close their ranking was to the consensus of the
-   others. The global ranking is computed again without the poorest evaluators.
-4. Good evaluators see their own proposal move up; poor ones, down.
+1. Cada participante recibe `m` propuestas para evaluar, nunca la suya.
+2. Las ordena, con 1 para la mejor. Los órdenes se combinan en un consenso.
+3. Cada evaluador recibe una calidad: qué tan cerca quedó su orden del consenso de los demás. El
+   ranking global se calcula otra vez sin los peores evaluadores.
+4. Los buenos evaluadores ven subir su propia propuesta; los malos, bajar.
 
-The fourth step is what makes the model work: evaluating carelessly costs you. The details are
-in [features.md](features.md#how-the-voting-works).
+El cuarto paso es lo que hace funcionar el modelo: evaluar sin cuidado tiene un costo. El detalle
+está en [features.md](features.md#cómo-funciona-la-votación).
 
-## Some rules live in the database
+## Algunas reglas viven en la base de datos
 
-Part of the invariants — most importantly, **nobody can evaluate their own proposal** — are
-enforced by PostgreSQL triggers, not only by the Go code. Any write that bypasses the api (a
-script, a seed, a test) is still checked.
+Parte de los invariantes —sobre todo, que **nadie evalúa su propia propuesta**— los hacen cumplir
+triggers de PostgreSQL, no solo el código en Go. Cualquier escritura que no pasa por la api (un
+script, un seed, un test) se controla igual.
 
-Two consequences worth knowing:
+Dos consecuencias que conviene conocer:
 
-- A trigger violation reaches the client as a generic `500`, not as a structured error.
-- The conflict-of-interest rules exist twice, in Go and in the database: one's own proposal is
-  never assigned, and a proposal with a declared conflict never comes back to that evaluator.
-  Changing one without the other leaves the system inconsistent.
+- La violación de un trigger le llega al cliente como un `500` genérico, no como un error
+  estructurado.
+- Las reglas de los conflictos de interés existen dos veces, en Go y en la base: la propia propuesta
+  nunca se asigna, y una propuesta con un conflicto declarado nunca vuelve a ese evaluador.
+  Cambiar una sin la otra deja el sistema inconsistente.
 
-## Going further
+## Para saber más
 
-- The HTTP contract in full: [`_jflow/apis/api.openapi.yaml`](../_jflow/apis/api.openapi.yaml) (OpenAPI 3.0).
-- The database, triggers included: [`_jflow/db-schemas/api.md`](../_jflow/db-schemas/api.md).
-- Why things are the way they are: [`_jflow/prd/decisions.md`](../_jflow/prd/decisions.md).
-- Contributing: [`CONTRIBUTING.md`](../CONTRIBUTING.md).
+- El contrato HTTP completo: [`_jflow/apis/api.openapi.yaml`](../_jflow/apis/api.openapi.yaml) (OpenAPI 3.0).
+- La base de datos, triggers incluidos: [`_jflow/db-schemas/api.md`](../_jflow/db-schemas/api.md).
+- Por qué las cosas son como son: [`_jflow/prd/decisions.md`](../_jflow/prd/decisions.md).
+- Cómo contribuir: [`CONTRIBUTING.md`](../CONTRIBUTING.md).

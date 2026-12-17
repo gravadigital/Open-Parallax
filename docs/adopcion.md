@@ -241,6 +241,7 @@ No son de seguridad, así que no se cargaron en Jiku. La definición los documen
 ### B-22 Documentación pública desactualizada
 
 - **Qué pasa:** `documentation/configuration.md:27-28` e `installation.md:99` dicen que la web lee su configuración al construirse (hoy es al arrancar); `installation.md:30-32` dice que se cargan usuarios de ejemplo (ya no).
+- _Actualizado el 2026-12-17: corregido en #745: la documentación pública dice que la web lee su configuración al arrancar y que no se carga ningún usuario de ejemplo; también que el CI ejecuta las pruebas de integración._
 - **Gravedad sugerida:** baja.
 
 ### B-23 El evento no tiene fechas propias
@@ -362,7 +363,7 @@ existente es opcional: si se decide mantener uno a propósito, queda como decisi
 | Respuestas por defecto de la entrada: recorte de espacios, `409 invalid_state` para una acción que la etapa no permite, `422 reference_not_found` para una referencia inexistente en el cuerpo | El texto no se recorta (salvo dos campos; _actualizado el 2026-12-11: tres, porque desde #742 también se recorta el nombre del archivo de la propuesta_); una acción que la etapa no permite responde casi siempre `400` (`INVALID_EVENT_STAGE`, `INVALID_REGISTRATION_STAGE`); una propuesta inexistente en el ranking, `404` | Aplicarlo en las operaciones nuevas y al tocar las existentes, junto con el formato de errores | Medio |
 | `CHANGELOG.md` con la sección `[Sin publicar]` y cada entrada citando su requerimiento de Jiku (`#622`) | La sección se llama `[Unreleased]` y las entradas citan `REQ-00n` | Renombrar la sección; las entradas nuevas citan su requerimiento | Bajo |
 | Imágenes en el registro de la plataforma (GitHub Container Registry), sin secretos | Se publican en Docker Hub, con `DOCKERHUB_USERNAME` y `DOCKERHUB_TOKEN` | Publicar en GHCR con el token del job, o decidir quedarse en Docker Hub | Bajo |
-| Documentación para personas en `docs/`, en el idioma del producto | La documentación pública de uso e instalación está en `documentation/`, en inglés | Pasarla a `docs/` en español, o decidir mantenerla así (por ejemplo, por ser un proyecto abierto) | Medio |
+| Documentación para personas en `docs/`, en el idioma del producto | La documentación pública de uso e instalación está en `documentation/`, en inglés. _Actualizado el 2026-12-17: `documentation/` quedó entera en español, el idioma del producto, en la misma carpeta (#745)._ | Pasarla a `docs/` en español, o decidir mantenerla así (por ejemplo, por ser un proyecto abierto) | Medio |
 
 ## Otras mejoras sugeridas
 

@@ -45,4 +45,4 @@ last_failure: RES-E7
 - RES-02: con m = 3, una propuesta que recibió las posiciones 1, 1 y 2 suma (2 + 2 + 1) = 5 puntos sobre 3 votos · (3 − 1) = 6: MBC = 0,83.
 - RES-03: con m = 3, ⌊m²/2⌋ = 4; quien ordenó sus tres propuestas al revés que G se desvía 2 + 0 + 2 = 4 y su Q es 0.
 - RES-04: con n = 3 (30 propuestas y m = 8), la propuesta 5.ª en G de un evaluador con Q = 0,8 (umbral bueno 0,7) queda 2.ª en G′.
-- RES-04: cuando la propuesta de un buen evaluador y la de uno malo apuntan al mismo puesto, la que sube queda antes, como queda antes de una que no se mueve, y la que baja, después: con n = 1, la 3.ª en G que sube y la 1.ª que baja apuntan las dos al 2.º puesto; la que sube queda 2.ª y la que baja, 3.ª.
+- RES-04: cuando la propuesta de un buen evaluador y la de uno malo apuntan al mismo puesto, la que sube queda antes, como queda antes de una que no se mueve, y la que baja, después: con n = 1, si la 1.ª en G baja y la 2.ª y la 3.ª suben, la 1.ª y la 3.ª apuntan las dos al 2.º puesto, y G′ queda 2.ª, 3.ª, 1.ª. Si la 2.ª no se moviera, las tres apuntarían al 2.º puesto y G′ quedaría 3.ª, 2.ª, 1.ª.

@@ -279,6 +279,28 @@ func TestPaperReferenceCases(t *testing.T) {
 		assert.InDelta(t, 5.0/6, byAttachment(results.GlobalRanking)[p.attachments[pA]].MBCScore, 1e-12)
 	})
 
+	t.Run("[660-AC-01][RES-04] RES-04's example of a tie in G′: moving up goes before not moving, which goes before moving down", func(t *testing.T) {
+		// n = 1; the 1st in G moves down (key 2) and the 3rd moves up (key 2). With the 2nd moving
+		// up too (key 1), G′ = 2nd, 3rd, 1st; with the 2nd neutral (key 2), G′ = 3rd, 2nd, 1st.
+		vs, _, _, _ := newTestService()
+		cfg := paperConfig(0.7, 0.45, 1)
+		for _, tc := range []struct {
+			second float64
+			want   [3]int // G′ place of the 1st, 2nd and 3rd in G
+		}{{0.8, [3]int{3, 1, 2}}, {0.6, [3]int{3, 2, 1}}} {
+			results, qualities := incentiveTable(3)
+			qualities[results[0].ParticipantID.String()] = 0.2
+			qualities[results[1].ParticipantID.String()] = tc.second
+			qualities[results[2].ParticipantID.String()] = 0.8
+
+			adjusted := vs.applyIncentiveSystem(results, qualities, nil, cfg)
+
+			for i, want := range tc.want {
+				assert.Equal(t, want, positionOf(adjusted, results[i].AttachmentID), "2nd with Q=%v, %d in G", tc.second, i+1)
+			}
+		}
+	})
+
 	t.Run("[660-AC-01][RES-04] RES-04's example: with n = 3, the 5th in G of an evaluator with Q = 0.8 ends 2nd in G′", func(t *testing.T) {
 		// 30 proposals and m = 8 give n = 3 (DEC-36); everyone else is neutral.
 		vs, _, _, _ := newTestService()

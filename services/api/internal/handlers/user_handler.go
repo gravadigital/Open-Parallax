@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/charmbracelet/log"
 	"github.com/gin-gonic/gin"
@@ -868,7 +869,12 @@ func (h *UserHandler) ChooseName(c *gin.Context) {
 		return
 	}
 
-	switch err := h.userRepo.ChoosePendingName(userID, req.Username); {
+	name, ok := trimmedAccountName(c, req.Username)
+	if !ok {
+		return
+	}
+
+	switch err := h.userRepo.ChoosePendingName(userID, name); {
 	case errors.Is(err, postgres.ErrUsernameAlreadyExists):
 		c.JSON(http.StatusConflict, gin.H{
 			"error": "Username is already in use",
@@ -904,4 +910,21 @@ func (h *UserHandler) ChooseName(c *gin.Context) {
 	}
 	h.log.Info("account name chosen", "user_id", userID)
 	c.JSON(http.StatusOK, gin.H{"user": userPayload(user)})
+}
+
+// trimmedAccountName removes the spaces at the ends of a name chosen with Google, at creation or
+// after recovering the account (ACC-03, ACC-16), and checks its bounds again without them: a name
+// of only spaces is missing, and a padded name is the same name for its uniqueness (ACC-11). On a
+// failure it answers 400 INVALID_PAYLOAD with the detail (ACC-E1) and returns false.
+func trimmedAccountName(c *gin.Context, raw string) (string, bool) {
+	name := strings.TrimSpace(raw)
+	if n := utf8.RuneCountInString(name); n < 2 || n > 100 {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"error":   "Invalid request payload",
+			"code":    "INVALID_PAYLOAD",
+			"details": "username: 2 to 100 characters without the spaces at the ends",
+		})
+		return "", false
+	}
+	return name, true
 }

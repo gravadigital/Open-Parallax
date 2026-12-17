@@ -166,6 +166,11 @@ func (h *GoogleAuthHandler) RegisterGoogleUser(c *gin.Context) {
 		return
 	}
 
+	username, ok := trimmedAccountName(c, req.Username)
+	if !ok {
+		return
+	}
+
 	// Re-validate the Google token to prevent account creation with intercepted tokens
 	profile, err := h.verifyToken(req.Token)
 	if err != nil {
@@ -186,7 +191,7 @@ func (h *GoogleAuthHandler) RegisterGoogleUser(c *gin.Context) {
 	}
 
 	// Check username uniqueness
-	usernameExists, err := h.userRepo.UsernameExists(req.Username)
+	usernameExists, err := h.userRepo.UsernameExists(username)
 	if err != nil {
 		h.log.Error("failed to check username existence", "error", err)
 		c.JSON(http.StatusInternalServerError, gin.H{
@@ -208,7 +213,7 @@ func (h *GoogleAuthHandler) RegisterGoogleUser(c *gin.Context) {
 	googleID := profile.GoogleID
 	verifiedAt := time.Now()
 	newUser := &participant.User{
-		Name:            req.Username,
+		Name:            username,
 		Email:           profile.Email,
 		GoogleID:        &googleID,
 		Role:            participant.RoleParticipant,

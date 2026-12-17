@@ -190,6 +190,34 @@ func TestChooseName(t *testing.T) {
 		assert.True(t, u.NamePending)
 	})
 
+	t.Run("[ACC-E1][ACC-16] the spaces at the ends are removed, and a name of only spaces is missing", func(t *testing.T) {
+		s := newTestUserHandlerSet()
+		u := pendingAccount(s)
+
+		for _, name := range []string{"  ", " A "} {
+			w := performAuthedRequest(t, http.MethodPost, s.handler.ChooseName, nil, u.ID.String(), map[string]interface{}{"username": name})
+			require.Equal(t, http.StatusBadRequest, w.Code, "%q", name)
+			assert.Equal(t, "INVALID_PAYLOAD", jsonBody(t, w)["code"])
+		}
+		assert.True(t, u.NamePending)
+
+		w := performAuthedRequest(t, http.MethodPost, s.handler.ChooseName, nil, u.ID.String(), map[string]interface{}{"username": "  Dueña Real  "})
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		assert.Equal(t, "Dueña Real", u.Name)
+	})
+
+	t.Run("[ACC-11][ACC-E11] a name another account uses, with spaces at the ends, is the same name", func(t *testing.T) {
+		s := newTestUserHandlerSet()
+		u := pendingAccount(s)
+		s.userRepo.addUser(&participant.User{ID: uuid.New(), Name: "Tomado", Email: "other@example.com"})
+
+		w := performAuthedRequest(t, http.MethodPost, s.handler.ChooseName, nil, u.ID.String(), map[string]interface{}{"username": "Tomado "})
+
+		require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+		assert.Equal(t, "USERNAME_ALREADY_EXISTS", jsonBody(t, w)["code"])
+		assert.True(t, u.NamePending)
+	})
+
 	t.Run("[ACC-E14][NFR-04] an internal failure saving the chosen name answers a fixed message", func(t *testing.T) {
 		s := newTestUserHandlerSet()
 		u := pendingAccount(s)
@@ -200,5 +228,32 @@ func TestChooseName(t *testing.T) {
 		require.Equal(t, http.StatusInternalServerError, w.Code)
 		assert.Equal(t, "DB_ERROR", jsonBody(t, w)["code"])
 		assert.NotContains(t, w.Body.String(), "connection reset")
+	})
+}
+
+func TestRegisterGoogleUser_TrimsTheName(t *testing.T) {
+	newSet := func() *testGoogleAuthHandlerSet {
+		s := newTestGoogleAuthHandlerSet()
+		s.handler.verifyToken = func(string) (*GoogleProfile, error) {
+			return &GoogleProfile{GoogleID: "g-" + uuid.NewString(), Email: uuid.NewString() + "@example.com", Name: "Google"}, nil
+		}
+		return s
+	}
+
+	t.Run("[ACC-E1][ACC-03] a name of only spaces is missing", func(t *testing.T) {
+		s := newSet()
+		w := performRequest(t, http.MethodPost, s.handler.RegisterGoogleUser, nil, "", map[string]interface{}{"token": "t", "username": "   "})
+		require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+		assert.Equal(t, "INVALID_PAYLOAD", jsonBody(t, w)["code"])
+	})
+
+	t.Run("[ACC-03][ACC-11] the account is created with the name without the spaces at the ends", func(t *testing.T) {
+		s := newSet()
+		var checked string
+		s.userRepo.usernameExistsFn = func(name string) (bool, error) { checked = name; return false, nil }
+		w := performRequest(t, http.MethodPost, s.handler.RegisterGoogleUser, nil, "", map[string]interface{}{"token": "t", "username": "  Leo Gómez "})
+		require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+		assert.Equal(t, "Leo Gómez", jsonBody(t, w)["user"].(map[string]interface{})["username"])
+		assert.Equal(t, "Leo Gómez", checked, "uniqueness compares the trimmed name")
 	})
 }

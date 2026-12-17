@@ -445,7 +445,7 @@ paths:
                   type: string
                   minLength: 2
                   maxLength: 100
-                  description: Sin tabulaciones ni saltos de línea
+                  description: Sin tabulaciones ni saltos de línea. Se guarda sin los espacios de los extremos, y los límites y la comparación con el nombre de otra cuenta se aplican sin ellos
       responses:
         '200':
           description: Nombre elegido
@@ -593,7 +593,7 @@ paths:
                   type: string
                   minLength: 2
                   maxLength: 100
-                  description: Sin tabulaciones ni saltos de línea
+                  description: Sin tabulaciones ni saltos de línea. Se guarda sin los espacios de los extremos, y los límites y la comparación con el nombre de otra cuenta se aplican sin ellos
       responses:
         '201':
           description: Usuario creado. Sin `message` ni `code`, a diferencia de otros 201.

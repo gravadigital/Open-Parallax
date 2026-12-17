@@ -92,7 +92,7 @@ func evaluatorsOf(t *testing.T, db *gorm.DB, e conflictEvent, proposal uuid.UUID
 }
 
 func TestDeclareConflict_Integration(t *testing.T) {
-	t.Run("[VOT-15][VOT-16][GAR-28] the conflicted proposal is replaced in its place by one with the fewest evaluators, and the conflict is stored", func(t *testing.T) {
+	t.Run("[VOT-05][VOT-15][VOT-16][GAR-28] after opening, a conflict moves an evaluation: the conflicted proposal is replaced in its place by one with the fewest evaluators, and the conflict is stored", func(t *testing.T) {
 		tx := migratedTx(t)
 		e := seedConflictEvent(t, tx, 8, 4) // limit 1
 		repo := NewPostgresVoteRepository(tx)

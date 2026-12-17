@@ -112,34 +112,36 @@ func ownersSetup(t *testing.T, k int) (*VotingService, uuid.UUID, []uuid.UUID, [
 
 // Audit finding C4: every proposal must get exactly m reviews, not "between 4 and 29".
 func TestGenerateAssignments_IsRegular(t *testing.T) {
-	for _, k := range []int{3, 4, 5, 10, 20, 100} {
-		_, maxM, recommended := VotingBounds(k)
-		for _, m := range []int{recommended, maxM} {
-			vs, eventID, participants, attachments, owner := ownersSetup(t, k)
-			for run := 0; run < 20; run++ {
-				assignments, err := vs.GenerateAssignments(eventID, participants, attachments, defaultConfig(eventID, m))
-				require.NoError(t, err, "k=%d m=%d", k, m)
-				require.Len(t, assignments, k)
+	t.Run("[VOT-05] at opening every evaluator has m proposals and every proposal m evaluators, never its author", func(t *testing.T) {
+		for _, k := range []int{3, 4, 5, 10, 20, 100} {
+			_, maxM, recommended := VotingBounds(k)
+			for _, m := range []int{recommended, maxM} {
+				vs, eventID, participants, attachments, owner := ownersSetup(t, k)
+				for run := 0; run < 20; run++ {
+					assignments, err := vs.GenerateAssignments(eventID, participants, attachments, defaultConfig(eventID, m))
+					require.NoError(t, err, "k=%d m=%d", k, m)
+					require.Len(t, assignments, k)
 
-				received := make(map[uuid.UUID]int, k)
-				for i, a := range assignments {
-					require.Equal(t, participants[i], a.ParticipantID, "assignments keep the order of the evaluators")
-					ids := a.GetAttachmentUUIDs()
-					require.Len(t, ids, m, "k=%d m=%d: each evaluator reviews exactly m", k, m)
-					seen := map[uuid.UUID]bool{}
-					for _, id := range ids {
-						require.NotEqual(t, a.ParticipantID, owner[id], "k=%d m=%d: own proposal assigned", k, m)
-						require.False(t, seen[id], "k=%d m=%d: proposal repeated in one assignment", k, m)
-						seen[id] = true
-						received[id]++
+					received := make(map[uuid.UUID]int, k)
+					for i, a := range assignments {
+						require.Equal(t, participants[i], a.ParticipantID, "assignments keep the order of the evaluators")
+						ids := a.GetAttachmentUUIDs()
+						require.Len(t, ids, m, "k=%d m=%d: each evaluator reviews exactly m", k, m)
+						seen := map[uuid.UUID]bool{}
+						for _, id := range ids {
+							require.NotEqual(t, a.ParticipantID, owner[id], "k=%d m=%d: own proposal assigned", k, m)
+							require.False(t, seen[id], "k=%d m=%d: proposal repeated in one assignment", k, m)
+							seen[id] = true
+							received[id]++
+						}
 					}
-				}
-				for _, id := range attachments {
-					require.Equal(t, m, received[id], "k=%d m=%d: each proposal is reviewed exactly m times", k, m)
+					for _, id := range attachments {
+						require.Equal(t, m, received[id], "k=%d m=%d: each proposal is reviewed exactly m times", k, m)
+					}
 				}
 			}
 		}
-	}
+	})
 }
 
 // The circle is only the starting point: the switches must leave assignments that differ

@@ -16,6 +16,8 @@ import {
   ReminderType,
   ReminderResult,
   AnonymousAssignment,
+  ConflictDeclarationResult,
+  ConflictReason,
   RankingVote,
   VotingResults,
   VotingStatistics,
@@ -686,6 +688,20 @@ export const DistributedVotingService = {
   /**
    * Obtener estadísticas de votación del evento
    */
+  /** Declara un conflicto de interés con una propuesta asignada y la reemplaza (VOT-15). */
+  async declareConflict(
+    eventId: string,
+    participantId: string,
+    attachmentId: string,
+    reason: ConflictReason
+  ): Promise<ConflictDeclarationResult> {
+    return apiRequest<ConflictDeclarationResult>(API_CONFIG.ENDPOINTS.DECLARE_CONFLICT(eventId, participantId), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ attachment_id: attachmentId, reason }),
+    });
+  },
+
   async getVotingStatistics(eventId: string): Promise<VotingStatistics> {
     try {
       const response = await apiRequest<{ data: VotingStatistics }>(

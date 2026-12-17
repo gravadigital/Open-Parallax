@@ -14,6 +14,7 @@ import OpenVotingDialog from '../../components/events/open-voting-dialog/OpenVot
 import PublishResultsDialog from '../../components/events/publish-results-dialog/PublishResultsDialog';
 import ReminderDialog from '../../components/events/reminder-dialog/ReminderDialog';
 import EditDeadlineDialog from '../../components/events/edit-deadline-dialog/EditDeadlineDialog';
+import ConflictsSummary from '../../components/voting/conflicts-summary/ConflictsSummary';
 import EventResults from '../../components/voting/event-results/EventResults';
 import NotFoundPage from '../not-found/NotFoundPage';
 import { useAuth } from '../../context/AuthContext';
@@ -810,6 +811,14 @@ const ManageEventPage: React.FC = () => {
                     </div>
                     {participantsContent}
                   </section>
+                )}
+                {state === 'voting' && stats.data && stats.data.conflicts_declared !== undefined && (
+                  <ConflictsSummary
+                    total={stats.data.conflicts_declared}
+                    byProposal={stats.data.conflicts_by_proposal ?? []}
+                    proposals={proposals}
+                    participants={rows}
+                  />
                 )}
                 {state === 'results' && (
                   <EventResults eventId={event.id} currentUserId={null} recalculateIfMissing />

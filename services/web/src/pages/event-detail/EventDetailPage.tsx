@@ -9,6 +9,7 @@ import ProgressChecklist from '../../components/events/progress-checklist/Progre
 import ShareDialog from '../../components/events/share-dialog/ShareDialog';
 import EventResults from '../../components/voting/event-results/EventResults';
 import SortableRankList from '../../components/voting/sortable-rank-list/SortableRankList';
+import ConflictDialog from '../../components/voting/conflict-dialog/ConflictDialog';
 import Countdown from '../../components/events/countdown/Countdown';
 import NotFoundPage from '../not-found/NotFoundPage';
 import EmailVerificationCallout from '../../components/auth/email-verification-callout/EmailVerificationCallout';
@@ -38,7 +39,15 @@ import {
   VoteDraftService,
 } from '../../services/api';
 import type { VoteDraftResponse } from '../../services/api';
-import type { AnonymousAssignment, AssignedAttachment, Attachment, Event, EventStage, VotingResults } from '../../types';
+import type {
+  AnonymousAssignment,
+  AssignedAttachment,
+  Attachment,
+  ConflictReason,
+  Event,
+  EventStage,
+  VotingResults,
+} from '../../types';
 import '../../components/ui/visually-hidden.css';
 import './EventDetailPage.css';
 
@@ -59,6 +68,19 @@ const UPLOAD_ERROR_CODES = [
 ] as const;
 
 const NOT_FOUND_CODES = ['EVENT_NOT_FOUND', 'INVALID_EVENT_ID', 'MISSING_EVENT_ID'];
+
+// Errores de declarar un conflicto de interés con su propio mensaje (VOT-E23 a VOT-E26).
+const CONFLICT_ERROR_CODES = [
+  'CONFLICT_LIMIT_REACHED',
+  'RANKING_ALREADY_SUBMITTED',
+  'ATTACHMENT_NOT_ASSIGNED',
+  'CONFLICT_NOT_ALLOWED',
+] as const;
+
+// Tras estos errores la asignación de la pantalla ya no es la de la api: se recarga.
+const CONFLICT_RELOAD_CODES = ['RANKING_ALREADY_SUBMITTED', 'ATTACHMENT_NOT_ASSIGNED', 'NO_ASSIGNMENT'];
+
+type ConflictNotice = { kind: 'replaced'; proposal: string } | { kind: 'removed'; count: number };
 
 const REJECTION_KEYS: Record<FileRejection, TranslationKey> = {
   too_large: 'eventDetail.upload.tooLarge',
@@ -229,6 +251,57 @@ const EventDetailPage: React.FC = () => {
       await AttachmentService.openAssignedAttachment(attachment.id, number, attachment.mime_type, target ?? null);
     } catch {
       ranking.setError('eventDetail.errors.openFile');
+    }
+  };
+
+  // ---------- Conflicto de interés (VOT-15, VOT-18) ----------
+  const [conflictTarget, setConflictTarget] = React.useState<{ attachment: AssignedAttachment; number: number } | null>(
+    null
+  );
+  const [conflictBusy, setConflictBusy] = React.useState(false);
+  const [conflictError, setConflictError] = React.useState<TranslationKey | null>(null);
+  const [conflictNotice, setConflictNotice] = React.useState<ConflictNotice | null>(null);
+  const conflictsRemaining =
+    assignment && assignment.conflict_limit !== undefined
+      ? Math.max(assignment.conflict_limit - (assignment.conflicts_declared ?? 0), 0)
+      : null;
+
+  const openConflict = (attachment: AssignedAttachment, number: number): void => {
+    setConflictError(null);
+    setConflictNotice(null);
+    setConflictTarget({ attachment, number });
+  };
+
+  const handleDeclareConflict = async (reason: ConflictReason): Promise<void> => {
+    if (!event || !userId || !conflictTarget || conflictBusy) return;
+    setConflictBusy(true);
+    setConflictError(null);
+    try {
+      const result = await DistributedVotingService.declareConflict(
+        event.id,
+        userId,
+        conflictTarget.attachment.id,
+        reason
+      );
+      setConflictTarget(null);
+      setConflictNotice(
+        result.replaced
+          ? { kind: 'replaced', proposal: t('ranking.proposal', { number: conflictTarget.number }) }
+          : { kind: 'removed', count: result.assignment.attachments.length }
+      );
+      // La api ya cambió la asignación y el borrador: se vuelven a leer los dos.
+      await loadAll(true);
+    } catch (err) {
+      const code = getErrorCode(err) ?? '';
+      if (code === 'INVALID_EVENT_STAGE') {
+        setConflictError('eventDetail.conflict.errors.closed');
+        void loadAll(true);
+      } else {
+        setConflictError(scopedMessageKeyForError(err, CONFLICT_ERROR_CODES, 'eventDetail.conflict.errors.generic'));
+        if (CONFLICT_RELOAD_CODES.includes(code)) void loadAll(true);
+      }
+    } finally {
+      setConflictBusy(false);
     }
   };
 
@@ -571,14 +644,28 @@ const EventDetailPage: React.FC = () => {
                   mode="editable"
                   attachments={assignment.attachments}
                   order={ranking.order}
-                  disabled={ranking.submitting}
+                  disabled={ranking.submitting || conflictBusy}
                   onChange={ranking.change}
                   onOpenFile={handleOpenFile}
+                  onDeclareConflict={
+                    state === 'vote' && conflictsRemaining !== null && conflictsRemaining > 0 ? openConflict : undefined
+                  }
                 />
                 <p className="edp-ranking__help">{t('eventDetail.ranking.help')}</p>
+                {state === 'vote' && conflictsRemaining === 0 && (
+                  <p className="edp-ranking__help">{t('eventDetail.conflict.limitReached')}</p>
+                )}
+                {!conflictTarget && conflictError && <Callout tone="error">{t(conflictError)}</Callout>}
                 <div role="status" aria-live="polite">
                   {ranking.draftSaved && <p className="edp-ranking__saved">{t('eventDetail.ranking.draftSaved')}</p>}
                   {ranking.received && <Callout tone="success">{t('eventDetail.rankingReceived')}</Callout>}
+                  {conflictNotice && (
+                    <Callout tone="success">
+                      {conflictNotice.kind === 'replaced'
+                        ? t('eventDetail.conflict.replaced', { proposal: conflictNotice.proposal })
+                        : t('eventDetail.conflict.removed', { count: conflictNotice.count })}
+                    </Callout>
+                  )}
                 </div>
                 {ranking.error && <Callout tone="error">{t(ranking.error)}</Callout>}
               </>
@@ -711,6 +798,18 @@ const EventDetailPage: React.FC = () => {
 
       </div>
 
+      <ConflictDialog
+        open={conflictTarget !== null}
+        proposal={conflictTarget ? t('ranking.proposal', { number: conflictTarget.number }) : ''}
+        remaining={conflictsRemaining ?? 0}
+        busy={conflictBusy}
+        error={conflictError}
+        onConfirm={(reason) => void handleDeclareConflict(reason)}
+        onClose={() => {
+          setConflictTarget(null);
+          setConflictError(null);
+        }}
+      />
       <ShareDialog
         open={shareOpen}
         eventId={event.id}

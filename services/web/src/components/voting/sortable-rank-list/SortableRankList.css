@@ -49,10 +49,15 @@
   color: var(--text-muted);
 }
 
-.srl-list__view {
+.srl-list__view,
+.srl-list__conflict {
   margin-top: var(--space-stack-sm);
   min-width: 44px;
   min-height: 44px;
+}
+
+.srl-list__conflict {
+  margin-left: var(--space-inline-sm);
 }
 
 .srl-list__label {

@@ -341,6 +341,34 @@ describe('ManageEventPage', () => {
       expect(getConfig).toHaveBeenCalledWith('e-1');
     });
 
+    it('[VOT-17] during voting the author sees the conflicts declared per proposal and reason, never who declared them', async () => {
+      getEvent.mockResolvedValue(voting);
+      getStats.mockResolvedValue({
+        ...stats,
+        conflicts_declared: 3,
+        conflicts_by_proposal: [
+          { attachment_id: 'a-3', count: 2, institutional: 1, personal: 1 },
+          { attachment_id: 'a-2', count: 1, institutional: 0, personal: 1 },
+        ],
+      });
+      renderPage();
+      const card = (await screen.findByRole('heading', { name: 'Conflictos de interés' })).closest<HTMLElement>('section')!;
+      expect(within(card).getByText('3 declarados')).toBeInTheDocument();
+      const rows = within(within(card).getByRole('list', { name: 'Conflictos por propuesta' })).getAllByRole('listitem');
+      expect(rows[0]).toHaveTextContent('luna.pdf · Carla Méndez');
+      expect(rows[0]).toHaveTextContent('2 conflictos');
+      expect(rows[0]).toHaveTextContent('Institucional: 1 · Personal: 1');
+      expect(rows[1]).toHaveTextContent('sol.png · Bruno Ríos');
+      expect(within(card).getByText(/No se muestra quién lo declaró/)).toBeInTheDocument();
+    });
+
+    it('[VOT-17] with no conflicts the card says nobody declared one', async () => {
+      getEvent.mockResolvedValue(voting);
+      getStats.mockResolvedValue({ ...stats, conflicts_declared: 0, conflicts_by_proposal: [] });
+      renderPage();
+      expect(await screen.findByText('Nadie declaró conflictos de interés.')).toBeInTheDocument();
+    });
+
     it('TS-64: Votación completa', async () => {
       getEvent.mockResolvedValue(voting);
       getStats.mockResolvedValue({

@@ -37,6 +37,8 @@ export const API_CONFIG: ApiConfig = {
       `/api/v1/events/${eventId}/participants/${participantId}/assignment`,
     SUBMIT_RANKING_VOTES: (eventId: string, participantId: string) =>
       `/api/v1/events/${eventId}/participants/${participantId}/ranking-votes`,
+    DECLARE_CONFLICT: (eventId: string, participantId: string) =>
+      `/api/v1/events/${eventId}/participants/${participantId}/conflicts`,
     DISTRIBUTED_RESULTS: (eventId: string) =>
       `/api/v1/events/${eventId}/distributed-results`,
     VOTING_STATISTICS: (eventId: string) =>

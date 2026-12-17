@@ -34,7 +34,6 @@ type fakeVoteRepository struct {
 	createVoteErr     error
 	getByEventIDErr   error
 	getAssignmentsErr error
-	getByVoterIDErr   error
 	updateAssignErr   error
 }
 
@@ -66,19 +65,6 @@ func (r *fakeVoteRepository) GetByEventID(eventID string) ([]*Vote, error) {
 	var out []*Vote
 	for _, v := range r.votes {
 		if v.EventID.String() == eventID {
-			out = append(out, v)
-		}
-	}
-	return out, nil
-}
-
-func (r *fakeVoteRepository) GetByVoterID(voterID string) ([]*Vote, error) {
-	if r.getByVoterIDErr != nil {
-		return nil, r.getByVoterIDErr
-	}
-	var out []*Vote
-	for _, v := range r.votes {
-		if v.VoterID.String() == voterID {
 			out = append(out, v)
 		}
 	}

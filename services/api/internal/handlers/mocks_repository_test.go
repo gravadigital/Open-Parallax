@@ -695,16 +695,6 @@ func (m *mockVoteRepository) GetByEventID(eventID string) ([]*vote.Vote, error) 
 	return out, nil
 }
 
-func (m *mockVoteRepository) GetByVoterID(voterID string) ([]*vote.Vote, error) {
-	var out []*vote.Vote
-	for _, v := range m.votes {
-		if v.VoterID.String() == voterID {
-			out = append(out, v)
-		}
-	}
-	return out, nil
-}
-
 func (m *mockVoteRepository) CreateAssignment(a *vote.Assignment) error {
 	if m.createAssignmentErr != nil {
 		return m.createAssignmentErr

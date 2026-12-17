@@ -28,14 +28,14 @@ import (
 // the ranking (half of it saved, which the engine must discard).
 //
 // Every run is deterministic: one fixed seed per scenario, identifiers drawn from that seed too
-// (ties in G are broken by identifier, RES-02). Comparisons between behaviors use common random
+// (proposals that share a place are listed by identifier, RES-02). Comparisons between behaviors use common random
 // numbers: the same event, assignment and perceptions, only the behavior of one evaluator
 // changes, so the difference measures the behavior and not the luck of the draw.
 //
-// The tolerances are the ones the engine meets today with margin (DEC-42). #656 changes how Q
-// and G are computed (leave-one-out Q, ties not broken by identifier, G recomputed without the
-// bad evaluators); its expected effect is to tighten them, which is done by editing the
-// constants below.
+// The tolerances are the ones the engine meets with margin (DEC-47): #656 tightened the first ones
+// (DEC-42) when Q started to be measured without the evaluator's own votes, ties to share their
+// place and G to be computed again without the bad evaluators. A change of the engine that moves
+// what it measures is reflected by editing the constants below, with RES-10 and RES-12.
 //
 // `go test ./internal/domain/vote/ -run TestEngineValidation` runs the light version that
 // `make test` and the CI run. VOTE_SIMULATION=full runs the same properties with ten times the
@@ -290,22 +290,26 @@ func (ev *simEvent) rankError(results *VotingResults, adjusted bool) (rms, spear
 }
 
 // ---------------------------------------------------------------------------
-// Tolerances (DEC-42). The engine meets them today with margin; #656 is expected to tighten
-// them (see the comment at the top of the file).
+// Tolerances (DEC-47). The engine meets them with margin (see the comment at the top of the
+// file); the full variant measures, with the engine of #656, up to 0.19 (honest), 0.21 (mixed,
+// G) and 0.27 (mixed, G′) in units of k/√m, and with m = 8 random evaluators bad 76 % of the time
+// and good 2 %, reversing ones always bad and honest ones bad 0.1 %.
 // ---------------------------------------------------------------------------
 
 const (
 	// RES-10: root mean square of a proposal's place against its true place, in units of k/√m.
 	// With every evaluator honest, half the deviation the audit measured (DEC-36)...
 	simHonestRankErrorLimit = 0.2
-	// ...and with the paper's mix of 10 % random and 5 % reversing evaluators, that deviation.
-	simMixedRankErrorLimit = 0.4
+	// ...and with the paper's mix of 10 % random and 5 % reversing evaluators, in G, whose bad
+	// evaluators are discarded, and in G′, which moves each proposal by its author's quality.
+	simMixedRankErrorLimitG         = 0.25
+	simMixedRankErrorLimitGAdjusted = 0.3
 
 	// RES-12, with m = 8 and the default thresholds (DEC-37).
-	simRandomBadAtLeast  = 0.55
-	simRandomGoodAtMost  = 0.05
+	simRandomBadAtLeast  = 0.70
+	simRandomGoodAtMost  = 0.03
 	simReverseBadAtLeast = 0.95
-	simHonestBadAtMost   = 0.02
+	simHonestBadAtMost   = 0.01
 	simClassificationM   = 8
 )
 
@@ -353,8 +357,8 @@ func TestEngineValidation_RankingPrecision(t *testing.T) {
 				sc.k, sc.m, honestG/f/unit, honestGp/f/unit, mixedG/f/unit, mixedGp/f/unit)
 			require.LessOrEqual(t, honestG/f/unit, simHonestRankErrorLimit, "honest, G, k=%d m=%d", sc.k, sc.m)
 			require.LessOrEqual(t, honestGp/f/unit, simHonestRankErrorLimit, "honest, G′, k=%d m=%d", sc.k, sc.m)
-			require.LessOrEqual(t, mixedG/f/unit, simMixedRankErrorLimit, "mixed, G, k=%d m=%d", sc.k, sc.m)
-			require.LessOrEqual(t, mixedGp/f/unit, simMixedRankErrorLimit, "mixed, G′, k=%d m=%d", sc.k, sc.m)
+			require.LessOrEqual(t, mixedG/f/unit, simMixedRankErrorLimitG, "mixed, G, k=%d m=%d", sc.k, sc.m)
+			require.LessOrEqual(t, mixedGp/f/unit, simMixedRankErrorLimitGAdjusted, "mixed, G′, k=%d m=%d", sc.k, sc.m)
 		}
 	})
 }

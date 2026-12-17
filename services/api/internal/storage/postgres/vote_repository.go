@@ -92,30 +92,6 @@ func (r *PostgresVoteRepository) GetByEventID(eventID string) ([]*vote.Vote, err
 	return votes, nil
 }
 
-func (r *PostgresVoteRepository) GetByVoterID(voterID string) ([]*vote.Vote, error) {
-	r.log.Debug("retrieving votes by voter ID", "voter_id", voterID)
-
-	if voterID == "" {
-		r.log.Error("voter ID cannot be empty")
-		return nil, errors.New("voter ID cannot be empty")
-	}
-
-	voterUUID, err := uuid.Parse(voterID)
-	if err != nil {
-		r.log.Error("invalid voter ID format", "voter_id", voterID, "error", err)
-		return nil, fmt.Errorf("invalid voter ID format: %w", err)
-	}
-
-	var votes []*vote.Vote
-	if err := r.db.Where("voter_id = ?", voterUUID).Find(&votes).Error; err != nil {
-		r.log.Error("failed to retrieve votes by voter ID", "voter_id", voterID, "error", err)
-		return nil, fmt.Errorf("failed to retrieve votes by voter ID: %w", err)
-	}
-
-	r.log.Debug("votes retrieved successfully", "voter_id", voterID, "count", len(votes))
-	return votes, nil
-}
-
 // Assignment methods
 
 func (r *PostgresVoteRepository) CreateAssignment(assignment *vote.Assignment) error {

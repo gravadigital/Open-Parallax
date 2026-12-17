@@ -98,7 +98,6 @@ type VoteRepository interface {
 	Create(vote *vote.Vote) error
 	GetByID(id string) (*vote.Vote, error)
 	GetByEventID(eventID string) ([]*vote.Vote, error)
-	GetByVoterID(voterID string) ([]*vote.Vote, error)
 
 	// Assignment methods
 	CreateAssignment(assignment *vote.Assignment) error

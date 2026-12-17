@@ -12,9 +12,13 @@ import (
 // and asserted exactly on the real engine (#660). Each comment carries the hand calculation.
 //
 // MBC: in each sub-list the points count down from m − 1 to 0, and a proposal's score is its
-// points over (votes received)·(m − 1), from 0 to 1 (RES-02). Q = 1 − Σ|rank given − relative
-// rank in G| / ⌊m²/2⌋ (RES-03). G′ moves a good evaluator's proposal n places up and a bad one's n
-// down, relative to the neutral ones; a non-evaluator's proposal is excluded or penalized (RES-04).
+// points over (votes counted)·(m − 1), from 0 to 1 (RES-02). Q = 1 − Σ|rank given − relative
+// rank| / ⌊m²/2⌋, the relative rank being the order of her proposals by the MBC without her own
+// votes, her own order deciding among equal scores (RES-03, #656). G is then computed once more
+// without the votes of the evaluators with Q at or below the bad threshold, and proposals with the
+// same score share their place (RES-02). G′ moves a good evaluator's proposal n places up and a bad
+// one's n down, relative to the neutral ones; a non-evaluator's proposal is excluded or penalized
+// (RES-04).
 
 // paperEvent is a four-proposal event where everyone ranks the other three (k = 4, m = 3):
 // evaluator i owns proposal i; the names a, b, c, d own A, B, C, D.
@@ -99,19 +103,60 @@ func paperConfig(good, bad float64, n int) *VotingConfiguration {
 //
 //	a ranks B, C, D   b ranks A, C, D   c ranks A, B, D   d ranks C, A, B
 //
-// Points (m − position, m = 3): A = 2 (b) + 2 (c) + 1 (d) = 5; B = 2 (a) + 1 (c) + 0 (d) = 3;
-// C = 1 (a) + 1 (b) + 2 (d) = 4; D = 0. Over 3 votes · (m − 1) = 6: MBC A = 5/6, C = 4/6,
-// B = 3/6, D = 0, so G = A, C, B, D.
+// The consensus, with every vote (m − position, m = 3): A = 2 (b) + 2 (c) + 1 (d) = 5;
+// B = 2 (a) + 1 (c) + 0 (d) = 3; C = 1 (a) + 1 (b) + 2 (d) = 4; D = 0; each over 3 votes · 2.
 //
-// Q, with ⌊m²/2⌋ = 4: a's B, C, D stand C, B, D in G; she gave B 1, C 2, D 3: deviation
-// 1 + 1 + 0 = 2, Q = 0.5. b's A, C, D stand A, C, D: as she ranked them, Q = 1. c's A, B, D stand
-// A, B, D: Q = 1. d's A, B, C stand A, C, B; she gave C 1, A 2, B 3: deviation 1 + 1 + 0 = 2, Q = 0.5.
+// Q, each against the consensus without her own votes (leave-one-out), ⌊m²/2⌋ = 4:
+//   - a (B, C, D): without a, B = 1/4, C = 3/4, D = 0/4: C, B, D. She gave B 1, C 2, D 3:
+//     deviation 1 + 1 + 0 = 2, Q = 0.5.
+//   - b (A, C, D): without b, A = 3/4 and C = 3/4 tie, D = 0: her own order A, C decides, as
+//     she ranked them: Q = 1.
+//   - c (A, B, D): without c, A = 3/4, B = 2/4, D = 0: A, B, D as she ranked them: Q = 1.
+//   - d (C, A, B): without d, A = 4/4, B = 3/4, C = 2/4: A, B, C. She gave C 1, A 2, B 3:
+//     deviation 2 + 1 + 1 = 4, Q = 0. (Against G with her own vote she had 0.5.)
+//
+// With the bad threshold at 0.45, d's votes are discarded and G is computed again from a, b and c:
+// A = 2 + 2 = 4 over 2 votes · 2 = 1; B = 2 + 1 = 3/4; C = 1 + 1 = 2/4; D = 0/6. G = A, B, C, D,
+// with 9 votes.
 func paperMainCase() *paperEvent {
 	p := newPaperEvent()
 	p.rank(0, true, pB, pC, pD)
 	p.rank(1, true, pA, pC, pD)
 	p.rank(2, true, pA, pB, pD)
 	p.rank(3, true, pC, pA, pB)
+	return p
+}
+
+// placesOf returns the place of each of A, B, C, D in G (adjusted false) or G′.
+func (p *paperEvent) placesOf(ranking []AttachmentResult, adjusted bool) [4]int {
+	var out [4]int
+	byID := byAttachment(ranking)
+	for i, a := range p.attachments {
+		if adjusted {
+			out[i] = byID[a].AdjustedRank
+		} else {
+			out[i] = byID[a].GlobalRank
+		}
+	}
+	return out
+}
+
+// The tie case: A gets positions 1, 1 and 2, as in RES-02's example, and ties with B.
+//
+//	a ranks B, C, D   b ranks A, C, D   c ranks A, B, D   d ranks B, A, C
+//
+// A = 2 (b) + 2 (c) + 1 (d) = 5 and B = 2 (a) + 1 (c) + 2 (d) = 5, over 3 votes · 2: MBC 5/6
+// both; C = 1 (a) + 1 (b) + 0 (d) = 2/6; D = 0. Q without one's own votes: a (B, C, D) against
+// B 3/4, C 1/4, D 0 is 1; b (A, C, D) against A 3/4, C 1/4, D 0 is 1; c (A, B, D) against B 1,
+// A 3/4, D 0 deviates 1 + 1 = 2, Q = 0.5; d (B, A, C) against A 1, B 3/4, C 2/4 deviates
+// 1 + 1 = 2, Q = 0.5. Nobody is at or below 0.45, so G is the consensus: A and B share the 1st
+// place, C is 3rd and D 4th.
+func paperTieCase() *paperEvent {
+	p := newPaperEvent()
+	p.rank(0, true, pB, pC, pD)
+	p.rank(1, true, pA, pC, pD)
+	p.rank(2, true, pA, pB, pD)
+	p.rank(3, true, pB, pA, pC)
 	return p
 }
 
@@ -136,20 +181,22 @@ func TestPaperReferenceCases(t *testing.T) {
 		assert.Equal(t, []int{pA, pB, pC, pD}, p.order(results.GlobalRanking, false))
 	})
 
-	t.Run("[660-AC-01][RES-02] MBC and G of the main case", func(t *testing.T) {
+	t.Run("[660-AC-01][RES-02] MBC and G of the main case: G without the votes of the bad evaluator", func(t *testing.T) {
 		p := paperMainCase()
 		results := p.calculate(t, paperConfig(0.7, 0.45, 1))
 
 		byID := byAttachment(results.GlobalRanking)
-		assert.InDelta(t, 5.0/6, byID[p.attachments[pA]].MBCScore, 1e-12)
-		assert.InDelta(t, 3.0/6, byID[p.attachments[pB]].MBCScore, 1e-12)
-		assert.InDelta(t, 4.0/6, byID[p.attachments[pC]].MBCScore, 1e-12)
+		assert.InDelta(t, 1.0, byID[p.attachments[pA]].MBCScore, 1e-12)
+		assert.InDelta(t, 3.0/4, byID[p.attachments[pB]].MBCScore, 1e-12)
+		assert.InDelta(t, 2.0/4, byID[p.attachments[pC]].MBCScore, 1e-12)
 		assert.InDelta(t, 0.0, byID[p.attachments[pD]].MBCScore, 1e-12)
-		assert.Equal(t, []int{pA, pC, pB, pD}, p.order(results.GlobalRanking, false))
-		assert.Equal(t, 12, results.TotalVotes)
+		assert.Equal(t, 2, byID[p.attachments[pA]].VoteCount, "d's vote on A is discarded")
+		assert.Equal(t, 3, byID[p.attachments[pD]].VoteCount, "d never voted on D")
+		assert.Equal(t, [4]int{1, 2, 3, 4}, p.placesOf(results.GlobalRanking, false))
+		assert.Equal(t, 9, results.TotalVotes)
 	})
 
-	t.Run("[660-AC-01][RES-03] Q of the main case", func(t *testing.T) {
+	t.Run("[660-AC-01][RES-03] Q of the main case, each against the consensus without her own votes", func(t *testing.T) {
 		p := paperMainCase()
 		results := p.calculate(t, paperConfig(0.7, 0.45, 1))
 
@@ -157,32 +204,68 @@ func TestPaperReferenceCases(t *testing.T) {
 		assert.InDelta(t, 0.5, q[p.owners[pA].String()], 1e-12)
 		assert.InDelta(t, 1.0, q[p.owners[pB].String()], 1e-12)
 		assert.InDelta(t, 1.0, q[p.owners[pC].String()], 1e-12)
-		assert.InDelta(t, 0.5, q[p.owners[pD].String()], 1e-12)
+		assert.InDelta(t, 0.0, q[p.owners[pD].String()], 1e-12)
+	})
+
+	t.Run("[660-AC-01][RES-03] a tie in the consensus without her votes costs the evaluator nothing, whatever order she gave", func(t *testing.T) {
+		// Without b, A and C tie at 3/4. b ranking C, A, D instead of A, C, D changes nothing she is
+		// measured against: Q = 1 either way.
+		p := newPaperEvent()
+		p.rank(0, true, pB, pC, pD)
+		p.rank(1, true, pC, pA, pD)
+		p.rank(2, true, pA, pB, pD)
+		p.rank(3, true, pC, pA, pB)
+		results := p.calculate(t, paperConfig(0.7, 0.45, 1))
+		assert.InDelta(t, 1.0, results.ParticipantQualities[p.owners[pB].String()], 1e-12)
 	})
 
 	t.Run("[660-AC-01][RES-04] G′ of the main case with the default thresholds: the good evaluators move up past the neutral ones", func(t *testing.T) {
-		// Good ≥ 0.7: b and c; a and d (0.5) are neutral. n = 1. Keys (place in G − shift):
-		// A 1 − 0 = 1, C 2 − 1 = 1 (moving up goes first), B 3 − 1 = 2, D 4. G′ = C, A, B, D.
+		// Good ≥ 0.7: b and c; a (0.5) is neutral; d (0) is bad. n = 1. Keys (place in G − shift):
+		// A 1 − 0 = 1, B 2 − 1 = 1 (moving up goes first), C 3 − 1 = 2, D 4 + 1 = 5.
+		// G′ = B, A, C, D.
 		p := paperMainCase()
 		results := p.calculate(t, paperConfig(0.7, 0.45, 1))
 
-		assert.Equal(t, []int{pC, pA, pB, pD}, p.order(results.AdjustedRanking, true))
+		assert.Equal(t, [4]int{2, 1, 3, 4}, p.placesOf(results.AdjustedRanking, true))
 		byID := byAttachment(results.AdjustedRanking)
-		assert.Equal(t, 1, byID[p.attachments[pC]].Adjustment)
-		assert.Equal(t, AdjustmentGoodEvaluator, byID[p.attachments[pC]].AdjustmentReason)
+		assert.Equal(t, 1, byID[p.attachments[pB]].Adjustment)
+		assert.Equal(t, AdjustmentGoodEvaluator, byID[p.attachments[pB]].AdjustmentReason)
 		assert.Zero(t, byID[p.attachments[pA]].Adjustment)
+		assert.Equal(t, -1, byID[p.attachments[pD]].Adjustment)
+		assert.Equal(t, AdjustmentBadEvaluator, byID[p.attachments[pD]].AdjustmentReason)
 	})
 
-	t.Run("[660-AC-01][RES-04] G′ of the main case with thresholds 0.9 and 0.5: good ones up, bad ones down", func(t *testing.T) {
-		// Good ≥ 0.9: b and c; bad ≤ 0.5: a and d. n = 1. Keys: A 1 + 1 = 2 (down), C 2 − 1 = 1,
-		// B 3 − 1 = 2 (up, before A on the same key), D 4 + 1 = 5. G′ = C, B, A, D.
+	t.Run("[660-AC-01][RES-02][RES-04] G′ of the main case with thresholds 0.9 and 0.5: B and C share their place in G and in G′", func(t *testing.T) {
+		// Good ≥ 0.9: b and c; bad ≤ 0.5: a and d, whose votes leave G. From b and c only: A = 4
+		// over 2 votes · 2 = 1, B = 1 (c) over 1 · 2 = 0.5, C = 1 (b) over 1 · 2 = 0.5, D = 0/4. G: A 1st, B and C 2nd, D 4th.
+		// n = 1. Keys: A 1 + 1 = 2 (down), B 2 − 1 = 1, C 2 − 1 = 1 (both up from the same place:
+		// they share it), D 4 + 1 = 5. G′: B and C 1st, A 3rd, D 4th.
 		p := paperMainCase()
 		results := p.calculate(t, paperConfig(0.9, 0.5, 1))
 
-		assert.Equal(t, []int{pC, pB, pA, pD}, p.order(results.AdjustedRanking, true))
+		assert.Equal(t, [4]int{1, 2, 2, 4}, p.placesOf(results.GlobalRanking, false))
+		assert.Equal(t, [4]int{3, 1, 1, 4}, p.placesOf(results.AdjustedRanking, true))
 		byID := byAttachment(results.AdjustedRanking)
 		assert.Equal(t, -1, byID[p.attachments[pA]].Adjustment)
 		assert.Equal(t, AdjustmentBadEvaluator, byID[p.attachments[pA]].AdjustmentReason)
+		assert.Equal(t, 1, byID[p.attachments[pB]].VoteCount, "a's and d's votes on B are discarded")
+		assert.Equal(t, 6, results.TotalVotes, "b's and c's three votes each")
+	})
+
+	t.Run("[660-AC-01][RES-02][RES-04] the tie case: equal scores share the place in G, and in G′ when they move the same", func(t *testing.T) {
+		// Good ≥ 0.7: a and b; c and d (0.5) are neutral. n = 1. Keys: A 1 − 1 = 0 and B 1 − 1 = 0,
+		// both up from the shared 1st place; C 3; D 4. G′: A and B 1st, C 3rd, D 4th.
+		p := paperTieCase()
+		results := p.calculate(t, paperConfig(0.7, 0.45, 1))
+
+		q := results.ParticipantQualities
+		assert.InDelta(t, 1.0, q[p.owners[pA].String()], 1e-12)
+		assert.InDelta(t, 1.0, q[p.owners[pB].String()], 1e-12)
+		assert.InDelta(t, 0.5, q[p.owners[pC].String()], 1e-12)
+		assert.InDelta(t, 0.5, q[p.owners[pD].String()], 1e-12)
+		assert.Equal(t, [4]int{1, 1, 3, 4}, p.placesOf(results.GlobalRanking, false))
+		assert.Equal(t, [4]int{1, 1, 3, 4}, p.placesOf(results.AdjustedRanking, true))
+		assert.Equal(t, 12, results.TotalVotes)
 	})
 
 	// The case of a non-evaluator: everyone ranks D first and d does not finish her ranking.
@@ -190,8 +273,10 @@ func TestPaperReferenceCases(t *testing.T) {
 	//	a ranks D, B, C   b ranks D, A, C   c ranks D, A, B   d leaves only one vote
 	//
 	// d's vote is discarded. D = 2 + 2 + 2 = 6 over 3 · 2: MBC 1; A = 1 (b) + 1 (c) = 2 over
-	// 2 · 2: 0.5; B = 1 (a) + 0 (c) = 1 over 4: 0.25; C = 0. G = D, A, B, C. Every evaluator ranked
-	// her three as G does: Q = 1 for a, b and c, and d gets no Q.
+	// 2 · 2: 0.5; B = 1 (a) + 0 (c) = 1 over 4: 0.25; C = 0. G = D, A, B, C. Without her own votes,
+	// a's D, B, C stand D (1), then B and C tied at 0; b's D, A, C stand D, A, C; c's D, A, B stand
+	// D, then A and B tied at 0.5. Every tie falls in the order she gave and each ranked her three
+	// as that reference does: Q = 1 for a, b and c, nobody is discarded, and d gets no Q.
 	nonEvaluatorCase := func() *paperEvent {
 		p := newPaperEvent()
 		p.rank(0, true, pD, pB, pC)
@@ -246,37 +331,26 @@ func TestPaperReferenceCases(t *testing.T) {
 	})
 
 	t.Run("[660-AC-01][RES-03] the paper's perfect and evil assessors score Q = 1 and Q = 0", func(t *testing.T) {
-		// RES-03's example: with m = 3, ⌊9/2⌋ = 4. Against a G that orders the three X, Y, Z, the
-		// perfect assessor ranks X, Y, Z (deviation 0, Q = 1) and the evil one Z, Y, X
-		// (deviation 2 + 0 + 2 = 4, Q = 0). In a whole event of four the evil one's own votes pull
-		// G toward her, so this is measured against a given G, as the paper defines it.
-		vs, voteRepo, _, _ := newTestService()
-		eventID := uuid.New()
+		// RES-03's example: with m = 3, ⌊9/2⌋ = 4. Against a consensus that orders the three X, Y,
+		// Z without her votes, the perfect assessor ranks X, Y, Z (deviation 0, Q = 1) and the evil
+		// one Z, Y, X (deviation 2 + 0 + 2 = 4, Q = 0).
 		proposals := []uuid.UUID{uuid.New(), uuid.New(), uuid.New()}
-		global := make([]AttachmentResult, 3)
-		for i, a := range proposals {
-			global[i] = AttachmentResult{AttachmentID: a, GlobalRank: i + 1}
-		}
-		perfect, evil := uuid.New(), uuid.New()
-		for i, a := range proposals {
-			voteRepo.votes = append(voteRepo.votes,
-				&Vote{ID: uuid.New(), EventID: eventID, VoterID: perfect, AttachmentID: a, RankPosition: i + 1},
-				&Vote{ID: uuid.New(), EventID: eventID, VoterID: evil, AttachmentID: a, RankPosition: 3 - i})
-		}
-		addAssignment(voteRepo, eventID, perfect, proposals, true)
-		addAssignment(voteRepo, eventID, evil, proposals, true)
-
-		q, err := vs.calculateParticipantQualities(eventID, voteRepo.assignments, global, 3)
-		require.NoError(t, err)
-		assert.InDelta(t, 1.0, q[perfect.String()], 1e-12)
-		assert.InDelta(t, 0.0, q[evil.String()], 1e-12)
+		assert.InDelta(t, 1.0, qualityAgainst(t, proposals, []int{1, 2, 3}), 1e-12)
+		assert.InDelta(t, 0.0, qualityAgainst(t, proposals, []int{3, 2, 1}), 1e-12)
 	})
 
 	t.Run("[660-AC-01][RES-02] RES-02's example: positions 1, 1 and 2 with m = 3 give MBC 5/6", func(t *testing.T) {
 		// (2 + 2 + 1) points over 3 votes · (3 − 1) = 6.
-		p := paperMainCase() // A got positions 1 (b), 1 (c) and 2 (d)
+		p := paperTieCase() // A got positions 1 (b), 1 (c) and 2 (d), and nobody is discarded
 		results := p.calculate(t, paperConfig(0.7, 0.45, 1))
 		assert.InDelta(t, 5.0/6, byAttachment(results.GlobalRanking)[p.attachments[pA]].MBCScore, 1e-12)
+	})
+
+	t.Run("[660-AC-01][RES-03] RES-03's example: d's Q is 0 against the consensus without her votes, 0.5 against G with them", func(t *testing.T) {
+		// See paperMainCase: without d, her C, A, B stand A, B, C.
+		p := paperMainCase()
+		results := p.calculate(t, paperConfig(0.7, 0.45, 1))
+		assert.InDelta(t, 0.0, results.ParticipantQualities[p.owners[pD].String()], 1e-12)
 	})
 
 	t.Run("[660-AC-01][RES-04] RES-04's example of a tie in G′: moving up goes before not moving, which goes before moving down", func(t *testing.T) {

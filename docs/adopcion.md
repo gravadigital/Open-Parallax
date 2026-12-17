@@ -373,7 +373,7 @@ existente es opcional: si se decide mantener uno a propósito, queda como decisi
 | Quitar código muerto de la web: `Podium`, `RankingList`, `ParticipantsDialog`, `useFetch`, `ApiHealthService`, `getUserById`, `uploadFile`, constantes y claves de catálogo sin uso. _Actualizado el 2026-12-10: `ParticipantsDialog` ya se quitó, con sus textos (#720)._ | Igual | Bajo |
 | Retirar las operaciones de configurar la votación y generar asignaciones por separado | La apertura atómica las reemplazó: generar asignaciones ya no puede terminar bien (VOT-12) y no es transaccional, y una configuración creada aparte se reemplaza sin aviso | Bajo |
 | `GET /api/v1/events` carga todos los eventos y consulta los inscritos de a uno | No escala con muchos eventos | Medio |
-| Controlar el tamaño de la subida antes de leer el cuerpo | Hoy se lee todo el archivo y recién después se rechaza. _Actualizado el 2026-12-10: corregido, la subida se corta al llegar al tamaño máximo (#648)._ | Bajo |
+| Controlar el tamaño de la subida antes de leer el cuerpo | Hoy se lee todo el archivo y solo después se rechaza. _Actualizado el 2026-12-10: corregido, la subida se corta al llegar al tamaño máximo (#648)._ | Bajo |
 | Tests de `AuthContext` en la web | La sesión no tiene tests propios | Bajo |
 | Una `ErrorBoundary` en la web | Un error al renderizar deja la pantalla en blanco | Bajo |
 | Migrar de Create React App a Vite | CRA está discontinuado | Alto |

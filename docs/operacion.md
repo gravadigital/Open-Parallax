@@ -114,7 +114,7 @@ repositorio. GitHub: *Settings → Secrets and variables → Actions*.
 
 Ninguno: el producto se despliega como imágenes. El CI publica en Docker Hub
 `gravadigital/openparallax-api` y `gravadigital/openparallax-web` con los tags `dev` y `dev-{sha}`
-en cada push a `dev`, y `X.Y.Z`, `X.Y` y `latest` en cada tag `vX.Y.Z`. Los reportes JUnit de cada
+en cada push a `dev` que no cambie solo documentación (`*.md`, `docs/`, `LICENSE`), y `X.Y.Z`, `X.Y` y `latest` en cada tag `vX.Y.Z`. Los reportes JUnit de cada
 corrida del CI quedan como artefactos (`junit-api`, `junit-web`).
 
 ## Despliegue

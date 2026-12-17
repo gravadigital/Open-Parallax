@@ -219,14 +219,17 @@ func allBehaving(k int, b simBehavior) []simBehavior {
 	return out
 }
 
-// mixedBehaviors is the paper's realistic mix: 85 % competent, 10 % random, 5 % evil.
+// mixedBehaviors is the paper's realistic mix: 85 % competent, 10 % random, 5 % evil, rounded to
+// whole evaluators (at least one of each).
 func mixedBehaviors(rng *rand.Rand, k int) []simBehavior {
+	random := max(1, int(math.Round(0.10*float64(k))))
+	reverse := max(1, int(math.Round(0.05*float64(k))))
 	out := allBehaving(k, simHonest)
 	for i, e := range rng.Perm(k) {
 		switch {
-		case i < k*10/100:
+		case i < random:
 			out[e] = simRandom
-		case i < k*15/100:
+		case i < random+reverse:
 			out[e] = simReverse
 		}
 	}

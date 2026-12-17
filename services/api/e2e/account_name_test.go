@@ -11,7 +11,7 @@ import (
 // account by signing in with Google (ACC-04). The name was chosen by the other person, so the owner
 // chooses one before entering, as when creating an account with Google (ACC-16).
 func TestRecoveredAccountChoosesItsName(t *testing.T) {
-	t.Run("[ACC-16][ACC-11][ACC-E11][ACC-E30] the owner of an unverified email recovered with Google chooses a unique name, asked again until chosen", testRecoveredAccountChoosesItsName)
+	t.Run("[ACC-16][ACC-12][ACC-11][ACC-E11][ACC-E30] the owner of an unverified email recovered with Google chooses a unique name, asked again until chosen", testRecoveredAccountChoosesItsName)
 	t.Run("[ACC-16] the owner of an email already verified keeps the account's name", testVerifiedAccountKeepsItsName)
 	t.Run("[ACC-16] a password defined after the link still asks for the name", testPasswordSignInAsksForThePendingName)
 }
@@ -37,6 +37,10 @@ func testRecoveredAccountChoosesItsName(t *testing.T) {
 	expect(t, r, http.StatusOK, "google verify again without choosing")
 	if required, _ := field(r.Body, "user", "name_required").(bool); !required {
 		t.Fatalf("google verify again: the name is still to choose, got %s", r.Raw)
+	}
+	// ACC-12: the notice goes after the name, so this entry still says the link removed the password.
+	if removed, _ := r.Body["password_removed"].(bool); !removed {
+		t.Fatalf("google verify again: want password_removed true while the name is to choose, got %s", r.Raw)
 	}
 
 	// ACC-E11: a name a Google account already took is refused.
@@ -66,6 +70,9 @@ func testRecoveredAccountChoosesItsName(t *testing.T) {
 	expect(t, r, http.StatusOK, "google verify after choosing")
 	if required, _ := field(r.Body, "user", "name_required").(bool); required || str(r.Body, "user", "username") != chosen {
 		t.Fatalf("google verify after choosing: want the chosen name and nothing to choose, got %s", r.Raw)
+	}
+	if removed, _ := r.Body["password_removed"].(bool); removed {
+		t.Fatalf("google verify after choosing: the notice was due only until the name, got %s", r.Raw)
 	}
 
 	// ACC-E30: once chosen, the name does not change through this operation.

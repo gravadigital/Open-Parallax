@@ -53,9 +53,12 @@ type User struct {
 	SessionsValidFrom *time.Time `json:"-" gorm:"column:sessions_valid_from"`
 	// NamePending: the account was linked to Google by its email while the email was not verified,
 	// so its name was chosen by whoever registered the email; the owner chooses one (ACC-16).
-	NamePending bool      `json:"-" gorm:"column:name_pending;not null;default:false"`
-	CreatedAt   time.Time `json:"created_at" gorm:"autoCreateTime"`
-	UpdatedAt   time.Time `json:"updated_at" gorm:"autoUpdateTime"`
+	NamePending bool `json:"-" gorm:"column:name_pending;not null;default:false"`
+	// LinkRemovedPassword: the link with Google removed the password while the name is still to
+	// choose, so the notice of ACC-12 is still due after the name (ACC-16).
+	LinkRemovedPassword bool      `json:"-" gorm:"column:link_removed_password;not null;default:false"`
+	CreatedAt           time.Time `json:"created_at" gorm:"autoCreateTime"`
+	UpdatedAt           time.Time `json:"updated_at" gorm:"autoUpdateTime"`
 }
 
 // TableName overrides the table name used by GORM

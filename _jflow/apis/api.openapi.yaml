@@ -537,7 +537,7 @@ paths:
                             description: El nombre de la cuenta está por elegir (ACC-16); la web no muestra el actual y lo pide antes de entrar
                       password_removed:
                         type: boolean
-                        description: Esta entrada vinculó la cuenta por su email y le borró la contraseña (ACC-04); la web lo avisa (ACC-12), después de que se elija el nombre si está por elegir
+                        description: Esta entrada vinculó la cuenta por su email y le borró la contraseña (ACC-04), o lo hizo una entrada anterior y el nombre sigue por elegir (sin una contraseña definida después); la web lo avisa (ACC-12), después de que se elija el nombre si está por elegir
                       profile:
                         type: object
                         x-origin: '#719'

@@ -380,6 +380,7 @@ func (m *mockUserRepository) LinkGoogleIdentity(userID uuid.UUID, googleID strin
 		u.EmailVerifiedAt = &now
 	}
 	u.NamePending = link.NamePending
+	u.LinkRemovedPassword = link.NamePending && link.PasswordRemoved
 	u.SessionsValidFrom = &now
 	return link, nil
 }
@@ -404,6 +405,7 @@ func (m *mockUserRepository) ChoosePendingName(userID uuid.UUID, name string) er
 	}
 	u.Name = name
 	u.NamePending = false
+	u.LinkRemovedPassword = false
 	return nil
 }
 

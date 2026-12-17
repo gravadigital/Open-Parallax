@@ -45,6 +45,13 @@ func readNameRow(t *testing.T, db *gorm.DB, id uuid.UUID) nameRow {
 	return row
 }
 
+func linkRemovedPassword(t *testing.T, db *gorm.DB, id uuid.UUID) bool {
+	t.Helper()
+	var removed bool
+	require.NoError(t, db.Raw(`SELECT link_removed_password FROM users WHERE id = ?`, id).Scan(&removed).Error)
+	return removed
+}
+
 // pendingAccount is an account linked to Google with its email unverified, so its name is to choose.
 func pendingAccount(t *testing.T, db *gorm.DB, repo *PostgresUserRepository, name string) uuid.UUID {
 	t.Helper()
@@ -72,6 +79,7 @@ func TestLinkGoogleIdentityLeavesTheNameToChoose(t *testing.T) {
 		user, err := repo.GetByID(id.String())
 		require.NoError(t, err)
 		assert.True(t, user.NamePending)
+		assert.True(t, user.LinkRemovedPassword, "[ACC-12] the notice is still due after the name")
 	})
 
 	t.Run("[ACC-16][GAR-18] linking an account whose email was verified keeps its name", func(t *testing.T) {
@@ -82,6 +90,7 @@ func TestLinkGoogleIdentityLeavesTheNameToChoose(t *testing.T) {
 		require.NoError(t, err)
 		assert.False(t, link.NamePending)
 		assert.Equal(t, nameRow{Name: name, NamePending: false}, readNameRow(t, db, id))
+		assert.False(t, linkRemovedPassword(t, db, id), "the notice is shown on this same entry")
 	})
 }
 
@@ -95,6 +104,7 @@ func TestChoosePendingName(t *testing.T) {
 
 		require.NoError(t, repo.ChoosePendingName(id, name))
 		assert.Equal(t, nameRow{Name: name, NamePending: false}, readNameRow(t, db, id))
+		assert.False(t, linkRemovedPassword(t, db, id), "[ACC-12] the notice is no longer due")
 	})
 
 	t.Run("[ACC-16][ACC-11] the owner may keep the name the account had", func(t *testing.T) {

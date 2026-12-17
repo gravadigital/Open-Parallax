@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from './fixtures';
+import type { Browser } from '@playwright/test';
 import { apiURL } from './accounts';
 
 const screenshotsDir = process.env.SCREENSHOTS_DIR ?? '../../../reports/screenshots';
@@ -46,14 +47,31 @@ async function recoveryToken(request: APIRequestContext, email: string): Promise
   }
 }
 
-test('[ACC-16][ACC-E11] the owner of a recovered account who leaves the name step is asked again, with Google and with a password, and a name in use is refused', async ({
+/** Someone registers the owner's email with a password, without verifying it. */
+async function squattedEmail(request: APIRequestContext, label: string): Promise<string> {
+  const email = `${label}-${Date.now()}@example.com`;
+  const signUp = await request.post(`${apiURL}/api/v1/users`, { data: { name: 'Ocupante', email, password: 'e2e-password-123' } });
+  expect(signUp.status()).toBe(201);
+  return email;
+}
+
+/** The owner signs in with Google, reaches the name step and leaves it without choosing. */
+async function signInAndLeave(browser: Browser, ownerToken: string): Promise<void> {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  const errors = failOnConsoleErrors(page);
+  await signInWithGoogleAs(page, ownerToken);
+  await expect(page).toHaveURL(/\/complete-profile$/);
+  expect(errors).toEqual([]);
+  await context.close();
+}
+
+test('[ACC-16][ACC-12][ACC-E11] the owner who leaves the name step is asked again on the next Google sign-in, a name in use is refused, and the notice comes after the name', async ({
   browser,
   request,
 }) => {
-  // Someone registered the owner's email, without verifying it.
   const stamp = Date.now();
-  const email = `recuperada-${stamp}@example.com`;
-  expect((await request.post(`${apiURL}/api/v1/users`, { data: { name: 'Ocupante', email, password: 'e2e-password-123' } })).status()).toBe(201);
+  const email = await squattedEmail(request, 'recuperada');
   // Another account takes a name with Google.
   const taken = `Tomado ${stamp}`;
   const takenSignUp = await request.post(`${apiURL}/api/v1/auth/google/register`, {
@@ -61,43 +79,52 @@ test('[ACC-16][ACC-E11] the owner of a recovered account who leaves the name ste
   });
   expect(takenSignUp.status()).toBe(201);
   const ownerToken = `e2e:owner-${stamp}:${email}:Duena Google ${stamp}`;
-
-  // The owner signs in with Google and leaves the name step without choosing.
-  const first = await browser.newContext();
-  const firstPage = await first.newPage();
-  const firstErrors = failOnConsoleErrors(firstPage);
-  await signInWithGoogleAs(firstPage, ownerToken);
-  await expect(firstPage).toHaveURL(/\/complete-profile$/);
-  expect(firstErrors).toEqual([]);
-  await first.close();
+  await signInAndLeave(browser, ownerToken);
 
   // ACC-16: signing in with Google again asks for the name again; ACC-E11: a name in use is refused.
-  const again = await browser.newContext();
-  const againPage = await again.newPage();
-  const againErrors = failOnConsoleErrors(againPage, [/status of 409/, /Username is already in use/]);
-  await signInWithGoogleAs(againPage, ownerToken);
-  await expect(againPage).toHaveURL(/\/complete-profile$/);
-  await expect(againPage.getByRole('heading', { level: 1, name: 'Elige tu nombre' })).toBeVisible();
-  await againPage.getByLabel(/^Nombre/).fill(taken);
-  await againPage.getByRole('button', { name: 'Continuar' }).click();
-  await expect(againPage.getByText('Ese nombre ya está en uso. Prueba con otro.')).toBeVisible();
-  await expect(againPage).toHaveURL(/\/complete-profile$/);
-  await againPage.setViewportSize({ width: 1280, height: 800 });
-  await againPage.screenshot({ path: `${screenshotsDir}/719/recovered-account-name-taken-desktop.png`, fullPage: true });
-  await againPage.setViewportSize({ width: 390, height: 844 });
-  await againPage.screenshot({ path: `${screenshotsDir}/719/recovered-account-name-taken-phone.png`, fullPage: true });
-  expect(againErrors).toEqual([]);
-  await again.close();
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const page = await context.newPage();
+  const errors = failOnConsoleErrors(page, [/status of 409/, /Username is already in use/]);
+  await signInWithGoogleAs(page, ownerToken);
+  await expect(page).toHaveURL(/\/complete-profile$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Elige tu nombre' })).toBeVisible();
+  await expect(page.getByText('Tu cuenta ahora entra con Google.')).toHaveCount(0);
+  await page.getByLabel(/^Nombre/).fill(taken);
+  await page.getByRole('button', { name: 'Continuar' }).click();
+  await expect(page.getByText('Ese nombre ya está en uso. Prueba con otro.')).toBeVisible();
+  await expect(page).toHaveURL(/\/complete-profile$/);
+  await page.screenshot({ path: `${screenshotsDir}/719/recovered-account-name-taken-desktop.png`, fullPage: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.screenshot({ path: `${screenshotsDir}/719/recovered-account-name-taken-phone.png`, fullPage: true });
+  await page.setViewportSize({ width: 1280, height: 800 });
 
-  // The owner defines a password with the recovery link (ACC-06) and signs in with it: the name is
-  // still to choose, so the same step comes first; with the name chosen, the owner enters with it.
+  // ACC-12: with a free name chosen on this later entry, the owner arrives with it and the notice.
+  const chosen = `Duena Real ${stamp}`;
+  await page.getByLabel(/^Nombre/).fill(chosen);
+  await page.getByRole('button', { name: 'Continuar' }).click();
+  await expect(page).toHaveURL(/\/events$/);
+  await expect(page.getByText(chosen).first()).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Tu cuenta ahora entra con Google.' })).toBeVisible();
+  expect(errors).toEqual([]);
+  await context.close();
+});
+
+test('[ACC-16] the owner who leaves the name step and then signs in with a password defined with the recovery link is asked for the name first', async ({
+  browser,
+  request,
+}) => {
+  const stamp = Date.now();
+  const email = await squattedEmail(request, 'recuperada-clave');
+  await signInAndLeave(browser, `e2e:owner-clave-${stamp}:${email}:Duena Google ${stamp}`);
+
+  // The owner defines a password with the recovery link (ACC-06) and signs in with it.
   expect((await request.post(`${apiURL}/api/v1/users/forgot-password`, { data: { email } })).status()).toBe(200);
   const reset = await request.post(`${apiURL}/api/v1/users/reset-password`, {
     data: { token: await recoveryToken(request, email), password: 'clave-de-la-duena' },
   });
   expect(reset.status()).toBe(200);
-  const withPassword = await browser.newContext({ viewport: { width: 1280, height: 800 } });
-  const page = await withPassword.newPage();
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const page = await context.newPage();
   const errors = failOnConsoleErrors(page);
   await page.goto('/login?next=%2Fevents');
   await page.getByLabel(/^Email/).fill(email);
@@ -112,6 +139,8 @@ test('[ACC-16][ACC-E11] the owner of a recovered account who leaves the name ste
   await expect(page).toHaveURL(/\/events$/);
   await expect(page.getByText(chosen).first()).toBeVisible();
   await expect(page.getByText('Ocupante')).toHaveCount(0);
+  // The account now has a password: the Google notice does not apply.
+  await expect(page.getByText('Tu cuenta ahora entra con Google.')).toHaveCount(0);
   expect(errors).toEqual([]);
-  await withPassword.close();
+  await context.close();
 });

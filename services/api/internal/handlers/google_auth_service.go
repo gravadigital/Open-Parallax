@@ -39,6 +39,13 @@ type UserResolution struct {
 	PasswordRemoved bool
 }
 
+// linkNoticeDue: an account linked earlier, whose link removed its password, has not chosen its name
+// yet, so the notice of ACC-12 is still due after the name (ACC-16). Not once it defined a password
+// with the recovery link: then it no longer enters only with Google.
+func linkNoticeDue(u *participant.User) bool {
+	return u.NamePending && u.LinkRemovedPassword && (u.PasswordHash == nil || *u.PasswordHash == "")
+}
+
 // NameRequired tells whether the account has its name to choose before entering (ACC-16): it was
 // linked by its email while the email was not verified, now or in an earlier sign-in.
 func (r *UserResolution) NameRequired() bool {
@@ -172,7 +179,7 @@ func resolveUser(profile *GoogleProfile, userRepo postgres.UserRepository) (*Use
 	// 1. Search by google_id
 	user, err := userRepo.GetByGoogleID(profile.GoogleID)
 	if err == nil {
-		return &UserResolution{Status: "existing_user", User: user}, nil
+		return &UserResolution{Status: "existing_user", User: user, PasswordRemoved: linkNoticeDue(user)}, nil
 	}
 	if err.Error() != "user not found" {
 		return nil, fmt.Errorf("failed to look up user by google_id: %w", err)
@@ -200,7 +207,7 @@ func resolveUser(profile *GoogleProfile, userRepo postgres.UserRepository) (*Use
 		// A simultaneous sign-in linked it first: it enters only if it linked this same identity.
 		linked, lookupErr := userRepo.GetByGoogleID(profile.GoogleID)
 		if lookupErr == nil {
-			return &UserResolution{Status: "existing_user", User: linked}, nil
+			return &UserResolution{Status: "existing_user", User: linked, PasswordRemoved: linkNoticeDue(linked)}, nil
 		}
 		if lookupErr.Error() != "user not found" {
 			return nil, fmt.Errorf("failed to look up user by google_id: %w", lookupErr)
@@ -218,5 +225,6 @@ func resolveUser(profile *GoogleProfile, userRepo postgres.UserRepository) (*Use
 		user.EmailVerifiedAt = &now
 	}
 	user.NamePending = link.NamePending
+	user.LinkRemovedPassword = link.NamePending && link.PasswordRemoved
 	return &UserResolution{Status: "existing_user", User: user, PasswordRemoved: link.PasswordRemoved}, nil
 }

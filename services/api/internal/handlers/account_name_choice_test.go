@@ -60,6 +60,51 @@ func TestResolveUser_NameToChooseAfterTheLink(t *testing.T) {
 	})
 }
 
+func TestResolveUser_NoticeAfterTheNameOnALaterSignIn(t *testing.T) {
+	t.Run("[ACC-12][ACC-16] a later Google sign-in that still has the name to choose still reports the removed password", func(t *testing.T) {
+		userRepo := newMockUserRepository()
+		userRepo.addUser(squattedAccount(t, "owner@example.com"))
+		profile := &GoogleProfile{GoogleID: "g-owner", Email: "owner@example.com", Name: "Owner"}
+		_, err := resolveUser(profile, userRepo) // the link; the owner leaves the name step
+
+		require.NoError(t, err)
+		res, err := resolveUser(profile, userRepo)
+		require.NoError(t, err)
+		assert.True(t, res.NameRequired())
+		assert.True(t, res.PasswordRemoved, "the notice goes after the name, also on a later entry")
+	})
+
+	t.Run("[ACC-12] once the owner defined a password with the recovery link, there is no notice", func(t *testing.T) {
+		userRepo := newMockUserRepository()
+		owner := squattedAccount(t, "owner@example.com")
+		userRepo.addUser(owner)
+		profile := &GoogleProfile{GoogleID: "g-owner", Email: "owner@example.com", Name: "Owner"}
+		_, err := resolveUser(profile, userRepo)
+		require.NoError(t, err)
+		require.NoError(t, owner.SetPassword("owner-password"))
+
+		res, err := resolveUser(profile, userRepo)
+		require.NoError(t, err)
+		assert.True(t, res.NameRequired())
+		assert.False(t, res.PasswordRemoved)
+	})
+
+	t.Run("[ACC-12] once the name is chosen, a later sign-in reports nothing", func(t *testing.T) {
+		userRepo := newMockUserRepository()
+		owner := squattedAccount(t, "owner@example.com")
+		userRepo.addUser(owner)
+		profile := &GoogleProfile{GoogleID: "g-owner", Email: "owner@example.com", Name: "Owner"}
+		_, err := resolveUser(profile, userRepo)
+		require.NoError(t, err)
+		require.NoError(t, userRepo.ChoosePendingName(owner.ID, "Dueña"))
+
+		res, err := resolveUser(profile, userRepo)
+		require.NoError(t, err)
+		assert.False(t, res.NameRequired())
+		assert.False(t, res.PasswordRemoved)
+	})
+}
+
 func TestVerifyGoogleToken_SaysTheNameIsToChoose(t *testing.T) {
 	t.Run("[ACC-16][ACC-12] the answer says the name is to choose and proposes the Google name, never the previous one", func(t *testing.T) {
 		s := newTestGoogleAuthHandlerSet()

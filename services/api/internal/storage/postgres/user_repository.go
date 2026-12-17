@@ -208,7 +208,8 @@ func (r *PostgresUserRepository) GetByGoogleID(googleID string) (*participant.Us
 // LinkGoogleIdentity is a single conditional UPDATE: the row lock taken by the subquery makes a
 // simultaneous link wait, and once it commits the condition on google_id no longer holds, so only
 // one identity is ever stored, and the password, the verification of the email, the name left to
-// choose and the sessions issued before now go with the same write (GAR-18, INV-15). The subquery
+// choose (and whether the link removed the password, for the notice after the name, ACC-12) and the
+// sessions issued before now go with the same write (GAR-18, INV-15). The subquery
 // returns whether the row had a password and a verified email before the update: the name is left
 // to choose when the email was not verified (ACC-16).
 func (r *PostgresUserRepository) LinkGoogleIdentity(userID uuid.UUID, googleID string, now time.Time) (GoogleLink, error) {
@@ -222,6 +223,7 @@ func (r *PostgresUserRepository) LinkGoogleIdentity(userID uuid.UUID, googleID s
 		    email_verified_at = COALESCE(u.email_verified_at, ?),
 		    email_verification_token_hash = NULL, email_verification_expires_at = NULL,
 		    name_pending = (old.email_verified_at IS NULL),
+		    link_removed_password = (old.email_verified_at IS NULL AND old.had_password),
 		    sessions_valid_from = ?, updated_at = NOW()
 		FROM (
 			SELECT id, email_verified_at, (password_hash IS NOT NULL AND password_hash <> '') AS had_password
@@ -274,7 +276,7 @@ func (r *PostgresUserRepository) ChoosePendingName(userID uuid.UUID, name string
 		if named > 0 {
 			return ErrUsernameAlreadyExists
 		}
-		return tx.Exec(`UPDATE users SET name = ?, name_pending = FALSE, updated_at = NOW() WHERE id = ?`, name, userID).Error
+		return tx.Exec(`UPDATE users SET name = ?, name_pending = FALSE, link_removed_password = FALSE, updated_at = NOW() WHERE id = ?`, name, userID).Error
 	})
 	switch {
 	case errors.Is(err, ErrNameNotPending), errors.Is(err, ErrUsernameAlreadyExists), errors.Is(err, ErrUserNotFound):

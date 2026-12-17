@@ -75,6 +75,7 @@ Table users {
   email_verification_sent_at timestamptz [note: 'último envío de verificación']
   sessions_valid_from timestamptz [note: 'sesiones válidas desde (INV-15)']
   name_pending boolean [not null, default: false, note: 'nombre por elegir (ACC-16)']
+  link_removed_password boolean [not null, default: false, note: 'contraseña borrada al vincular, con el nombre por elegir (ACC-12, ACC-16)']
   created_at timestamptz
   updated_at timestamptz
   Note: 'Entidad: Usuario'
@@ -272,6 +273,10 @@ against the bounds of VOT-04 (`OPTIMAL` from min(8, k − 1), `ACCEPTABLE` from 
 Migration 035 (#719) adds `users.name_pending`, false in every existing account, also those already linked to Google
 (DEC-41, 719-AC-01): linking Google sets it when the email was not verified (GAR-18) and choosing the name clears it
 (ACC-16).
+
+Migration 036 (#719) adds `users.link_removed_password`, false in every existing account: the link sets it when it removes the
+password and leaves the name to choose, so the notice of ACC-12 still shows after a name chosen on a later Google entry;
+choosing the name clears it.
 
 ## Constraints DBML does not express
 

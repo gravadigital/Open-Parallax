@@ -244,6 +244,12 @@ func GetMigrations() []Migration {
 			Up:   migration036Up,
 			Down: migration036Down,
 		},
+		{
+			ID:   "037",
+			Name: "conflict_declarations",
+			Up:   migration037Up,
+			Down: migration037Down,
+		},
 	}
 }
 

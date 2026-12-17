@@ -279,6 +279,14 @@ func main() {
 				auth.RequireSelfParticipant(),
 				distributedVoteHandler.SubmitRankingVotes)
 
+			// Declare a conflict of interest with an assigned proposal - Only the participant
+			// themselves (VOT-15, INS-E18)
+			events.POST("/:event_id/participants/:participant_id/conflicts",
+				auth.RequireWellFormedIDs(),
+				auth.RequireVisibleEvent(eventRepo),
+				auth.RequireSelfParticipant(),
+				distributedVoteHandler.DeclareConflict)
+
 			// Vote draft - save/restore partial ranking selections before submit; only the participant themselves (INS-E18)
 			events.PUT("/:event_id/participants/:participant_id/vote-draft",
 				auth.RequireWellFormedIDs(),

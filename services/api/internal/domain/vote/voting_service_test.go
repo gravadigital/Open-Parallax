@@ -636,7 +636,7 @@ func TestCalculateModifiedBordaCount_EvaluatorWithNothingToCompareHasNoQuality(t
 			y: tally{}.add(ballot[1], 3).add(&Vote{RankPosition: 3}, 3),
 			z: tally{}.add(ballot[2], 3).add(&Vote{RankPosition: 1}, 3),
 		}
-		q, ok := evaluatorQuality(a, ballot, consensus, 3)
+		q, ok := evaluatorQuality(a, ballot, consensus)
 		require.True(t, ok)
 		assert.InDelta(t, 0.0, q, 1e-12)
 	})
@@ -830,7 +830,7 @@ func qualityAgainst(t *testing.T, proposals []uuid.UUID, ranks []int) float64 {
 		other := &Vote{AttachmentID: id, RankPosition: i + 1}
 		consensus[id] = tally{}.add(other, m).add(v, m)
 	}
-	q, ok := evaluatorQuality(a, ballot, consensus, m)
+	q, ok := evaluatorQuality(a, ballot, consensus)
 	require.True(t, ok)
 	return q
 }

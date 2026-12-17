@@ -160,6 +160,27 @@ func paperTieCase() *paperEvent {
 	return p
 }
 
+// The conflict case (#657): with k = 4 and m = 3 = k − 1 there is never a replacement, so d, who
+// declared a conflict of interest with B, keeps two proposals (m′ = 2) and ranks A, C (DEC-51).
+//
+//	a ranks B, C, D   b ranks A, C, D   c ranks A, B, D   d ranks A, C
+//
+// A vote is worth (m′ − position) / (m′ − 1): 1, 1/2 and 0 in a sub-list of three, 1 and 0 in d's.
+// MBC: A = 1 (b) + 1 (c) + 1 (d) = 3 over 3 votes: 1; B = 1 (a) + 1/2 (c) = 3/4; C = 1/2 (a) +
+// 1/2 (b) + 0 (d) = 1 over 3 votes: 1/3 (with m = 3 for d it would have been 1/2); D = 0.
+// Q without one's own votes: a (B, C, D) against B 1/2, C 1/4, D 0 is 1; b (A, C, D) against
+// A 1, C 1/4, D 0 is 1; c (A, B, D) against A 1, B 1 (tied: her order decides), D 0 is 1; d (A, C)
+// against A 1, C 1/2 is 1, with ⌊m′²/2⌋ = 2. Nobody is discarded and everyone moves up the same:
+// G = G′ = A, B, C, D, with 11 votes.
+func paperConflictCase() *paperEvent {
+	p := newPaperEvent()
+	p.rank(0, true, pB, pC, pD)
+	p.rank(1, true, pA, pC, pD)
+	p.rank(2, true, pA, pB, pD)
+	p.rank(3, true, pA, pC)
+	return p
+}
+
 func TestPaperReferenceCases(t *testing.T) {
 	t.Run("[660-AC-01][RES-02] the paper's Borda count: one voter ranking A, B, C gives them 2, 1 and 0 points", func(t *testing.T) {
 		// The paper's example is one sub-list of three (m = 3), which needs a fourth proposal: d
@@ -389,5 +410,21 @@ func TestPaperReferenceCases(t *testing.T) {
 		adjusted := vs.applyIncentiveSystem(results, qualities, nil, cfg)
 
 		assert.Equal(t, 2, positionOf(adjusted, results[4].AttachmentID))
+	})
+	t.Run("[657-AC-01][RES-02][RES-03] a conflict without replacement: d's two votes are worth 1 and 0, and her Q is measured over two", func(t *testing.T) {
+		p := paperConflictCase()
+		results := p.calculate(t, paperConfig(0.7, 0.45, 1))
+
+		byID := byAttachment(results.GlobalRanking)
+		assert.InDelta(t, 1.0, byID[p.attachments[pA]].MBCScore, 1e-12)
+		assert.InDelta(t, 3.0/4, byID[p.attachments[pB]].MBCScore, 1e-12)
+		assert.InDelta(t, 1.0/3, byID[p.attachments[pC]].MBCScore, 1e-12, "d's last place in a sub-list of two is worth 0")
+		assert.InDelta(t, 0.0, byID[p.attachments[pD]].MBCScore, 1e-12)
+		assert.Equal(t, 11, results.TotalVotes)
+		assert.Equal(t, [4]int{1, 2, 3, 4}, p.placesOf(results.GlobalRanking, false))
+		assert.Equal(t, [4]int{1, 2, 3, 4}, p.placesOf(results.AdjustedRanking, true))
+		for e := range 4 {
+			assert.InDelta(t, 1.0, results.ParticipantQualities[p.owners[e].String()], 1e-12, "evaluator %d", e)
+		}
 	})
 }

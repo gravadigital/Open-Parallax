@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"sort"
 	"strconv"
 	"time"
 
@@ -522,14 +523,35 @@ func (h *DistributedVoteHandler) GetParticipantAssignment(c *gin.Context) {
 		return
 	}
 
-	eventAttachments, err := h.attachmentRepo.GetByEventID(eventID)
-	if err != nil {
-		h.log.Error("failed to retrieve event attachments", "error", err, "event_id", eventID)
+	payload, ok := h.anonymousAssignment(c, eventID, assignment)
+	if !ok {
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"assignment":     payload,
+		"event_name":     eventObj.Name,
+		"participant_id": participantID,
+	})
+}
+
+// anonymousAssignment builds the evaluator's view of their assignment: each proposal as
+// «Propuesta N», with type, size and description and never its author (anonymous evaluation),
+// plus how many conflicts of interest they declared and may declare (VOT-06). It answers the
+// failure itself and returns false when something cannot be read.
+func (h *DistributedVoteHandler) anonymousAssignment(c *gin.Context, eventID string, assignment *vote.Assignment) (gin.H, bool) {
+	fail := func(msg string, args ...any) (gin.H, bool) {
+		h.log.Error(msg, args...)
 		c.JSON(http.StatusInternalServerError, gin.H{
 			"error": "Failed to retrieve assignment",
 			"code":  "RETRIEVAL_ERROR",
 		})
-		return
+		return nil, false
+	}
+
+	eventAttachments, err := h.attachmentRepo.GetByEventID(eventID)
+	if err != nil {
+		return fail("failed to retrieve event attachments", "error", err, "event_id", eventID)
 	}
 	attachmentsByID := make(map[uuid.UUID]*attachment.Attachment, len(eventAttachments))
 	for _, att := range eventAttachments {
@@ -541,13 +563,8 @@ func (h *DistributedVoteHandler) GetParticipantAssignment(c *gin.Context) {
 	for _, attachmentID := range assignment.GetAttachmentUUIDs() {
 		att, ok := attachmentsByID[attachmentID]
 		if !ok {
-			h.log.Error("assigned attachment not found in event",
+			return fail("assigned attachment not found in event",
 				"event_id", eventID, "assignment_id", assignment.ID, "attachment_id", attachmentID)
-			c.JSON(http.StatusInternalServerError, gin.H{
-				"error": "Failed to retrieve assignment",
-				"code":  "RETRIEVAL_ERROR",
-			})
-			return
 		}
 		position, _ := assignment.PositionOf(attachmentID)
 		var description any
@@ -563,17 +580,24 @@ func (h *DistributedVoteHandler) GetParticipantAssignment(c *gin.Context) {
 		})
 	}
 
-	c.JSON(http.StatusOK, gin.H{
-		"assignment": gin.H{
-			"id":           assignment.ID.String(),
-			"event_id":     assignment.EventID.String(),
-			"is_completed": assignment.IsCompleted,
-			"completed_at": assignment.CompletedAt,
-			"attachments":  items,
-		},
-		"event_name":     eventObj.Name,
-		"participant_id": participantID,
-	})
+	declared, err := h.voteRepo.CountConflictsByAssignment(assignment.ID)
+	if err != nil {
+		return fail("failed to count conflicts of interest", "error", err, "assignment_id", assignment.ID)
+	}
+	config, err := h.configRepo.GetByEventID(eventID)
+	if err != nil {
+		return fail("failed to read voting configuration", "error", err, "event_id", eventID)
+	}
+
+	return gin.H{
+		"id":                 assignment.ID.String(),
+		"event_id":           assignment.EventID.String(),
+		"is_completed":       assignment.IsCompleted,
+		"completed_at":       assignment.CompletedAt,
+		"attachments":        items,
+		"conflicts_declared": declared,
+		"conflict_limit":     vote.ConflictLimit(config.AttachmentsPerEvaluator),
+	}, true
 }
 
 // SubmitRankingVotes handles POST /api/events/{event_id}/participants/{participant_id}/ranking-votes
@@ -773,6 +797,14 @@ func (h *DistributedVoteHandler) SubmitRankingVotes(c *gin.Context) {
 		})
 		return
 	}
+	// A conflict of interest declared while the ranking was being sent changed the assignment: the
+	// ranking includes a proposal no longer assigned (VOT-E11, GAR-29).
+	if errors.Is(err, postgres.ErrRankingNotAssignment) {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"error": "The ranking includes a proposal that is no longer assigned to this participant",
+		})
+		return
+	}
 	if err != nil {
 		h.log.Error("failed to save ranking votes",
 			"error", err,
@@ -793,6 +825,117 @@ func (h *DistributedVoteHandler) SubmitRankingVotes(c *gin.Context) {
 		"participant_id": participantID,
 		"votes_count":    len(votes),
 		"replaced":       replaced,
+	})
+}
+
+// DeclareConflict handles POST /api/v1/events/{event_id}/participants/{participant_id}/conflicts:
+// the evaluator declares a conflict of interest with a proposal of their assignment, and it is
+// replaced at once (VOT-15, VOT-16, DEC-48 to DEC-51). Only the evaluator themselves, during voting
+// and before sending their ranking (DEC-49); the transaction and its locks are GAR-29's.
+func (h *DistributedVoteHandler) DeclareConflict(c *gin.Context) {
+	eventID := c.Param("event_id")
+	participantID := c.Param("participant_id")
+
+	// The identifiers' format comes before anything else (EVE-E21); RequireWellFormedIDs already
+	// refused them on the route.
+	if !wellFormedParticipantPath(c, eventID, participantID) {
+		return
+	}
+
+	var req struct {
+		AttachmentID string `json:"attachment_id" binding:"required"`
+		Reason       string `json:"reason" binding:"required"`
+	}
+	invalid := func(details string) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request payload", "code": "INVALID_PAYLOAD", "details": details})
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		invalid(err.Error())
+		return
+	}
+	attachmentUUID, err := uuid.Parse(req.AttachmentID)
+	if err != nil {
+		invalid("attachment_id must be a UUID")
+		return
+	}
+	if !vote.IsValidConflictReason(req.Reason) {
+		invalid(fmt.Sprintf("reason must be %q or %q", vote.ConflictReasonInstitutional, vote.ConflictReasonPersonal))
+		return
+	}
+
+	// The event must exist and be visible before its stage is looked at (EVE-E22).
+	eventObj, ok := visibleEvent(c, h.eventRepo, eventID)
+	if !ok {
+		return
+	}
+	respondStage := func(stage event.Stage) {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"error":         "Conflicts of interest can only be declared during the voting stage",
+			"code":          "INVALID_EVENT_STAGE",
+			"current_stage": stage.String(),
+		})
+	}
+	if eventObj.Stage != event.StageVoting {
+		respondStage(eventObj.Stage)
+		return
+	}
+
+	participantEvents, err := h.eventRepo.GetByParticipant(participantID)
+	isParticipant := false
+	if err == nil {
+		for _, evt := range participantEvents {
+			if evt.ID.String() == eventID {
+				isParticipant = true
+				break
+			}
+		}
+	}
+	if !isParticipant {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Participant is not registered for this event"})
+		return
+	}
+
+	outcome, err := h.voteRepo.DeclareConflict(uuid.MustParse(eventID), uuid.MustParse(participantID), attachmentUUID, req.Reason)
+	var closed *postgres.NotInVotingError
+	switch {
+	case errors.As(err, &closed):
+		// Checked again with the event row locked: the author may have published meanwhile.
+		respondStage(closed.Stage)
+		return
+	case errors.Is(err, postgres.ErrAssignmentNotFound):
+		c.JSON(http.StatusNotFound, gin.H{"error": "Participant has no assignment in this event", "code": "NO_ASSIGNMENT"})
+		return
+	case errors.Is(err, vote.ErrRankingAlreadySubmitted):
+		c.JSON(http.StatusConflict, gin.H{"error": "The ranking was already submitted: no conflict can be declared", "code": "RANKING_ALREADY_SUBMITTED"})
+		return
+	case errors.Is(err, vote.ErrConflictLimitReached):
+		body := gin.H{"error": "Every conflict of interest the event allows was already declared", "code": "CONFLICT_LIMIT_REACHED"}
+		if config, cfgErr := h.configRepo.GetByEventID(eventID); cfgErr == nil {
+			body["limit"] = vote.ConflictLimit(config.AttachmentsPerEvaluator)
+		}
+		c.JSON(http.StatusConflict, body)
+		return
+	case errors.Is(err, vote.ErrConflictNotAssigned):
+		c.JSON(http.StatusBadRequest, gin.H{"error": "The proposal is not in the participant's assignment", "code": "ATTACHMENT_NOT_ASSIGNED"})
+		return
+	case errors.Is(err, vote.ErrConflictNotAllowed):
+		c.JSON(http.StatusConflict, gin.H{"error": "There is no proposal to replace it with", "code": "CONFLICT_NOT_ALLOWED"})
+		return
+	case err != nil:
+		h.log.Error("failed to declare conflict of interest", "error", err, "event_id", eventID, "participant_id", participantID)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to declare the conflict of interest", "code": "CONFLICT_SAVE_ERROR"})
+		return
+	}
+
+	payload, ok := h.anonymousAssignment(c, eventID, outcome.Assignment)
+	if !ok {
+		return
+	}
+	c.JSON(http.StatusCreated, gin.H{
+		"assignment":         payload,
+		"replaced":           outcome.Replacement != nil,
+		"conflicts_declared": outcome.Declared,
+		"conflict_limit":     outcome.Limit,
 	})
 }
 
@@ -1108,6 +1251,15 @@ func (h *DistributedVoteHandler) GetVotingStatistics(c *gin.Context) {
 		completionRate = float64(completedAssignments) / float64(totalAssignments)
 	}
 
+	// The conflicts of interest declared, per proposal and reason, never who declared them
+	// (VOT-17, DEC-52): the route is the author's and the admins' only.
+	conflicts, err := h.voteRepo.GetConflictsByEventID(eventID)
+	if err != nil {
+		h.log.Error("failed to get conflicts of interest", "error", err, "event_id", eventID)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to get conflicts"})
+		return
+	}
+
 	// Wrap response in {data: ...} for frontend consistency
 	c.JSON(http.StatusOK, gin.H{
 		"data": gin.H{
@@ -1119,8 +1271,51 @@ func (h *DistributedVoteHandler) GetVotingStatistics(c *gin.Context) {
 			"attachments_with_votes":    len(attachmentVotes),
 			"unique_voters":             len(participantVotes),
 			"participant_voting_status": participantVotingStatus(assignments),
+			"conflicts_declared":        len(conflicts),
+			"conflicts_by_proposal":     conflictsByProposal(conflicts),
 		},
 	})
+}
+
+// conflictsByProposal counts the declared conflicts of interest per proposal and reason, most
+// declared first (VOT-17). It never says who declared them (DEC-52).
+func conflictsByProposal(conflicts []*vote.ConflictDeclaration) []gin.H {
+	type counts struct{ total, institutional, personal int }
+	byProposal := make(map[uuid.UUID]*counts)
+	for _, c := range conflicts {
+		n, ok := byProposal[c.AttachmentID]
+		if !ok {
+			n = &counts{}
+			byProposal[c.AttachmentID] = n
+		}
+		n.total++
+		if c.Reason == vote.ConflictReasonInstitutional {
+			n.institutional++
+		} else {
+			n.personal++
+		}
+	}
+	ids := make([]uuid.UUID, 0, len(byProposal))
+	for id := range byProposal {
+		ids = append(ids, id)
+	}
+	sort.Slice(ids, func(i, j int) bool {
+		if a, b := byProposal[ids[i]].total, byProposal[ids[j]].total; a != b {
+			return a > b
+		}
+		return ids[i].String() < ids[j].String()
+	})
+	out := make([]gin.H, 0, len(ids))
+	for _, id := range ids {
+		n := byProposal[id]
+		out = append(out, gin.H{
+			"attachment_id": id.String(),
+			"count":         n.total,
+			"institutional": n.institutional,
+			"personal":      n.personal,
+		})
+	}
+	return out
 }
 
 // Helper function to get participant voting status

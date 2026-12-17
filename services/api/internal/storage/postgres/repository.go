@@ -106,6 +106,11 @@ type VoteRepository interface {
 	GetAssignmentsByParticipantAndEventIDs(participantID string, eventIDs []string) ([]*vote.Assignment, error)
 	UpdateAssignment(assignment *vote.Assignment) error
 	ReplaceAssignmentVotes(assignmentID string, votes []*vote.Vote) (replaced bool, err error)
+
+	// Conflicts of interest (VOT-15)
+	DeclareConflict(eventID, participantID, attachmentID uuid.UUID, reason string) (*ConflictOutcome, error)
+	GetConflictsByEventID(eventID string) ([]*vote.ConflictDeclaration, error)
+	CountConflictsByAssignment(assignmentID uuid.UUID) (int, error)
 }
 
 // VotingConfigurationRepository define los métodos para interactuar con configuraciones de votación

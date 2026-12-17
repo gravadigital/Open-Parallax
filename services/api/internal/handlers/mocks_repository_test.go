@@ -655,6 +655,50 @@ type mockVoteRepository struct {
 	replaceCalls           []replaceVotesCall
 	batchCalls             []batchCall // calls to GetAssignmentsByParticipantAndEventIDs
 	batchErr               error
+	conflicts              []*vote.ConflictDeclaration
+	conflictsErr           error
+	declareOutcome         *postgres.ConflictOutcome
+	declareErr             error
+	declareCalls           []declareCall
+}
+
+type declareCall struct {
+	eventID, participantID, attachmentID uuid.UUID
+	reason                               string
+}
+
+func (m *mockVoteRepository) DeclareConflict(eventID, participantID, attachmentID uuid.UUID, reason string) (*postgres.ConflictOutcome, error) {
+	m.declareCalls = append(m.declareCalls, declareCall{eventID, participantID, attachmentID, reason})
+	if m.declareErr != nil {
+		return nil, m.declareErr
+	}
+	return m.declareOutcome, nil
+}
+
+func (m *mockVoteRepository) GetConflictsByEventID(eventID string) ([]*vote.ConflictDeclaration, error) {
+	if m.conflictsErr != nil {
+		return nil, m.conflictsErr
+	}
+	var out []*vote.ConflictDeclaration
+	for _, c := range m.conflicts {
+		if c.EventID.String() == eventID {
+			out = append(out, c)
+		}
+	}
+	return out, nil
+}
+
+func (m *mockVoteRepository) CountConflictsByAssignment(assignmentID uuid.UUID) (int, error) {
+	if m.conflictsErr != nil {
+		return 0, m.conflictsErr
+	}
+	n := 0
+	for _, c := range m.conflicts {
+		if c.AssignmentID == assignmentID {
+			n++
+		}
+	}
+	return n, nil
 }
 
 type replaceVotesCall struct {

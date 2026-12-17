@@ -1040,6 +1040,7 @@ func TestGetVotingStatistics_DoesNotReportEvaluatorQuality(t *testing.T) {
 		assert.ElementsMatch(t, []string{
 			"event_id", "total_votes", "total_assignments", "completed_assignments", "completion_rate",
 			"attachments_with_votes", "unique_voters", "participant_voting_status",
+			"conflicts_declared", "conflicts_by_proposal",
 		}, keys)
 		assert.EqualValues(t, 3, data["total_assignments"])
 		assert.EqualValues(t, 2, data["completed_assignments"])
@@ -1407,6 +1408,7 @@ func setupAnonymityScenario(s *testHandlerSet, e *event.Event) anonymityScenario
 	}
 	assignment := vote.NewAssignment(e.ID, users[0].ID, []uuid.UUID{atts[1].ID, atts[2].ID})
 	s.voteRepo.assignments[assignment.ID.String()] = assignment
+	s.configRepo.byEvent[e.ID.String()] = vote.NewVotingConfiguration(e.ID, 2)
 	return anonymityScenario{e: e, p: users, a: atts, assignment: assignment}
 }
 
@@ -1426,7 +1428,9 @@ func TestGetParticipantAssignment_ReturnsAnonymousPayload(t *testing.T) {
 	assert.Equal(t, sc.p[0].ID.String(), resp["participant_id"])
 
 	a := resp["assignment"].(map[string]interface{})
-	assert.ElementsMatch(t, []string{"id", "event_id", "is_completed", "completed_at", "attachments"}, keys(a))
+	assert.ElementsMatch(t, []string{"id", "event_id", "is_completed", "completed_at", "attachments", "conflicts_declared", "conflict_limit"}, keys(a))
+	assert.EqualValues(t, 0, a["conflicts_declared"], "VOT-06: how many conflicts the evaluator declared")
+	assert.EqualValues(t, 1, a["conflict_limit"], "VOT-06: and how many they may declare, max(1, ⌊2/4⌋)")
 	assert.Equal(t, sc.assignment.ID.String(), a["id"])
 	assert.Equal(t, false, a["is_completed"])
 	assert.Nil(t, a["completed_at"])

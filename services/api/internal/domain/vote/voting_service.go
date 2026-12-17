@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"math/big"
 	"math/rand"
 	"sort"
 	"time"
@@ -149,51 +150,67 @@ func regularAssignment(ownProposal []int, m int, rng *rand.Rand) [][]int {
 // calculate (DEC-12, RES-E6).
 var ErrNoCompletedRankings = errors.New("no evaluator completed their ranking")
 
-// tally is what a set of votes gives one proposal: its Borda points (m − position for each
-// vote), how many votes and the sum of the positions it received.
+// tally is what a set of votes gives one proposal: its MBC points (the sum, over its votes, of
+// (m′ − position) / (m′ − 1), with m′ the number of proposals the voter ranked), how many votes
+// and the sum of the positions it received.
+//
+// The points are an exact fraction: evaluators who declared a conflict of interest without a
+// replacement rank fewer proposals than m (DEC-51), so votes of different sub-list sizes add up
+// with different denominators, and equal scores must still tie exactly (DEC-43).
 type tally struct {
-	points, votes, positions int
+	points           *big.Rat
+	votes, positions int
 }
 
-func (t tally) add(v *Vote, m int) tally {
-	return tally{points: t.points + m - v.RankPosition, votes: t.votes + 1, positions: t.positions + v.RankPosition}
+// voteValue is what one vote gives its proposal: (m′ − position) / (m′ − 1), from 0 to 1, with m′
+// the size of the voter's sub-list (RES-02).
+func voteValue(v *Vote, size int) *big.Rat {
+	return big.NewRat(int64(size-v.RankPosition), int64(size-1))
 }
 
-func (t tally) remove(v *Vote, m int) tally {
-	return tally{points: t.points - (m - v.RankPosition), votes: t.votes - 1, positions: t.positions - v.RankPosition}
+func (t tally) total() *big.Rat {
+	if t.points == nil {
+		return new(big.Rat)
+	}
+	return t.points
 }
 
-// score is the MBC: the points over votes · (m − 1), from 0 to 1 (RES-02).
-func (t tally) score(m int) float64 {
+func (t tally) add(v *Vote, size int) tally {
+	return tally{points: new(big.Rat).Add(t.total(), voteValue(v, size)), votes: t.votes + 1, positions: t.positions + v.RankPosition}
+}
+
+func (t tally) remove(v *Vote, size int) tally {
+	return tally{points: new(big.Rat).Sub(t.total(), voteValue(v, size)), votes: t.votes - 1, positions: t.positions - v.RankPosition}
+}
+
+// score is the MBC: the points over the votes, from 0 to 1 (RES-02).
+func (t tally) score() float64 {
 	if t.votes == 0 {
 		return 0
 	}
-	return float64(t.points) / (float64(t.votes) * float64(m-1))
+	f, _ := new(big.Rat).Quo(t.total(), big.NewRat(int64(t.votes), 1)).Float64()
+	return f
 }
 
 // cmp compares the MBC of two proposals with votes exactly, as fractions: 1 if t scores higher,
 // -1 if lower, 0 on a tie. Comparing fractions makes equal scores tie even when they are not
 // round numbers (2/6 and 1/3), which comparing floats would not guarantee.
 func (t tally) cmp(o tally) int {
-	a, b := t.points*o.votes, o.points*t.votes
-	switch {
-	case a > b:
-		return 1
-	case a < b:
-		return -1
-	}
-	return 0
+	a := new(big.Rat).Mul(t.total(), big.NewRat(int64(o.votes), 1))
+	b := new(big.Rat).Mul(o.total(), big.NewRat(int64(t.votes), 1))
+	return a.Cmp(b)
 }
 
-// tallyVotes adds up the ballots of every evaluator not in skip.
-func tallyVotes(ballots map[uuid.UUID][]*Vote, m int, skip map[uuid.UUID]bool) map[uuid.UUID]tally {
+// tallyVotes adds up the ballots of every evaluator not in skip. sizes holds the number of
+// proposals each evaluator ranked, at least two.
+func tallyVotes(ballots map[uuid.UUID][]*Vote, sizes map[uuid.UUID]int, skip map[uuid.UUID]bool) map[uuid.UUID]tally {
 	out := make(map[uuid.UUID]tally)
 	for voter, ballot := range ballots {
 		if skip[voter] {
 			continue
 		}
 		for _, v := range ballot {
-			out[v.AttachmentID] = out[v.AttachmentID].add(v, m)
+			out[v.AttachmentID] = out[v.AttachmentID].add(v, sizes[voter])
 		}
 	}
 	return out
@@ -271,6 +288,18 @@ func (vs *VotingService) CalculateModifiedBordaCount(eventID uuid.UUID, config *
 		}
 	}
 
+	// Each evaluator's sub-list size m′: m, or fewer after a conflict of interest declared without
+	// a replacement (DEC-51). Her votes are worth (m′ − position) / (m′ − 1) (RES-02).
+	// An assignment never has fewer than two (DEC-51); one stored with fewer is scored with m, as
+	// before conflicts existed, since (m′ − position) / (m′ − 1) has no value for m′ = 1.
+	sizes := make(map[uuid.UUID]int, len(assignments))
+	for _, a := range assignments {
+		sizes[a.ParticipantID] = len(a.AttachmentIDs)
+		if sizes[a.ParticipantID] < 2 {
+			sizes[a.ParticipantID] = m
+		}
+	}
+
 	ballots := make(map[uuid.UUID][]*Vote)
 	for _, vote := range votes {
 		if nonEvaluators[vote.VoterID] {
@@ -280,13 +309,13 @@ func (vs *VotingService) CalculateModifiedBordaCount(eventID uuid.UUID, config *
 	}
 
 	// 1 and 2: the consensus, and each evaluator's Q against it without her own votes.
-	consensus := tallyVotes(ballots, m, nil)
+	consensus := tallyVotes(ballots, sizes, nil)
 	participantQualities := make(map[string]float64)
 	for _, a := range assignments {
 		if !a.IsCompleted {
 			continue
 		}
-		if q, ok := evaluatorQuality(a, ballots[a.ParticipantID], consensus, m); ok {
+		if q, ok := evaluatorQuality(a, ballots[a.ParticipantID], consensus); ok {
 			participantQualities[a.ParticipantID.String()] = q
 		}
 	}
@@ -298,7 +327,7 @@ func (vs *VotingService) CalculateModifiedBordaCount(eventID uuid.UUID, config *
 			discarded[a.ParticipantID] = true
 		}
 	}
-	final := tallyVotes(ballots, m, discarded)
+	final := tallyVotes(ballots, sizes, discarded)
 	for id, t := range consensus {
 		if final[id].votes == 0 {
 			final[id] = t
@@ -312,7 +341,7 @@ func (vs *VotingService) CalculateModifiedBordaCount(eventID uuid.UUID, config *
 			AttachmentID:  attachment.GetID(),
 			Filename:      attachment.GetOriginalName(),
 			ParticipantID: attachment.GetParticipantID(),
-			MBCScore:      t.score(m),
+			MBCScore:      t.score(),
 			VoteCount:     t.votes,
 			NonEvaluator:  nonEvaluators[attachment.GetParticipantID()],
 		}
@@ -411,7 +440,11 @@ func (vs *VotingService) CalculateModifiedBordaCount(eventID uuid.UUID, config *
 // ⌊m'²/2⌋ for the m' that count. With fewer than two there is nothing to measure: ok is false
 // and she has no Q, so she counts as neutral. ⌊m²/2⌋ is the largest possible deviation, reached
 // by ranking in exactly the reverse order, so Q spans [0, 1].
-func evaluatorQuality(a *Assignment, ballot []*Vote, consensus map[uuid.UUID]tally, m int) (quality float64, ok bool) {
+func evaluatorQuality(a *Assignment, ballot []*Vote, consensus map[uuid.UUID]tally) (quality float64, ok bool) {
+	size := len(a.AttachmentIDs)
+	if size < 2 {
+		return 0, false
+	}
 	assigned := make(map[uuid.UUID]bool, len(a.AttachmentIDs))
 	for _, id := range a.GetAttachmentUUIDs() {
 		assigned[id] = true
@@ -428,7 +461,7 @@ func evaluatorQuality(a *Assignment, ballot []*Vote, consensus map[uuid.UUID]tal
 		if !seen {
 			t = consensus[v.AttachmentID]
 		}
-		others[v.AttachmentID] = t.remove(v, m)
+		others[v.AttachmentID] = t.remove(v, size)
 		if prev, dup := own[v.AttachmentID]; !dup || v.RankPosition < prev.RankPosition {
 			own[v.AttachmentID] = v
 		}

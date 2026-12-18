@@ -46,6 +46,8 @@ type EventRepository interface {
 type UserRepository interface {
 	Create(user *participant.User) error
 	GetByID(id string) (*participant.User, error)
+	// GetByIDs reads the accounts of ids in one query; an id without an account is left out.
+	GetByIDs(ids []uuid.UUID) ([]*participant.User, error)
 	GetByEmail(email string) (*participant.User, error)
 	GetByGoogleID(googleID string) (*participant.User, error)
 	// LinkGoogleIdentity links googleID to the account and removes its password in one write, only

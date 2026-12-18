@@ -6,6 +6,8 @@ export const listItem = (over: Partial<EventListItem> = {}): EventListItem => ({
   description: 'Diseña el afiche del festival',
   stage: 'participation',
   author_id: 'u-9',
+  organizer: 'Club de Diseño',
+  category: 'arts',
   max_participants: 20,
   participants_count: 12,
   participant_ids: [],

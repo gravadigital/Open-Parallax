@@ -2,7 +2,7 @@ openapi: 3.0.3
 
 info:
   title: OpenParallax API
-  version: 1.25.0
+  version: 1.26.0
   description: |
     API de OpenParallax, plataforma de asignación de recursos escasos por revisión distribuida entre pares.
 
@@ -670,7 +670,7 @@ paths:
     get:
       operationId: listUserEvents
       x-requirements: [EXP-04, EXP-09]
-      x-origin: '#156'
+      x-origin: '#782'
       tags: [event]
       summary: Eventos del usuario (participa y, con scope=all, organiza)
       description: |
@@ -720,7 +720,8 @@ paths:
                         start_date: { type: string, format: date-time }
                         date: { type: string, format: date-time, description: Duplicado de start_date }
                         end_date: { type: string, format: date-time }
-                        organizer: { type: string }
+                        organizer: { type: string, description: 'Si el evento no define organizador, cae al nombre del autor (EXP-02); los nombres de los autores se leen en una sola consulta' }
+                        category: { $ref: '#/components/schemas/Category' }
                         author_id: { type: string, format: uuid }
                         creator_id: { type: string, format: uuid, description: Duplicado de author_id }
                         created_at: { type: string, format: date-time }
@@ -765,17 +766,18 @@ paths:
     get:
       operationId: listEvents
       x-requirements: [EXP-01]
-      x-origin: '#156'
+      x-origin: '#782'
       tags: [event]
       summary: Listar eventos
       description: |
         Paginación **en memoria**: trae todos los eventos y pagina después, con una consulta
-        de participantes por evento (N+1).
+        de participantes por evento (N+1). El `organizer` de cada evento sin organizador indicado es
+        el nombre de su autor; esos nombres se leen en una sola consulta por página (#782).
 
         **Nunca devuelve eventos en `creation` ni privados** (tampoco a su autor ni a un `admin`,
         EXP-01); `stage=creation` → `data: []`. Los conteos por etapa tampoco los cuentan.
-        `stage_counts` se calcula sobre el conjunto filtrado por `q`, antes de filtrar por
-        `stage` y de paginar, y siempre trae las tres claves (`participation`, `voting`,
+        `stage_counts` se calcula sobre el conjunto filtrado por `q` y por `category`, antes de
+        filtrar por `stage` y de paginar, y siempre trae las tres claves (`participation`, `voting`,
         `results`), aunque valgan 0. `q` ignora los espacios de los extremos; en blanco no filtra.
       security: []
       parameters:
@@ -794,6 +796,10 @@ paths:
           in: query
           schema: { type: string }
           description: 'Búsqueda case-insensitive por `name` o por el `organizer` guardado (no por el nombre del autor)'
+        - name: category
+          in: query
+          schema: { $ref: '#/components/schemas/Category' }
+          description: 'Solo los eventos de esa categoría (EXP-01, #782); sin el parámetro, todas'
       responses:
         '200':
           description: Lista paginada
@@ -816,16 +822,17 @@ paths:
                     type: object
                     properties:
                       stage: { type: string }
+                      category: { type: string }
                   stage_counts:
                     type: object
-                    description: 'Cantidad de eventos de cada etapa pública, con la búsqueda aplicada'
+                    description: 'Cantidad de eventos de cada etapa pública, con la búsqueda y la categoría aplicadas'
                     properties:
                       participation: { type: integer }
                       voting: { type: integer }
                       results: { type: integer }
         '400':
-          x-failure: [EXP-E1]
-          description: '`INVALID_STAGE_FILTER` — incluye `valid_stages`'
+          x-failure: [EXP-E1, EXP-E6]
+          description: '`INVALID_STAGE_FILTER` — incluye `valid_stages`; `INVALID_CATEGORY_FILTER` — incluye `valid_categories`'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '500':
           x-failure: [EXP-E5]
@@ -835,7 +842,7 @@ paths:
     post:
       operationId: createEvent
       x-requirements: [EVE-01, EVE-03, EVE-04, EVE-16]
-      x-origin: '#156'
+      x-origin: '#782'
       tags: [event]
       summary: Crear evento
       description: |
@@ -867,6 +874,7 @@ paths:
                   default: 20
                   nullable: true
                 cover_color: { $ref: '#/components/schemas/CoverColor' }
+                category: { $ref: '#/components/schemas/Category', description: '`other` si no viene o es null; una cadena vacía, como cualquier valor fuera de la lista, responde `400 INVALID_CATEGORY` (EVE-E29)' }
                 visibility: { $ref: '#/components/schemas/Visibility' }
       responses:
         '201':
@@ -890,18 +898,19 @@ paths:
                       stage: { $ref: '#/components/schemas/Stage' }
                       author_id: { type: string, format: uuid }
                       cover_color: { $ref: '#/components/schemas/CoverColor' }
+                      category: { $ref: '#/components/schemas/Category' }
                       visibility: { $ref: '#/components/schemas/Visibility' }
                       invitation_code: { type: string, description: 'Solo en un evento privado: el código de su enlace de invitación (EVE-16)' }
                       created_at: { type: string, format: date-time }
                   message: { type: string, example: Event created successfully }
                   code: { type: string, example: EVENT_CREATED }
         '400':
-          x-failure: [EVE-E1, EVE-E2, EVE-E3, EVE-E4, EVE-E5, EVE-E6]
+          x-failure: [EVE-E1, EVE-E2, EVE-E3, EVE-E4, EVE-E5, EVE-E6, EVE-E29]
           description: |
             `INVALID_PAYLOAD`, `INVALID_START_DATE`, `INVALID_END_DATE`, `PAST_START_DATE`,
             `INVALID_DATE_RANGE`, `DURATION_TOO_SHORT`, `DURATION_TOO_LONG`,
             `INVALID_MAX_PARTICIPANTS`, `MAX_PARTICIPANTS_LIMIT_EXCEEDED`, `VALIDATION_FAILED`,
-            `INVALID_COVER_COLOR`; `INVALID_PAYLOAD` también con una `visibility` que no es
+            `INVALID_COVER_COLOR`, `INVALID_CATEGORY` (+ `details` con las categorías válidas); `INVALID_PAYLOAD` también con una `visibility` que no es
             `public` ni `private`
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '401':
@@ -968,7 +977,7 @@ paths:
     patch:
       operationId: updateEvent
       x-requirements: [EVE-05, EVE-13, GAR-12, EVE-E25]
-      x-origin: '#156'
+      x-origin: '#782'
       tags: [event]
       summary: Editar datos del evento
       description: |
@@ -978,7 +987,8 @@ paths:
         (EVE-E25, DEC-55).
 
         Si el body trae **solo** `cover_color`, se acepta en cualquier etapa y
-        aunque el evento esté pausado o cancelado. Con cualquier otro campo rige la regla de etapa.
+        aunque el evento esté pausado o cancelado. Con cualquier otro campo, `category` incluida
+        (DEC-65), rige la regla de etapa.
 
         **Cupo e inscripciones simultáneas (GAR-12):** la escritura bloquea la fila del evento
         (`FOR UPDATE`) y, con un `max_participants` nuevo, vuelve a contar ahí los inscritos: una
@@ -1005,6 +1015,7 @@ paths:
                 organizer: { type: string, maxLength: 200 }
                 max_participants: { type: integer, minimum: 1, maximum: 100, description: 'No puede ser menor a los inscritos' }
                 cover_color: { $ref: '#/components/schemas/CoverColor' }
+                category: { $ref: '#/components/schemas/Category' }
       responses:
         '200':
           description: Evento actualizado
@@ -1017,8 +1028,8 @@ paths:
                   message: { type: string }
                   code: { type: string, example: EVENT_UPDATED }
         '400':
-          x-failure: [EVE-E1, EVE-E6, EVE-E10, EVE-E25]
-          description: '`INVALID_PAYLOAD`, `MAX_PARTICIPANTS_BELOW_REGISTERED` (+ `current_count`), `INVALID_COVER_COLOR`, `VISIBILITY_NOT_EDITABLE` (+ `details`), `BAD_REQUEST` (id con formato inválido, del middleware de permisos)'
+          x-failure: [EVE-E1, EVE-E6, EVE-E10, EVE-E25, EVE-E29]
+          description: '`INVALID_PAYLOAD`, `MAX_PARTICIPANTS_BELOW_REGISTERED` (+ `current_count`), `INVALID_COVER_COLOR`, `INVALID_CATEGORY`, `VISIBILITY_NOT_EDITABLE` (+ `details`), `BAD_REQUEST` (id con formato inválido, del middleware de permisos)'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '401':
           $ref: '#/components/responses/MiddlewareUnauthorized'
@@ -3300,6 +3311,16 @@ components:
         pasteles; los hex viven en `services/web/src/styles/tokens.css` y la API solo
         guarda el identificador. Renombrar o quitar un valor es un cambio incompatible.
 
+    Category:
+      type: string
+      enum: [science, technology, health, education, arts, environment, business, society, engineering, other]
+      default: other
+      description: |
+        Categoría del evento (DEC-64): lista cerrada de 10, cada una con su ícono y su color en la
+        web; convive con el color de portada. Los eventos anteriores a #782 quedan en `other`.
+        Renombrar o quitar un valor es un cambio incompatible.
+      x-origin: '#782'
+
     Stage:
       type: string
       enum: [creation, participation, voting, results]
@@ -3338,6 +3359,10 @@ components:
         end_date: { type: string, format: date }
         stage: { $ref: '#/components/schemas/Stage' }
         author_id: { type: string, format: uuid }
+        organizer:
+          type: string
+          description: Si el evento no define organizador, cae al nombre del autor (EXP-02)
+        category: { $ref: '#/components/schemas/Category' }
         max_participants: { type: integer, nullable: true }
         participation_estimated_end_date: { type: string, format: date, nullable: true }
         voting_estimated_end_date: { type: string, format: date, nullable: true }
@@ -3357,9 +3382,6 @@ components:
         - $ref: '#/components/schemas/EventListItem'
         - type: object
           properties:
-            organizer:
-              type: string
-              description: Si el evento no define organizador, cae al nombre del autor
             attachment_count: { type: integer }
             invitation_code:
               type: string

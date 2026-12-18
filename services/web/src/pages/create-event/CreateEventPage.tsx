@@ -5,6 +5,8 @@ import { Button, Callout, ColorSwatchPicker, Dialog, NumberStepper, TextField } 
 import { CheckIcon } from '../../components/ui/icons/Icons';
 import { useAuth } from '../../context/AuthContext';
 import { useCoverColorNames } from '../../hooks/useCoverColorNames';
+import { useCategoryNames } from '../../hooks/useCategoryNames';
+import CategoryPicker from '../../components/events/category-picker/CategoryPicker';
 import { ApiError } from '../../config/api';
 import {
   EMPTY_EVENT_FORM,
@@ -17,7 +19,7 @@ import {
   toEventInput,
   validateEventForm,
 } from '../../domain';
-import { DEFAULT_COVER_COLOR, isCoverColor } from '../../domain';
+import { DEFAULT_COVER_COLOR, isCoverColor, toCategory } from '../../domain';
 import type { CoverColorId, EventFormField, EventFormValues, FieldErrors } from '../../domain';
 import { scopedMessageKeyForError, useT } from '../../i18n';
 import type { TranslationKey } from '../../i18n';
@@ -91,6 +93,7 @@ const CreateEventPage: React.FC = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
   const coverColorNames = useCoverColorNames();
+  const categoryNames = useCategoryNames();
 
   const [step, setStep] = useState<Step>(1);
   const [values, setValues] = useState<EventFormValues>(EMPTY_EVENT_FORM);
@@ -145,6 +148,7 @@ const CreateEventPage: React.FC = () => {
           const restored = { ...EMPTY_EVENT_FORM, ...parsed.values };
           // Un borrador de antes del color, o con un valor que ya no es de la paleta, vuelve al default.
           if (!isCoverColor(restored.coverColor)) restored.coverColor = DEFAULT_COVER_COLOR;
+          restored.category = toCategory(restored.category);
           const restoredVisibility: EventVisibility = parsed.visibility === 'private' ? 'private' : 'public';
           setValues(restored);
           setVisibility(restoredVisibility);
@@ -296,6 +300,7 @@ const CreateEventPage: React.FC = () => {
             values.organizer.trim() ||
             t('createEvent.review.organizerFallback', { name: user?.name ?? '' }),
         },
+        { label: t('createEvent.review.category'), value: categoryNames[values.category] },
         { label: t('createEvent.review.coverColor'), value: coverColorNames[values.coverColor] },
         { label: t('createEvent.review.visibility'), value: t(`createEvent.visibility.${visibility}` as const) },
       ],
@@ -456,6 +461,12 @@ const CreateEventPage: React.FC = () => {
                   maxLength={EVENT_ORGANIZER_MAX}
                   value={values.organizer}
                   onChange={handleChange}
+                />
+                <CategoryPicker
+                  value={values.category}
+                  label={t('category.label')}
+                  help={t('category.help')}
+                  onChange={(category) => setValues((prev) => ({ ...prev, category }))}
                 />
                 <ColorSwatchPicker
                   value={values.coverColor}

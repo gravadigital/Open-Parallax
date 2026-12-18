@@ -1,37 +1,308 @@
-.ev-events-table__event {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-stack-sm);
-  min-width: 0;
+/* La fila de los listados de eventos (EXP-11, EXP-12), según la propuesta visual.
+   Escritorio: tabla en una tarjeta. Teléfono: cada fila es una tarjeta. */
+
+.ev-events-table .ui-data-table {
+  background: transparent;
+  border: 0;
+  font: var(--type-body);
 }
 
+/* ---------- Celda del evento ---------- */
+.ev-events-table__event {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  min-width: 0;
+}
+.ev-events-table__text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+  padding-top: 1px;
+}
 .ev-events-table__name {
-  font: var(--type-ui);
-  font-weight: 700;
+  font-family: var(--ref-font-family-base);
+  font-size: var(--ref-font-size-lg);
+  font-weight: var(--ref-font-weight-bold);
+  line-height: var(--ref-font-leading-snug);
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+.ev-events-table__private {
+  display: flex;
+  margin: 2px 0;
+}
+.ev-events-table__meta {
+  font-size: var(--ref-font-size-sm);
+  line-height: var(--ref-font-leading-normal);
+  color: var(--text-muted);
+}
+.ev-events-table__category {
+  font-weight: var(--ref-font-weight-semibold);
+}
+
+/* ---------- Etapa ---------- */
+.ev-events-table__stage {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+.ev-events-table__status {
+  font: var(--type-caption);
+  color: var(--text-secondary);
+}
+
+/* ---------- Participantes (también en la tarjeta) ---------- */
+.ev-capacity {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ev-capacity__figure {
+  font-size: var(--ref-font-size-md);
+  color: var(--text-primary);
+}
+.ev-capacity__count {
+  font-weight: var(--ref-font-weight-bold);
+}
+.ev-capacity__max {
+  color: var(--text-muted);
+}
+.ev-capacity--stacked .ev-capacity__bar {
+  width: 96px;
+}
+.ev-capacity__label--phone {
+  display: none;
+}
+.ev-capacity__bar .ui-progress-bar__track--sm {
+  height: 6px;
+}
+.ev-capacity__bar .ui-progress-bar__track {
+  background: var(--border-subtle);
+}
+.ev-capacity__bar--done .ui-progress-bar__fill {
+  background: var(--border-strong);
+}
+.ev-capacity__row {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--ref-space-ms);
+  font-size: var(--ref-font-size-xs);
+}
+.ev-capacity__label {
+  color: var(--text-muted);
+}
+.ev-capacity--labelled .ev-capacity__figure {
+  font-size: var(--ref-font-size-xs);
+  font-weight: var(--ref-font-weight-bold);
+}
+.ev-capacity--labelled .ev-capacity__max {
   color: var(--text-primary);
 }
 
-.ev-events-table__private {
+/* ---------- Cierre (también en la tarjeta) ---------- */
+.ev-deadline {
+  font-size: var(--ref-font-size-sm);
+  color: var(--text-primary);
+}
+.ev-deadline--stacked {
   display: flex;
+  flex-direction: column;
+}
+.ev-deadline__label {
+  color: var(--text-muted);
+}
+.ev-deadline--stacked .ev-deadline__label {
+  font-size: var(--ref-font-size-xs);
+  white-space: nowrap;
+}
+.ev-deadline__date {
+  font-weight: var(--ref-font-weight-bold);
 }
 
-.ev-events-table__desc {
-  font: var(--type-caption);
-  color: var(--text-secondary);
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
+/* ---------- Acción ---------- */
+.ev-events-table .ui-data-table__cell--action .ui-button {
+  min-height: 36px;
+  padding: 7px 14px;
+  font-size: var(--ref-font-size-sm);
+  font-weight: var(--ref-font-weight-semibold);
+}
+.ev-events-table .ui-data-table__cell--action .ui-button--secondary {
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+.ev-events-table .ui-data-table__cell--action .ui-button--secondary:hover {
+  color: var(--text-action);
+  border-color: var(--event-list-card-border-hover);
 }
 
-/* En la tarjeta apilada de mobile la fecha lleva su etiqueta delante;
-   en la tabla de desktop ya la da la cabecera de columna. */
-.ev-events-table__created-label {
-  display: inline;
+/* ---------- Última fila de la tarjeta ---------- */
+.ev-events-table__footer {
+  padding: 18px 22px;
+  border-top: 1px solid var(--event-list-divider);
+}
+@media (max-width: 767px) {
+  .ev-events-table__footer {
+    padding: var(--ref-space-ms) 0 0;
+    border-top: 0;
+  }
 }
 
-@media (min-width: 768px) {
-  .ev-events-table__created-label {
+/* ---------- Teléfono: una tarjeta por fila ---------- */
+@media (max-width: 767px) {
+  .ev-events-table .ui-data-table tbody {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ref-space-ms);
+  }
+  .ev-events-table .ui-data-table__row {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 20px 22px 22px;
+    background: var(--bg-surface);
+    border: 1px solid var(--event-list-card-border);
+    border-radius: var(--radius-surface);
+  }
+  .ev-events-table .ui-data-table__cell {
+    padding: 0;
+  }
+  .ev-events-table .ui-data-table__cell::before {
     display: none;
+  }
+  .ev-events-table .ev-capacity--stacked {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: baseline;
+  }
+  .ev-events-table .ev-capacity--stacked .ev-capacity__label--phone {
+    display: inline;
+    font-size: var(--ref-font-size-xs);
+  }
+  .ev-events-table .ev-capacity--stacked .ev-capacity__figure {
+    font-size: var(--ref-font-size-xs);
+    font-weight: var(--ref-font-weight-bold);
+  }
+  .ev-events-table .ev-capacity--stacked .ev-capacity__max {
+    color: var(--text-primary);
+  }
+  .ev-events-table .ev-capacity--stacked .ev-capacity__bar {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+  .ev-events-table .ui-data-table__cell:nth-child(4):not(:empty) {
+    padding-top: 14px;
+    border-top: 1px solid var(--event-list-divider);
+  }
+  .ev-events-table .ev-deadline--stacked {
+    display: inline;
+  }
+  .ev-events-table .ev-deadline--stacked .ev-deadline__label {
+    font-size: var(--ref-font-size-sm);
+  }
+  .ev-events-table .ev-events-table__stage {
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+}
+
+/* ---------- Escritorio: la tabla en una tarjeta ---------- */
+@media (min-width: 768px) {
+  .ev-events-table {
+    position: relative;
+    overflow-x: auto;
+    background: var(--bg-surface);
+    border: 1px solid var(--event-list-card-border);
+    border-radius: var(--radius-surface);
+  }
+  .ev-events-table .ui-data-table {
+    width: 100%;
+  }
+  .ev-events-table .ui-data-table__th {
+    padding: 14px 20px;
+    font-size: 0.71875rem;
+    letter-spacing: 0.1em;
+    color: var(--text-muted);
+    border-bottom: 1px solid var(--border-default);
+  }
+  .ev-events-table .ui-data-table__row {
+    height: auto;
+  }
+  .ev-events-table .ui-data-table__row:hover {
+    background: var(--bg-surface-subtle);
+  }
+  .ev-events-table .ui-data-table__cell {
+    padding: 18px 20px;
+    border-top: 0;
+    border-bottom: 1px solid var(--event-list-divider);
+  }
+  .ev-events-table .ui-data-table__row:last-child .ui-data-table__cell {
+    border-bottom: 0;
+  }
+  .ev-events-table .ui-data-table__cell:first-child {
+    min-width: 240px;
+  }
+}
+
+/* ---------- Tableta: la fila en dos líneas, para que entre en la tarjeta ----------
+   Arriba el evento; abajo la etapa, los participantes, el cierre y la acción. */
+@media (min-width: 768px) and (max-width: 1199px) {
+  .ev-events-table .ui-data-table,
+  .ev-events-table .ui-data-table tbody {
+    display: block;
+  }
+  .ev-events-table .ui-data-table__head {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+  }
+  .ev-events-table .ui-data-table__row {
+    display: grid;
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1fr) auto;
+    grid-template-areas:
+      'event event event event'
+      'stage participants date action';
+    align-items: center;
+    column-gap: var(--ref-space-md);
+    row-gap: 14px;
+    padding: 18px 20px;
+    border-bottom: 1px solid var(--event-list-divider);
+  }
+  .ev-events-table .ui-data-table__row:last-child {
+    border-bottom: 0;
+  }
+  .ev-events-table .ui-data-table__cell,
+  .ev-events-table .ui-data-table__cell:first-child {
+    display: block;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+  }
+  .ev-events-table .ui-data-table__cell:nth-child(1) {
+    grid-area: event;
+  }
+  .ev-events-table .ui-data-table__cell:nth-child(2) {
+    grid-area: stage;
+  }
+  .ev-events-table .ui-data-table__cell:nth-child(3) {
+    grid-area: participants;
+  }
+  .ev-events-table .ui-data-table__cell:nth-child(4) {
+    grid-area: date;
+  }
+  .ev-events-table .ui-data-table__cell--action {
+    grid-area: action;
+  }
+  .ev-events-table .ev-capacity--stacked .ev-capacity__label--phone {
+    display: inline;
+    margin-right: var(--ref-space-xs);
+    font-size: var(--ref-font-size-xs);
+    color: var(--text-muted);
   }
 }

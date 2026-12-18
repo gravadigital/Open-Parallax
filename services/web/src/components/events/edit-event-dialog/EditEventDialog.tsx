@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Callout, ColorSwatchPicker, Dialog, NumberStepper, TextField } from '../../ui';
+import CategoryPicker from '../category-picker/CategoryPicker';
 import { ApiError } from '../../../config/api';
 import {
   EVENT_CAPACITY_DEFAULT,
@@ -35,6 +36,7 @@ const initialValues = (event: Event): EventFormValues => ({
   organizer: event.organizer ?? '',
   maxParticipants: event.max_participants ?? EVENT_CAPACITY_DEFAULT,
   coverColor: event.cover_color,
+  category: event.category,
 });
 
 const EditEventDialog: React.FC<EditEventDialogProps> = ({ open, event, onClose, onSaved }) => {
@@ -241,6 +243,12 @@ const EditEventDialog: React.FC<EditEventDialogProps> = ({ open, event, onClose,
                   />
                 </div>
               </div>
+              <CategoryPicker
+                value={values.category}
+                label={t('category.label')}
+                help={t('category.help')}
+                onChange={(category) => setValues((prev) => ({ ...prev, category }))}
+              />
             </>
           )}
           {colorOnly && <Callout tone="info">{t(colorOnlyNoticeKey)}</Callout>}

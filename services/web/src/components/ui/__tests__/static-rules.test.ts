@@ -7,7 +7,7 @@ const ROOTS = [
   path.join(COMPONENTS, 'layout'),
   path.join(COMPONENTS, 'auth'),
   path.join(COMPONENTS, 'voting'),
-  ...['event-hero', 'stage-timeline', 'next-step-card', 'progress-checklist', 'pending-card', 'events-table', 'event-preview', 'edit-event-dialog', 'share-dialog', 'participants-table', 'open-registration-dialog', 'open-voting-dialog', 'publish-results-dialog', 'reminder-dialog', 'edit-deadline-dialog', 'invitations-section'].map((d) =>
+  ...['event-hero', 'stage-timeline', 'next-step-card', 'progress-checklist', 'pending-list', 'events-table', 'event-card', 'event-collection', 'event-stage-pill', 'category-icon', 'category-picker', 'event-preview', 'edit-event-dialog', 'share-dialog', 'participants-table', 'open-registration-dialog', 'open-voting-dialog', 'publish-results-dialog', 'reminder-dialog', 'edit-deadline-dialog', 'invitations-section'].map((d) =>
     path.join(COMPONENTS, 'events', d)
   ),
   path.join(COMPONENTS, 'notifications'),

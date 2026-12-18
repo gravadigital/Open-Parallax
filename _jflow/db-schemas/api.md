@@ -114,6 +114,7 @@ Table events {
   participation_estimated_end_date date [note: 'cierre estimado de Participación']
   voting_estimated_end_date date [note: 'cierre estimado de Votación']
   cover_color varchar(32) [not null, default: 'lavender', note: 'color de portada']
+  category varchar(32) [not null, default: 'other', note: 'categoría del evento (DEC-64, #782)']
   visibility event_visibility [not null, default: 'public', note: 'visibilidad']
   invitation_code varchar(64) [unique, note: 'código de invitación (solo privados, DEC-T16)']
   created_at timestamptz
@@ -338,6 +339,9 @@ Migration 039 (#779) adds the enum `quality_level` and `voting_configurations.qu
 rows with 0.70 and 0.45; the rest stay without a level and keep their thresholds, and no stored result changes
 (779-AC-01). `valid_quality_thresholds` stays.
 
+Migration 040 (#782) adds `events.category` (`other` by default, also for every existing event) and its CHECK
+`valid_category`.
+
 ## Constraints DBML does not express
 
 | Name | Table | Type | Definition | Guarantee |
@@ -345,6 +349,7 @@ rows with 0.70 and 0.45; the rest stay without a level and keep their thresholds
 | `valid_email` | users | check | `email ~* '^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$'` | — |
 | `valid_event_dates` | events | check | `end_date >= start_date` | GAR-09 |
 | `valid_cover_color` | events | check | `cover_color` en la paleta de 16 | — |
+| `valid_category` | events | check | `category` en la lista de 10 categorías (#782) | — |
 | `chk_events_invitation_code_private` | events | check | `(visibility = 'private') = (invitation_code IS NOT NULL)`: un evento privado tiene código y uno público no | — |
 | `chk_event_invitations_email_lower` | event_invitations | check | `email = lower(email)` | — |
 | `trg_validate_event_invitation` | event_invitations | trigger | `validate_event_invitation()`: solo un evento privado tiene invitaciones | — |

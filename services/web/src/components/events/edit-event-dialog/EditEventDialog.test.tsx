@@ -14,6 +14,7 @@ const apiErr = (status: number, code: string, extra: Record<string, unknown> = {
 
 const baseEvent: Event = {
   cover_color: 'lavender',
+  category: 'other',
   id: 'e-1',
   title: 'Concurso de afiches',
   description: 'Diseña el afiche del festival',
@@ -300,5 +301,23 @@ describe('EditEventDialog — color de portada (S-021)', () => {
     expect(onClose).not.toHaveBeenCalled();
     expect(onSaved).not.toHaveBeenCalled();
     expect(screen.getByRole('dialog', { name: 'Cambiar color de portada' })).toBeInTheDocument();
+  });
+});
+
+describe('EditEventDialog — categoría (#782)', () => {
+  it('[EVE-05] in creation or participation the author changes the category and only that field is sent', async () => {
+    updateEvent.mockResolvedValue({ ...baseEvent, category: 'science' });
+    const { onSaved } = setup({ ...baseEvent, category: 'health' });
+    const group = screen.getByRole('group', { name: 'Categoría' });
+    expect(within(group).getByRole('button', { name: 'Salud' })).toHaveAttribute('aria-pressed', 'true');
+    userEvent.click(within(group).getByRole('button', { name: 'Ciencia e investigación' }));
+    save();
+    await waitFor(() => expect(updateEvent).toHaveBeenCalledWith('e-1', { category: 'science' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  });
+
+  it('[EVE-E9][EVE-15] in voting, results or cancelled the dialog only changes the cover color: there is no category', () => {
+    setup({ ...baseEvent, stage: 'voting' });
+    expect(screen.queryByRole('group', { name: 'Categoría' })).toBeNull();
   });
 });

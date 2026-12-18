@@ -180,7 +180,7 @@ func TestGetUserEvents_WithoutScopeKeepsHistoricalShape(t *testing.T) {
 
 			data := body["data"].([]interface{})
 			require.Len(t, data, 3)
-			want := []string{"author_id", "created_at", "creator_id", "date", "description", "end_date", "id", "name", "organizer", "stage", "start_date", "title", "updated_at"}
+			want := []string{"author_id", "category", "created_at", "creator_id", "date", "description", "end_date", "id", "name", "organizer", "stage", "start_date", "title", "updated_at"}
 			for _, item := range data {
 				var keys []string
 				for k := range item.(map[string]interface{}) {

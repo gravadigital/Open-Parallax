@@ -173,6 +173,25 @@ describe('CreateEventPage — pasos', () => {
   });
 });
 
+describe('CreateEventPage — categoría (#782)', () => {
+  it('[EVE-02] the first step asks for the category among the 10, with «Otra» chosen, and the review shows it', async () => {
+    createEvent.mockResolvedValue({ id: 'e-9' });
+    renderPage();
+    const group = screen.getByRole('group', { name: 'Categoría' });
+    const chips = within(group).getAllByRole('button');
+    expect(chips).toHaveLength(10);
+    expect(within(group).getByRole('button', { name: 'Otra' })).toHaveAttribute('aria-pressed', 'true');
+    userEvent.click(within(group).getByRole('button', { name: 'Ciencia e investigación' }));
+    expect(within(group).getByRole('button', { name: 'Ciencia e investigación' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(group).getByRole('button', { name: 'Otra' })).toHaveAttribute('aria-pressed', 'false');
+    goToStep3();
+    expect(screen.getByText('Categoría')).toBeInTheDocument();
+    expect(screen.getByText('Ciencia e investigación')).toBeInTheDocument();
+    next('Crear evento');
+    await waitFor(() => expect(createEvent).toHaveBeenCalledWith(expect.objectContaining({ category: 'science' })));
+  });
+});
+
 describe('CreateEventPage — crear', () => {
   it('TS-31: crea el evento y navega a la gestión', async () => {
     createEvent.mockResolvedValue({ id: 'e-9' });
@@ -186,6 +205,7 @@ describe('CreateEventPage — crear', () => {
       organizer: 'Club de Diseño',
       max_participants: 22,
       cover_color: 'lavender',
+      category: 'other',
       visibility: 'public',
     });
     expect(JSON.parse(screen.getByTestId('location-state').textContent ?? 'null')).toEqual({

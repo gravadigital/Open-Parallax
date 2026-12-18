@@ -2,7 +2,7 @@ import React from 'react';
 import useLocalStorage from '../hooks/useLocalStorage';
 import {
   formatDate,
-  formatDateLong,
+  formatDateLong, formatDayMonth,
   formatDateTime,
   formatRelative,
 } from '../domain/dates';
@@ -20,6 +20,7 @@ const CATALOGS: Record<Locale, Catalog> = { es, en };
 export interface Formatters {
   date: (date: string) => string;
   dateLong: (date: string) => string;
+  dayMonth: (date: string) => string;
   dateTime: (iso: string) => string;
   relative: (when: Date | string, now?: Date) => string;
   number: (value: number, options?: Intl.NumberFormatOptions) => string;
@@ -83,6 +84,7 @@ export const I18nProvider: React.FC<I18nProviderProps> = ({ children, initialLoc
       fmt: {
         date: (date) => formatDate(date, locale),
         dateLong: (date) => formatDateLong(date, locale),
+        dayMonth: (date) => formatDayMonth(date, locale),
         dateTime: (iso) => formatDateTime(iso, locale),
         relative: (when, now) => formatRelative(when, locale, now),
         number: (n, options) => new Intl.NumberFormat(locale, options).format(n),

@@ -38,6 +38,7 @@ const now = new Date(2026, 9, 5, 12, 0);
 
 const base: Event = {
   cover_color: 'lavender',
+  category: 'other',
   id: 'e-1',
   title: 'Concurso',
   description: 'd',

@@ -35,6 +35,12 @@ export const formatDate = (date: string, locale: string): string =>
     parseLocalDate(date)
   );
 
+/** Día y mes, sin año, p. ej. "14 dic" (listados de eventos, EXP-11). */
+export const formatDayMonth = (date: string, locale: string): string =>
+  new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short' })
+    .format(parseLocalDate(date))
+    .replace('.', '');
+
 export const formatDateLong = (date: string, locale: string): string =>
   new Intl.DateTimeFormat(locale, {
     weekday: 'long',

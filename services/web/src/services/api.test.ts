@@ -43,6 +43,22 @@ describe("EventService.listEvents", () => {
     expect(mockedApiRequest).toHaveBeenLastCalledWith("/api/v1/events?page=1");
   });
 
+  it("[EXP-01] sends the category filter", async () => {
+    mockedApiRequest.mockResolvedValue({ data: [], pagination: {}, stage_counts: {} });
+    await EventService.listEvents({ category: "science", page: 1 });
+    expect(mockedApiRequest).toHaveBeenLastCalledWith("/api/v1/events?category=science&page=1");
+  });
+
+  it("[782-AC-01] an event without a known category is listed as other", async () => {
+    mockedApiRequest.mockResolvedValue({
+      data: [{ id: "e-1", name: "Viejo", stage: "results", participant_ids: [] }, { id: "e-2", name: "Raro", stage: "results", participant_ids: [], category: "sports" }],
+      pagination: {},
+      stage_counts: {},
+    });
+    const result = await EventService.listEvents({});
+    expect(result.items.map((e) => e.category)).toEqual(["other", "other"]);
+  });
+
   it("mapea la respuesta (TS-2)", async () => {
     mockedApiRequest.mockResolvedValue({
       data: [
@@ -51,7 +67,7 @@ describe("EventService.listEvents", () => {
           author_id: "u-9", max_participants: 20, participants_count: 12, participant_ids: ["u-2"],
           participation_estimated_end_date: "2026-10-10", voting_estimated_end_date: null,
           is_paused: false, is_cancelled: false, created_at: "2026-09-28T12:00:00Z",
-          start_date: "2026-10-01",
+          start_date: "2026-10-01", organizer: "Club de Diseño", category: "arts",
         },
       ],
       pagination: { page: 1, limit: 10, total: 1, total_pages: 1 },
@@ -66,13 +82,12 @@ describe("EventService.listEvents", () => {
           author_id: "u-9", max_participants: 20, participants_count: 12, participant_ids: ["u-2"],
           participation_estimated_end_date: "2026-10-10", voting_estimated_end_date: null,
           is_paused: false, is_cancelled: false, created_at: "2026-09-28T12:00:00Z",
-          visibility: "public",
+          visibility: "public", organizer: "Club de Diseño", category: "arts",
         },
       ],
       pagination: { page: 1, limit: 10, total: 1, totalPages: 1 },
       stageCounts: { participation: 4, voting: 2, results: 2 },
     });
-    expect(result.items[0]).not.toHaveProperty("organizer");
   });
 
   it("relanza el error de red sin fabricar eventos (TS-3)", async () => {
@@ -111,7 +126,7 @@ describe("UserService.getMyEvents", () => {
         my_status: null, max_participants: 30, participants_count: 0,
         participation_estimated_end_date: null, voting_estimated_end_date: null,
         is_paused: false, is_cancelled: false, author_id: "u-1", created_at: "2026-10-01T09:00:00Z",
-        visibility: "public",
+        visibility: "public", organizer: "Ana", category: "other",
       },
     ]);
   });
@@ -327,7 +342,7 @@ describe("EventService.createEvent / updateEvent (S-014)", () => {
     const log = jest.spyOn(console, "log").mockImplementation(() => undefined);
     mockedApiRequest.mockResolvedValue({ event: { id: "e-9" }, code: "EVENT_CREATED" });
     const result = await EventService.createEvent(
-      { name: "Concurso de afiches", description: "Diseña el afiche del festival", organizer: "Club de Diseño", max_participants: 20, cover_color: "lavender" },
+      { name: "Concurso de afiches", description: "Diseña el afiche del festival", organizer: "Club de Diseño", max_participants: 20, cover_color: "lavender", category: "science" },
       new Date(2026, 9, 5)
     );
     expect(mockedApiRequest).toHaveBeenCalledTimes(1);
@@ -335,7 +350,7 @@ describe("EventService.createEvent / updateEvent (S-014)", () => {
     expect(url).toBe("/api/v1/events");
     expect(options.method).toBe("POST");
     expect(options.body).toBe(
-      '{"name":"Concurso de afiches","description":"Diseña el afiche del festival","organizer":"Club de Diseño","max_participants":20,"cover_color":"lavender","start_date":"2026-10-06","end_date":"2026-10-07"}'
+      '{"name":"Concurso de afiches","description":"Diseña el afiche del festival","organizer":"Club de Diseño","max_participants":20,"cover_color":"lavender","category":"science","start_date":"2026-10-06","end_date":"2026-10-07"}'
     );
     expect(result).toEqual({ id: "e-9" });
     expect(log).not.toHaveBeenCalled();
@@ -347,7 +362,7 @@ describe("EventService.createEvent / updateEvent (S-014)", () => {
     const error = new ApiError({ status: 409, body: { error: "An event with this name already exists", code: "DUPLICATE_EVENT_NAME" } });
     mockedApiRequest.mockRejectedValue(error);
     await expect(
-      EventService.createEvent({ name: "x", description: "y", organizer: "", max_participants: 20, cover_color: "lavender" })
+      EventService.createEvent({ name: "x", description: "y", organizer: "", max_participants: 20, cover_color: "lavender", category: "other" })
     ).rejects.toMatchObject({ status: 409, code: "DUPLICATE_EVENT_NAME" });
   });
 
@@ -743,7 +758,7 @@ describe("EventService: color de portada (S-021)", () => {
     jest.spyOn(console, "log").mockImplementation(() => undefined);
     mockedApiRequest.mockResolvedValue({ event: { id: "e-9" }, code: "EVENT_CREATED" });
     await EventService.createEvent(
-      { name: "Concurso de afiches", description: "Diseña el afiche del festival", organizer: "", max_participants: 20, cover_color: "mint" },
+      { name: "Concurso de afiches", description: "Diseña el afiche del festival", organizer: "", max_participants: 20, cover_color: "mint", category: "other" },
       new Date(2026, 9, 5)
     );
     const [, options] = mockedApiRequest.mock.calls[0] as [string, RequestInit];

@@ -372,12 +372,14 @@ type EventChanges struct {
 	Organizer       *string
 	MaxParticipants *int
 	CoverColor      *event.CoverColor
+	Category        *event.Category
 }
 
 // EditsEventData reports whether the changes touch a field other than the cover color: only those
-// are subject to the creation/participation rule (EVE-05, EVE-E9).
+// are subject to the creation/participation rule (EVE-05, EVE-E9). The category is one of them
+// (DEC-65).
 func (c EventChanges) EditsEventData() bool {
-	return c.Name != nil || c.Description != nil || c.Organizer != nil || c.MaxParticipants != nil
+	return c.Name != nil || c.Description != nil || c.Organizer != nil || c.MaxParticipants != nil || c.Category != nil
 }
 
 func (c EventChanges) columns() map[string]interface{} {
@@ -396,6 +398,9 @@ func (c EventChanges) columns() map[string]interface{} {
 	}
 	if c.CoverColor != nil {
 		columns["cover_color"] = string(*c.CoverColor)
+	}
+	if c.Category != nil {
+		columns["category"] = string(*c.Category)
 	}
 	return columns
 }

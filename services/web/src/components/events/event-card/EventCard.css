@@ -1,0 +1,106 @@
+/* Tarjeta de la vista en cuadrícula (EXP-11), según la propuesta visual. */
+.ev-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  box-sizing: border-box;
+  padding: 20px 22px 22px;
+  background: var(--bg-surface);
+  border: 1px solid var(--event-list-card-border);
+  border-radius: var(--radius-surface);
+  font-family: var(--ref-font-family-base);
+  transition: box-shadow var(--ref-motion-fast), border-color var(--ref-motion-fast);
+}
+.ev-card:hover {
+  box-shadow: var(--shadow-raised);
+  border-color: var(--event-list-card-border-hover);
+}
+.ev-card__head {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+.ev-card__title {
+  min-width: 0;
+  padding-top: 1px;
+}
+.ev-card__name {
+  margin: 0;
+  font-size: var(--ref-font-size-lg);
+  font-weight: var(--ref-font-weight-bold);
+  line-height: var(--ref-font-leading-snug);
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+.ev-card__org {
+  margin: 2px 0 0;
+  font-size: var(--ref-font-size-sm);
+  color: var(--text-muted);
+}
+.ev-card__meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+.ev-card__pills {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+.ev-card__category {
+  font-size: 0.78125rem;
+  font-weight: var(--ref-font-weight-semibold);
+}
+/* El estado del participante va bajo la etapa, en su propia línea (EXP-12). */
+.ev-card__status {
+  flex-basis: 100%;
+  margin: 0;
+  font: var(--type-caption);
+  color: var(--text-secondary);
+}
+.ev-card__bottom {
+  margin-top: auto;
+  display: grid;
+  gap: 14px;
+}
+.ev-card__foot {
+  padding-top: 14px;
+  border-top: 1px solid var(--event-list-divider);
+  font-size: var(--ref-font-size-sm);
+  min-height: 1.55em;
+}
+.ev-card__foot .ev-deadline__date {
+  font-weight: var(--ref-font-weight-bold);
+}
+.ev-card__action.ui-button {
+  width: 100%;
+  min-height: 36px;
+  font-size: var(--ref-font-size-sm);
+  font-weight: var(--ref-font-weight-semibold);
+  text-decoration: none;
+}
+.ev-card__action.ui-button--secondary {
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+
+@supports (grid-template-rows: subgrid) {
+  .ev-collection__grid > .ev-card {
+    display: grid;
+    grid-template-rows: subgrid;
+    grid-row: span 3;
+    row-gap: 14px;
+    align-content: start;
+  }
+}
+
+@media (min-width: 1001px) and (max-width: 1299px), (max-width: 480px) {
+  .ev-card__meta {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--ref-space-sm);
+  }
+}

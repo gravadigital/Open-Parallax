@@ -239,3 +239,101 @@ export const CalendarIcon: React.FC<IconProps> = (props) => (
     <path d="M16 2v4M8 2v4M3 10h18" />
   </BaseIcon>
 );
+
+// ---------- Categorías del evento (#782): los íconos de la propuesta visual ----------
+
+/** Trazo fino de los íconos de la propuesta visual. */
+const CategoryBase: React.FC<IconProps & { children: React.ReactNode }> = ({ children, ...rest }) => (
+  <BaseIcon strokeWidth={1.6} {...rest}>
+    {children}
+  </BaseIcon>
+);
+
+export const FlaskIcon: React.FC<IconProps> = (props) => (
+  <CategoryBase {...props}>
+    <path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 1.8 3h10.4a2 2 0 0 0 1.8-3l-5-9V3" />
+    <path d="M7.5 15h9" />
+  </CategoryBase>
+);
+
+export const CodeIcon: React.FC<IconProps> = (props) => (
+  <CategoryBase {...props}>
+    <path d="M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16" />
+  </CategoryBase>
+);
+
+export const PulseIcon: React.FC<IconProps> = (props) => (
+  <CategoryBase {...props}>
+    <path d="M3 12h4l2-5 4 10 2-5h6" />
+  </CategoryBase>
+);
+
+export const SchoolIcon: React.FC<IconProps> = (props) => (
+  <CategoryBase {...props}>
+    <path d="M2 9l10-5 10 5-10 5z" />
+    <path d="M6 11v5c3 2.5 9 2.5 12 0v-5" />
+  </CategoryBase>
+);
+
+export const PaletteIcon: React.FC<IconProps> = (props) => (
+  <CategoryBase {...props}>
+    <path d="M12 3a9 9 0 1 0 0 18c1.6 0 2.2-1.2 1.6-2.4-.7-1.4.3-2.6 1.7-2.6H18a3 3 0 0 0 3-3c0-5.5-4-10-9-10z" />
+    <circle cx="7.5" cy="11" r="1" />
+    <circle cx="10" cy="7" r="1" />
+    <circle cx="15" cy="7.5" r="1" />
+  </CategoryBase>
+);
+
+export const LeafIcon: React.FC<IconProps> = (props) => (
+  <CategoryBase {...props}>
+    <path d="M5 19C5 10 11 5 20 5c0 9-5 15-14 15" />
+    <path d="M5 19l8-8" />
+  </CategoryBase>
+);
+
+export const BriefcaseIcon: React.FC<IconProps> = (props) => (
+  <CategoryBase {...props}>
+    <rect x="3" y="7" width="18" height="13" rx="2" />
+    <path d="M9 7V5h6v2M3 12h18" />
+  </CategoryBase>
+);
+
+export const PeopleIcon: React.FC<IconProps> = (props) => (
+  <CategoryBase {...props}>
+    <circle cx="9" cy="8" r="3.2" />
+    <path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6" />
+    <path d="M16 4.6a3 3 0 0 1 0 6M21 20c0-2.6-1.6-4.9-4-5.7" />
+  </CategoryBase>
+);
+
+export const ToolIcon: React.FC<IconProps> = (props) => (
+  <CategoryBase {...props}>
+    <path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.5-.6-.6-2.5z" />
+  </CategoryBase>
+);
+
+export const ShapesIcon: React.FC<IconProps> = (props) => (
+  <CategoryBase {...props}>
+    <rect x="4" y="4" width="6" height="6" rx="1" />
+    <rect x="14" y="4" width="6" height="6" rx="1" />
+    <rect x="4" y="14" width="6" height="6" rx="1" />
+    <circle cx="17" cy="17" r="3" />
+  </CategoryBase>
+);
+
+/** Vista en cuadrícula del listado de eventos. */
+export const GridIcon: React.FC<IconProps> = (props) => (
+  <CategoryBase {...props}>
+    <rect x="4" y="4" width="6" height="6" rx="1" />
+    <rect x="14" y="4" width="6" height="6" rx="1" />
+    <rect x="4" y="14" width="6" height="6" rx="1" />
+    <rect x="14" y="14" width="6" height="6" rx="1" />
+  </CategoryBase>
+);
+
+/** Vista en lista del listado de eventos. */
+export const ListIcon: React.FC<IconProps> = (props) => (
+  <CategoryBase {...props}>
+    <path d="M4 7h16M4 12h16M4 17h16" />
+  </CategoryBase>
+);

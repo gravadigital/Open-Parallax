@@ -43,7 +43,7 @@ type EventHandler struct {
 	invitations postgres.InvitationRepository
 	sends       invitationSends
 	config      *config.Config
-	log      *log.Logger
+	log         *log.Logger
 }
 
 func NewEventHandler(eventRepo postgres.EventRepository, userRepo postgres.UserRepository, attachmentRepo postgres.AttachmentRepository, voteRepo postgres.VoteRepository, votingSetupRepo postgres.VotingSetupRepository, emailService *email.EmailService, voteHandler *DistributedVoteHandler, cfg *config.Config, notifier *notification.Service) *EventHandler {
@@ -243,6 +243,7 @@ type CreateEventRequest struct {
 	AuthorID        string  `json:"author_id"`        // Optional: if provided, use this as author_id
 	MaxParticipants *int    `json:"max_participants"` // Optional: if provided, use this limit (default: 20)
 	CoverColor      *string `json:"cover_color"`      // Optional: one of the cover palette (default: lavender)
+	Category        *string `json:"category"`         // Optional: one of the 10 categories (default: other; EVE-01, DEC-64)
 	Visibility      string  `json:"visibility"`       // Optional: public (default) or private; never changes (EVE-01, DEC-55)
 }
 
@@ -426,6 +427,16 @@ func (h *EventHandler) CreateEvent(c *gin.Context) {
 		newEvent.CoverColor = color
 	}
 
+	if req.Category != nil {
+		category := event.Category(*req.Category)
+		if !category.IsValid() {
+			h.log.Warn("invalid category", "value", *req.Category)
+			respondInvalidCategory(c)
+			return
+		}
+		newEvent.Category = category
+	}
+
 	// A private event is born with its invitation link (EVE-01, EVE-16).
 	if visibility == event.VisibilityPrivate {
 		if h.invitations == nil {
@@ -490,6 +501,7 @@ func (h *EventHandler) CreateEvent(c *gin.Context) {
 			"shareable_link":   newEvent.ShareableLink,
 			"max_participants": newEvent.MaxParticipants,
 			"cover_color":      string(newEvent.CoverColor),
+			"category":         string(newEvent.Category),
 			"stage":            newEvent.Stage.String(),
 			"author_id":        newEvent.AuthorID.String(),
 			"created_at":       newEvent.CreatedAt,
@@ -1506,14 +1518,25 @@ func (h *EventHandler) GetAllEvents(c *gin.Context) {
 	// Events in creation and private events are never listed, not even to their author or an
 	// admin; nor counted by stage (EXP-01).
 	q := strings.TrimSpace(c.Query("q"))
+	category := c.Query("category")
+	if category != "" && !event.Category(category).IsValid() {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"error":            "Invalid category filter",
+			"code":             "INVALID_CATEGORY_FILTER",
+			"valid_categories": event.CategoryNames(),
+		})
+		return
+	}
 	visible := make([]*event.Event, 0, len(events))
 	for _, evt := range events {
-		if evt.Stage != event.StageCreation && !evt.IsPrivate() && matchesQuery(evt, q) {
+		if evt.Stage != event.StageCreation && !evt.IsPrivate() && matchesQuery(evt, q) &&
+			(category == "" || evt.Category == event.Category(category)) {
 			visible = append(visible, evt)
 		}
 	}
 
-	// stage_counts is computed before the stage filter and pagination.
+	// stage_counts is computed after the search and the category, and before the stage filter and
+	// pagination (EXP-01).
 	stageCounts := countByStage(visible)
 
 	var filteredEvents []*event.Event
@@ -1551,6 +1574,7 @@ func (h *EventHandler) GetAllEvents(c *gin.Context) {
 	}
 
 	// Transform events data
+	organizers := organizersOf(h.userRepo, filteredEvents)
 	eventData := make([]gin.H, len(filteredEvents))
 	for i, evt := range filteredEvents {
 		// Get participant IDs for this event
@@ -1570,6 +1594,7 @@ func (h *EventHandler) GetAllEvents(c *gin.Context) {
 			"end_date":                         evt.EndDate.Format("2006-01-02"),
 			"stage":                            evt.Stage.String(),
 			"author_id":                        evt.AuthorID.String(),
+			"organizer":                        organizers[evt.ID],
 			"max_participants":                 evt.MaxParticipants,
 			"participation_estimated_end_date": formatDatePtr(evt.ParticipationEstimatedEndDate),
 			"voting_estimated_end_date":        formatDatePtr(evt.VotingEstimatedEndDate),
@@ -1578,6 +1603,7 @@ func (h *EventHandler) GetAllEvents(c *gin.Context) {
 			"is_cancelled":                     evt.IsCancelled,
 			"is_paused":                        evt.IsPaused,
 			"cover_color":                      string(evt.CoverColor),
+			"category":                         string(evt.Category),
 			"visibility":                       string(evt.Visibility),
 			"created_at":                       evt.CreatedAt,
 			"updated_at":                       evt.UpdatedAt,
@@ -1595,7 +1621,8 @@ func (h *EventHandler) GetAllEvents(c *gin.Context) {
 			"total_pages": (total + limit - 1) / limit,
 		},
 		"filters": gin.H{
-			"stage": stage,
+			"stage":    stage,
+			"category": category,
 		},
 		"stage_counts": stageCounts,
 	})
@@ -1709,13 +1736,7 @@ func (h *EventHandler) buildEventDetail(evt *event.Event) (gin.H, int) {
 		h.log.Warn("failed to get event attachments", "event_id", eventID, "error", err)
 	}
 
-	// Resolve organizer: use stored value or fall back to creator's username
-	organizer := evt.Organizer
-	if organizer == "" {
-		if author, err := h.userRepo.GetByID(evt.AuthorID.String()); err == nil {
-			organizer = author.Name
-		}
-	}
+	organizer := organizerOf(h.userRepo, evt)
 
 	return gin.H{
 		"id":                               evt.ID.String(),
@@ -1735,10 +1756,58 @@ func (h *EventHandler) buildEventDetail(evt *event.Event) (gin.H, int) {
 		"is_cancelled":                     evt.IsCancelled,
 		"is_paused":                        evt.IsPaused,
 		"cover_color":                      string(evt.CoverColor),
+		"category":                         string(evt.Category),
 		"visibility":                       string(evt.Visibility),
 		"created_at":                       evt.CreatedAt,
 		"updated_at":                       evt.UpdatedAt,
 	}, len(participantIDs)
+}
+
+// respondInvalidCategory answers 400 INVALID_CATEGORY listing the accepted identifiers (EVE-E29).
+func respondInvalidCategory(c *gin.Context) {
+	c.JSON(http.StatusBadRequest, gin.H{
+		"error":   "Invalid category",
+		"code":    "INVALID_CATEGORY",
+		"details": "category must be one of: " + strings.Join(event.CategoryNames(), ", "),
+	})
+}
+
+// organizerOf is the organizer shown for evt: the one stored or, when none was given, the name of
+// its author (EXP-02).
+func organizerOf(users postgres.UserRepository, evt *event.Event) string {
+	return organizersOf(users, []*event.Event{evt})[evt.ID]
+}
+
+// organizersOf is organizerOf for a list of events, with the names of the authors read in one
+// query. A name that cannot be read is left empty: the organizer is presentation only.
+func organizersOf(users postgres.UserRepository, events []*event.Event) map[uuid.UUID]string {
+	out := make(map[uuid.UUID]string, len(events))
+	authors := []uuid.UUID{}
+	seen := map[uuid.UUID]bool{}
+	for _, evt := range events {
+		out[evt.ID] = evt.Organizer
+		if evt.Organizer == "" && !seen[evt.AuthorID] {
+			seen[evt.AuthorID] = true
+			authors = append(authors, evt.AuthorID)
+		}
+	}
+	if len(authors) == 0 {
+		return out
+	}
+	found, err := users.GetByIDs(authors)
+	if err != nil {
+		return out
+	}
+	names := make(map[uuid.UUID]string, len(found))
+	for _, u := range found {
+		names[u.ID] = u.Name
+	}
+	for _, evt := range events {
+		if evt.Organizer == "" {
+			out[evt.ID] = names[evt.AuthorID]
+		}
+	}
+	return out
 }
 
 // UpdateEventRequest holds the editable fields of PATCH /events/{event_id}.
@@ -1750,6 +1819,7 @@ type UpdateEventRequest struct {
 	Organizer       *string `json:"organizer"`
 	MaxParticipants *int    `json:"max_participants"`
 	CoverColor      *string `json:"cover_color"`
+	Category        *string `json:"category"`
 	// Visibility is never edited (EVE-E25, DEC-55): it is read only to refuse it.
 	Visibility *string `json:"visibility"`
 }
@@ -1757,7 +1827,22 @@ type UpdateEventRequest struct {
 // editsEventData reports whether the request changes any field other than the cover color.
 // Only those fields are subject to the creation/participation stage rule.
 func (r UpdateEventRequest) editsEventData() bool {
-	return postgres.EventChanges{Name: r.Name, Description: r.Description, Organizer: r.Organizer, MaxParticipants: r.MaxParticipants}.EditsEventData()
+	return r.changes().EditsEventData()
+}
+
+// changes are the fields of the request as the repository writes them. The category and the cover
+// color are converted as they come: they are validated before anything is written.
+func (r UpdateEventRequest) changes() postgres.EventChanges {
+	changes := postgres.EventChanges{Name: r.Name, Description: r.Description, Organizer: r.Organizer, MaxParticipants: r.MaxParticipants}
+	if r.CoverColor != nil {
+		color := event.CoverColor(*r.CoverColor)
+		changes.CoverColor = &color
+	}
+	if r.Category != nil {
+		category := event.Category(*r.Category)
+		changes.Category = &category
+	}
+	return changes
 }
 
 // respondCapacityBelowRegistered answers 400 MAX_PARTICIPANTS_BELOW_REGISTERED with the count (EVE-E10).
@@ -1787,7 +1872,7 @@ func respondInvalidCoverColor(c *gin.Context) {
 // or "" when the request is valid. Lengths are counted in characters.
 func validateUpdateEventRequest(req UpdateEventRequest) string {
 	if !req.editsEventData() && req.CoverColor == nil {
-		return "at least one of name, description, organizer, max_participants, cover_color is required"
+		return "at least one of name, description, organizer, max_participants, category, cover_color is required"
 	}
 	if req.Name != nil {
 		if n := utf8.RuneCountInString(*req.Name); n < 3 || n > 200 {
@@ -1868,6 +1953,11 @@ func (h *EventHandler) UpdateEvent(c *gin.Context) {
 		respondInvalidCoverColor(c)
 		return
 	}
+	if req.Category != nil && !event.Category(*req.Category).IsValid() {
+		h.log.Warn("invalid category on event update", "event_id", eventID, "value", *req.Category)
+		respondInvalidCategory(c)
+		return
+	}
 
 	existingEvent, err := h.eventRepo.GetByID(eventID)
 	if err != nil {
@@ -1928,17 +2018,7 @@ func (h *EventHandler) UpdateEvent(c *gin.Context) {
 	// Only the edited fields are written, with the stage checked again under the event row's lock:
 	// a cancellation, pause, stage change or new close committed since the read above is kept. A new
 	// capacity is checked again there against the registered participants (GAR-12).
-	changes := postgres.EventChanges{
-		Name:            req.Name,
-		Description:     req.Description,
-		Organizer:       req.Organizer,
-		MaxParticipants: req.MaxParticipants,
-	}
-	if req.CoverColor != nil {
-		color := event.CoverColor(*req.CoverColor)
-		changes.CoverColor = &color
-	}
-	updatedEvent, err := h.eventRepo.UpdateDetails(eventID, changes)
+	updatedEvent, err := h.eventRepo.UpdateDetails(eventID, req.changes())
 	var notEditable *postgres.EventDataNotEditableError
 	if errors.As(err, &notEditable) {
 		h.log.Warn("event left creation/participation before the update", "event_id", eventID, "current_stage", notEditable.Stage)

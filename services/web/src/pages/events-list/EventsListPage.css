@@ -299,6 +299,15 @@
     justify-self: stretch;
     min-width: 0;
   }
+  /* En el teléfono la búsqueda usa la letra de las etapas y un margen interno más justo, para que el
+     texto de ayuda entre completo desde 320 px. */
+  .evl-search .ui-text-field__box {
+    gap: 6px;
+    padding: 0 var(--ref-space-sm) 0 10px;
+  }
+  .evl-search .ui-text-field__control {
+    font-size: var(--ref-font-size-sm);
+  }
   /* En el teléfono la categoría ocupa el ancho de la columna, nunca más, con la letra de las etapas
      para que entre la más larga. */
   .evl-category .ui-select-field__control {

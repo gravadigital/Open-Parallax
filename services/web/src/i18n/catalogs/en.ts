@@ -542,8 +542,6 @@ export const en: Catalog = {
       title: 'Preview in the list',
       titlePrivate: 'Card preview',
       namePlaceholder: 'Event name',
-      descriptionPlaceholder: 'The description will appear here.',
-      by: 'by {organizer}',
     },
     tipTitle: 'Tip',
     tip: 'Events with clear evaluation criteria get more consistent votes.',

@@ -204,7 +204,7 @@ func (m *mockEventRepository) AddParticipantWithRole(eventID, userID string, rol
 }
 
 // RegisterParticipant records the registration, or answers registerErr.
-func (m *mockEventRepository) RegisterParticipant(eventID, userID string) error {
+func (m *mockEventRepository) RegisterParticipant(eventID, userID, invitationCode string) error {
 	if m.registerErr != nil {
 		return m.registerErr
 	}

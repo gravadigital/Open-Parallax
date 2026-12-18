@@ -88,6 +88,9 @@ func main() {
 	auth.SetSessionStore(userRepo)
 	attachmentRepo := postgres.NewPostgresAttachmentRepository(db)
 	voteRepo := postgres.NewPostgresVoteRepository(db)
+	// Who reaches a private event by themselves: registered or invited by email (EVE-E22, #156).
+	invitationRepo := postgres.NewPostgresInvitationRepository(db)
+	auth.SetEventAccessStore(invitationRepo)
 
 	emailService := email.NewEmailService(cfg)
 	log.Info("Email service initialized", "enabled", cfg.Email.Enabled)
@@ -100,6 +103,7 @@ func main() {
 
 	votingSetupRepo := postgres.NewPostgresVotingSetupRepository(db)
 	eventHandler := handlers.NewEventHandler(eventRepo, userRepo, attachmentRepo, voteRepo, votingSetupRepo, emailService, distributedVoteHandler, cfg, notifier)
+	eventHandler.SetInvitations(invitationRepo)
 	attachmentHandler := handlers.NewAttachmentHandler(attachmentRepo, eventRepo, userRepo, voteRepo, fileStorage, cfg)
 	userHandler := handlers.NewUserHandler(userRepo, eventRepo, attachmentRepo, voteRepo, resultsRepo, emailService, cfg)
 	googleAuthHandler := handlers.NewGoogleAuthHandler(userRepo, cfg)
@@ -220,6 +224,20 @@ func main() {
 			events.POST("/:event_id/reminders",
 				auth.RequireEventOwner(eventRepo),
 				eventHandler.SendReminder)
+
+			// Invitations of a private event - Only event owner or admin (EVE-17, EVE-18, DEC-20)
+			events.POST("/:event_id/invitation-code",
+				auth.RequireEventOwner(eventRepo),
+				eventHandler.RegenerateInvitationCode)
+			events.GET("/:event_id/invitations",
+				auth.RequireEventOwner(eventRepo),
+				eventHandler.ListInvitations)
+			events.POST("/:event_id/invitations",
+				auth.RequireEventOwner(eventRepo),
+				eventHandler.AddInvitations)
+			events.DELETE("/:event_id/invitations/:invitation_id",
+				auth.RequireEventOwner(eventRepo),
+				eventHandler.RemoveInvitation)
 
 			// Get event participants, with their emails - Only event owner or admin (INS-04, DEC-20)
 			events.GET("/:event_id/participants",

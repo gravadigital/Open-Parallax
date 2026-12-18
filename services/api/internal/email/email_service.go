@@ -150,6 +150,35 @@ func (s *EmailService) SendPasswordResetEmail(toEmail, resetURL string) error {
 	return s.send([]string{toEmail}, passwordResetSubject(), passwordResetBody(resetURL))
 }
 
+// SendInvitations sends the invitation to a private event to each address, one email each (NOT-13),
+// and returns the addresses it could not send to, so their notice stays pending. With emails
+// disabled it sends nothing and returns every address.
+func (s *EmailService) SendInvitations(eventName, organizer, deadline, eventURL string, recipients []string) (failed []string) {
+	if !s.cfg.Email.Enabled || len(recipients) == 0 {
+		return recipients
+	}
+	client, err := s.newClient()
+	if err != nil {
+		return recipients
+	}
+	defer client.Close()
+	subject := headerValue(invitationSubject(eventName))
+	body := invitationBody(eventName, organizer, deadline, eventURL)
+	for _, recipient := range recipients {
+		client.extend()
+		if err := s.sendOne(client, recipient, subject, body); err != nil {
+			s.log.Warn("failed to send invitation email", "error", err)
+			failed = append(failed, recipient)
+		}
+	}
+	client.extend()
+	if err := client.Quit(); err != nil {
+		s.log.Warn("SMTP QUIT failed after the invitations", "error", err)
+	}
+	s.log.Info("invitation emails sent", "sent", len(recipients)-len(failed), "failed", len(failed))
+	return failed
+}
+
 // Enabled tells whether emails are sent (EMAIL_ENABLED).
 func (s *EmailService) Enabled() bool {
 	return s.cfg.Email.Enabled

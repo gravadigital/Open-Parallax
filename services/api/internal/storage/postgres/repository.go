@@ -31,8 +31,9 @@ type EventRepository interface {
 	// RegisterParticipant registers the account in the event under the event row's lock (GAR-12,
 	// GAR-25): *RegistrationStageError if the event is out of participation, ErrEventPausedOnRegistration
 	// if it is paused, ErrAlreadyRegistered if the account already is registered, *CapacityReachedError
-	// if the event is full.
-	RegisterParticipant(eventID, userID string) error
+	// if the event is full; in a private event, ErrNoPrivateAccess if the account neither brings the
+	// current invitation code nor has its verified email in the list (INV-17, GAR-30).
+	RegisterParticipant(eventID, userID, invitationCode string) error
 	UpdateStage(eventID string, stage event.Stage) error
 	UpdateStageWithEstimatedDate(eventID string, stage event.Stage, estimatedDate *time.Time) error
 	UpdateEstimatedEndDate(eventID string, stage event.Stage, newDate time.Time) error

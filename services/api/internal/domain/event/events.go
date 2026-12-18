@@ -27,6 +27,10 @@ type Event struct {
 	IsCancelled                   bool       `json:"is_cancelled" gorm:"default:false"`
 	IsPaused                      bool       `json:"is_paused" gorm:"default:false"`
 	CoverColor                    CoverColor `json:"cover_color" gorm:"type:varchar(32);not null;default:'lavender'"`
+	Visibility                    Visibility `json:"visibility" gorm:"type:event_visibility;not null;default:'public'"`
+	// InvitationCode is the secret of a private event's invitation link (DEC-T16): never part of
+	// the event's JSON; only its author and the admins get it, explicitly (EVE-16).
+	InvitationCode *string `json:"-" gorm:"type:varchar(64);default:null"`
 	CreatedAt                     time.Time  `json:"created_at" gorm:"autoCreateTime"`
 	UpdatedAt                     time.Time  `json:"updated_at" gorm:"autoUpdateTime"`
 }
@@ -57,6 +61,7 @@ func NewEvent(name, description string, authorID uuid.UUID, startDate, endDate t
 		Organizer:     organizer,
 		Stage:         StageCreation,
 		CoverColor:    DefaultCoverColor,
+		Visibility:    VisibilityPublic,
 		ShareableLink: "/events/" + id.String(),
 		CreatedAt:     time.Now(),
 	}

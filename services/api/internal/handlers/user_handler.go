@@ -523,6 +523,7 @@ func (h *UserHandler) getAllUserEvents(c *gin.Context, authenticatedUserID, requ
 			"is_paused":                        evt.IsPaused,
 			"is_cancelled":                     evt.IsCancelled,
 			"cover_color":                      string(evt.CoverColor),
+			"visibility":                       string(evt.Visibility),
 			"my_status":                        myStatus,
 		})
 	}

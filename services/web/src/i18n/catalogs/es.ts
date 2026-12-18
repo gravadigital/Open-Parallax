@@ -542,8 +542,6 @@ export const es = {
       title: 'Vista previa en la lista',
       titlePrivate: 'Vista previa de la tarjeta',
       namePlaceholder: 'Nombre del evento',
-      descriptionPlaceholder: 'La descripción aparecerá aquí.',
-      by: 'por {organizer}',
     },
     tipTitle: 'Consejo',
     tip: 'Los eventos con criterios de evaluación claros reciben votos más consistentes.',

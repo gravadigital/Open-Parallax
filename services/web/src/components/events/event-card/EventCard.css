@@ -11,7 +11,7 @@
   font-family: var(--ref-font-family-base);
   transition: box-shadow var(--ref-motion-fast), border-color var(--ref-motion-fast);
 }
-.ev-card:hover {
+.ev-card:not(.ev-card--preview):hover {
   box-shadow: var(--shadow-raised);
   border-color: var(--event-list-card-border-hover);
 }
@@ -31,6 +31,9 @@
   line-height: var(--ref-font-leading-snug);
   color: var(--text-primary);
   overflow-wrap: anywhere;
+}
+.ev-card__name--placeholder {
+  color: var(--text-disabled);
 }
 .ev-card__org {
   margin: 2px 0 0;

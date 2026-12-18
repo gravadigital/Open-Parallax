@@ -141,15 +141,18 @@ describe('CreateEventPage — pasos', () => {
     expect(screen.getByRole('button', { name: 'Sumar uno al cupo' })).toBeDisabled();
   });
 
-  it('TS-28: la vista previa refleja los datos', () => {
+  it('TS-28 [783-AC-01]: la vista previa refleja los datos', () => {
     renderPage();
     fillStep1();
     next('Siguiente: Fechas y cupo →');
     userEvent.click(screen.getByRole('button', { name: 'Sumar uno al cupo' }));
     userEvent.click(screen.getByRole('button', { name: 'Sumar uno al cupo' }));
-    expect(screen.getByText('por Ana Pérez')).toBeInTheDocument();
-    expect(screen.getByText('0 / 22')).toBeInTheDocument();
-    expect(screen.getAllByText('Concurso de afiches').length).toBeGreaterThan(0);
+    // [783-AC-01] the preview is the card of the events list.
+    const preview = document.querySelector('.ev-event-preview') as HTMLElement;
+    expect(within(preview).getByText('Ana Pérez')).toBeInTheDocument();
+    expect(within(preview).getByText('/ 22', { exact: false })).toBeInTheDocument();
+    expect(within(preview).getByText('Concurso de afiches')).toBeInTheDocument();
+    expect(within(preview).getByText('Otra')).toBeInTheDocument();
   });
 
   it('TS-29: resumen', () => {
@@ -185,8 +188,10 @@ describe('CreateEventPage — categoría (#782)', () => {
     expect(within(group).getByRole('button', { name: 'Ciencia e investigación' })).toHaveAttribute('aria-pressed', 'true');
     expect(within(group).getByRole('button', { name: 'Otra' })).toHaveAttribute('aria-pressed', 'false');
     goToStep3();
-    expect(screen.getByText('Categoría')).toBeInTheDocument();
-    expect(screen.getByText('Ciencia e investigación')).toBeInTheDocument();
+    const summary = screen.getByText('Categoría', { selector: 'dt' }).closest('div') as HTMLElement;
+    expect(within(summary).getByText('Ciencia e investigación')).toBeInTheDocument();
+    // [783-AC-01] the preview card shows the chosen category too.
+    expect(within(document.querySelector('.ev-event-preview') as HTMLElement).getByText('Ciencia e investigación')).toBeInTheDocument();
     next('Crear evento');
     await waitFor(() => expect(createEvent).toHaveBeenCalledWith(expect.objectContaining({ category: 'science' })));
   });

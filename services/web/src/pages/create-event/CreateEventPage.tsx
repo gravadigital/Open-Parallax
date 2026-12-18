@@ -610,9 +610,10 @@ const CreateEventPage: React.FC = () => {
             </p>
             <EventPreview
               name={values.name}
-              description={values.description}
               organizer={values.organizer}
               capacity={values.maxParticipants}
+              category={values.category}
+              visibility={visibility}
               fallbackOrganizer={user?.name ?? ''}
             />
             {step === 1 && (

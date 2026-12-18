@@ -84,6 +84,17 @@ async function categoriesCut(select: ReturnType<Page['getByRole']>): Promise<str
   });
 }
 
+/** Whether the placeholder of the events search fits its field. */
+async function placeholderFits(page: Page): Promise<boolean> {
+  return page.locator('.evl-search input').evaluate((el) => {
+    const input = el as HTMLInputElement;
+    const style = getComputedStyle(input);
+    const ctx = document.createElement('canvas').getContext('2d') as CanvasRenderingContext2D;
+    ctx.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+    return ctx.measureText(input.placeholder).width <= input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+  });
+}
+
 async function signIn(page: Page, email: string): Promise<void> {
   await page.goto('/login');
   await page.getByLabel('Email').fill(email);
@@ -94,7 +105,7 @@ async function signIn(page: Page, email: string): Promise<void> {
 
 // Events of several categories and stages, a participant with pending tasks in two of them who also
 // organizes one: the events list in list and grid, the category filter and «Mis eventos» (#782).
-test('[EVE-02][EVE-05][EVE-E9][EXP-01][EXP-05][EXP-11][EXP-12][782-AC-02] the events list in list and grid with the category of each event, its filter, and «Mis eventos» with the pending items and the same rows', async ({ page, request }) => {
+test('[EVE-02][EVE-05][EVE-E9][EXP-01][EXP-05][EXP-11][EXP-12][782-AC-02][783-AC-01][783-AC-02] the events list in list and grid with the category of each event, its filter, and «Mis eventos» with the pending items and the same rows', async ({ page, request }) => {
   test.setTimeout(180_000);
   const errors = failOnConsoleErrors(page);
   const tag = `Categorías ${Date.now()}`;
@@ -191,16 +202,7 @@ test('[EVE-02][EVE-05][EVE-E9][EXP-01][EXP-05][EXP-11][EXP-12][782-AC-02] the ev
       `every stage tab in view at ${width} px`
     ).toBe(true);
     // The placeholder of the search fits its field.
-    expect(
-      await page.getByRole('searchbox', { name: 'Buscar eventos' }).evaluate((el) => {
-        const input = el as HTMLInputElement;
-        const style = getComputedStyle(input);
-        const ctx = document.createElement('canvas').getContext('2d') as CanvasRenderingContext2D;
-        ctx.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-        return ctx.measureText(input.placeholder).width <= input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-      }),
-      `the search placeholder fits at ${width} px`
-    ).toBe(true);
+    expect(await placeholderFits(page), `the search placeholder fits at ${width} px`).toBe(true);
     expect(await categoriesCut(page.getByRole('combobox', { name: 'Categoría' })), `every category fits its select at ${width} px`).toEqual([]);
     expect(Math.abs(search.middle - category.middle), `search and category on one row at ${width} px`).toBeLessThanOrEqual(4);
     expect(search.top, `the search row is below the stages at ${width} px`).toBeGreaterThan(tabs.top + 20);
@@ -242,6 +244,8 @@ test('[EVE-02][EVE-05][EVE-E9][EXP-01][EXP-05][EXP-11][EXP-12][782-AC-02] the ev
   for (const width of [320, 360, 390]) {
     await page.setViewportSize({ width, height: 844 });
     expect(await categoriesCut(page.getByRole('combobox', { name: 'Categoría' })), `every category fits at ${width} px`).toEqual([]);
+    // [783-AC-02] the search placeholder fits its field on a phone too.
+    expect(await placeholderFits(page), `the search placeholder fits at ${width} px`).toBe(true);
   }
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -280,6 +284,11 @@ test('[EVE-02][EVE-05][EVE-E9][EXP-01][EXP-05][EXP-11][EXP-12][782-AC-02] the ev
   const picker = page.getByRole('group', { name: 'Categoría' });
   await expect(picker.getByRole('button', { name: 'Otra' })).toHaveAttribute('aria-pressed', 'true');
   await picker.getByRole('button', { name: 'Arte, cultura y diseño' }).click();
+  // [783-AC-01] the preview is the card of the events list, with the chosen category.
+  const preview = page.locator('.ev-event-preview');
+  await expect(preview.getByText('Arte, cultura y diseño')).toBeVisible();
+  await expect(preview.getByText(ownName)).toBeVisible();
+  await expect(preview.getByText('Participantes')).toBeVisible();
   await capture(page, 'crear-evento-categoria');
   await page.getByRole('button', { name: 'Siguiente: Fechas y cupo →' }).click();
   await page.getByRole('button', { name: 'Siguiente: Revisar →' }).click();

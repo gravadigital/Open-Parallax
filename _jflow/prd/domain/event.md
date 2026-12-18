@@ -24,6 +24,7 @@ describes: Convocatoria que recibe propuestas, las reparte para evaluar y public
 | pausado | booleano | sí | falso al crear | no | initial |
 | cancelado | booleano | sí | falso al crear; no vuelve a falso | no | initial |
 | color de portada | enum | sí | uno de 16: lavender, periwinkle, sky, ice, aqua, mint, pistachio, lemon, butter, peach, coral, rose, pink, lilac, sand, mist; lavender por defecto | no | initial |
+| categoría | enum | sí | una de 10: science (Ciencia e investigación), technology (Tecnología), health (Salud), education (Educación), arts (Arte, cultura y diseño), environment (Ambiente y agro), business (Negocios y emprendimiento), society (Sociedad y gobierno), engineering (Ingeniería e industria), other (Otra); other por defecto. Los eventos existentes quedan en other | no | #782 |
 | visibilidad | enum | sí | public o private; public por defecto; se fija al crear y no cambia. Los eventos existentes quedan en public | no | #156 |
 | código de invitación | texto | no | solo en los privados, desde que se crean; único; al menos 128 bits aleatorios; cambia al regenerarlo | no | #156 |
 

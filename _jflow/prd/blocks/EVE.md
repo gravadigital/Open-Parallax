@@ -5,7 +5,7 @@ surfaces: [Web]
 covers: Crear un evento público o privado, editarlo, avanzarlo por sus etapas, posponer sus cierres, pausarlo, cancelarlo, recordar a los pendientes e invitar a uno privado
 entities: [Evento, Inscripción, Invitación]
 last_requirement: EVE-19
-last_failure: EVE-E28
+last_failure: EVE-E29
 ---
 
 # EVE — Organización de eventos
@@ -14,11 +14,11 @@ last_failure: EVE-E28
 
 | ID | Requirement | Actor | Origin |
 |---|---|---|---|
-| EVE-01 | Un usuario con sesión crea un evento con nombre (3 a 200 caracteres), descripción (10 a 2000), organizador opcional, cupo (1 a 100, 20 por defecto), color de portada (uno de 16, «lavender» por defecto) y visibilidad (pública, por defecto, o privada), que no se cambia después; el evento nace en Creación y su autor queda registrado como creador; uno privado nace con su enlace de invitación | U-03 | #156 |
-| EVE-02 | En la web, la creación es un asistente de tres pasos (identificación, cupo, revisión) que guarda un borrador en el navegador; el primer paso pide además si el evento es público o privado, y la revisión lo muestra; al crear lleva a la gestión del evento con el aviso «Evento creado. Cuando esté listo, abre la inscripción.» | U-03 | #156 |
+| EVE-01 | Un usuario con sesión crea un evento con nombre (3 a 200 caracteres), descripción (10 a 2000), organizador opcional, cupo (1 a 100, 20 por defecto), color de portada (uno de 16, «lavender» por defecto), categoría (una de 10, «Otra» por defecto) y visibilidad (pública, por defecto, o privada), que no se cambia después; el evento nace en Creación y su autor queda registrado como creador; uno privado nace con su enlace de invitación | U-03 | #782 |
+| EVE-02 | En la web, la creación es un asistente de tres pasos (identificación, cupo, revisión) que guarda un borrador en el navegador; el primer paso pide además si el evento es público o privado y su categoría, elegida entre las 10 con su ícono, y la revisión los muestra; al crear lleva a la gestión del evento con el aviso «Evento creado. Cuando esté listo, abre la inscripción.» | U-03 | #782 |
 | EVE-03 | El evento tiene fecha de inicio y de fin: el inicio es hoy (el día local del servidor) o después y la duración va de 1 a 365 días. La web no las pide: envía como inicio el día siguiente y como fin el posterior | — | initial |
 | EVE-04 | El nombre de un evento es único entre todos los eventos, también los que están en Creación y quien crea no puede ver (comparación exacta: distingue mayúsculas y espacios). Es la única señal aceptada de que un evento oculto existe | — | #654 |
-| EVE-05 | El autor edita nombre, descripción, organizador y cupo mientras el evento está en Creación o Participación, también con el evento pausado o cancelado, y el color de portada en cualquier etapa; el cupo no puede quedar por debajo de los inscritos | U-03 | initial |
+| EVE-05 | El autor edita nombre, descripción, organizador, categoría y cupo mientras el evento está en Creación o Participación, también con el evento pausado o cancelado, y el color de portada en cualquier etapa; el cupo no puede quedar por debajo de los inscritos | U-03 | #782 |
 | EVE-06 | El autor avanza el evento una etapa por vez: Creación → Participación → Votación → Resultados, sin saltos ni retrocesos | U-03 | initial |
 | EVE-07 | Abrir la inscripción (pasar a Participación) y abrir la votación piden una fecha estimada de cierre de hoy (el día UTC) en adelante, que se muestra a los participantes. La web exige una fecha posterior a hoy («Elige una fecha posterior a hoy.»): al abrir la inscripción propone 3, 7 o 14 días; al abrir la votación, 7 días en un selector de fecha | — | initial |
 | EVE-08 | El autor pospone la fecha estimada de cierre de la etapa en curso (Participación o Votación); nunca la adelanta mientras ese cierre no pasó (si ya pasó, acepta cualquier fecha de hoy en adelante), y acepta la misma fecha. La web exige una fecha posterior al cierre actual y propone 3, 7 o 14 días después de él | U-03 | initial |
@@ -46,7 +46,7 @@ last_failure: EVE-E28
 | EVE-E6 | El color de portada no es uno de los 16 | `400 INVALID_COVER_COLOR` | initial |
 | EVE-E7 | Ya existe un evento con ese nombre, también uno en Creación ajeno | `409 DUPLICATE_EVENT_NAME`; la web vuelve al primer paso: «Ya existe un evento con este nombre. Elige otro.» | #654 |
 | EVE-E8 | El usuario de la sesión ya no existe, o la sesión no trae una identidad legible | `401 USER_NOT_FOUND`, o `500 INVALID_TOKEN` si la identidad no se puede leer | initial |
-| EVE-E9 | Se edita nombre, descripción, organizador o cupo fuera de Creación y Participación | `409 INVALID_UPDATE_STAGE`, con la etapa actual | initial |
+| EVE-E9 | Se edita nombre, descripción, organizador, categoría o cupo fuera de Creación y Participación | `409 INVALID_UPDATE_STAGE`, con la etapa actual | #782 |
 | EVE-E10 | El cupo nuevo es menor que los inscritos, contando a quien se inscribe mientras se edita | `400 MAX_PARTICIPANTS_BELOW_REGISTERED`, con la cantidad actual | #752 |
 | EVE-E11 | La etapa pedida no existe (o, al cambiar el cierre, no es Participación ni Votación), o no es la siguiente | `400 INVALID_STAGE`, con las etapas válidas, o `400 INVALID_TRANSITION`, con la etapa actual y la pedida | initial |
 | EVE-E12 | Falta la fecha estimada de cierre, no tiene formato `AAAA-MM-DD` o es anterior a hoy (el día UTC) | `400 MISSING_ESTIMATED_DATE`, `INVALID_DATE_FORMAT` o `INVALID_ESTIMATED_DATE` | initial |
@@ -66,3 +66,4 @@ last_failure: EVE-E28
 | EVE-E26 | Los emails que se agregan dejarían la lista por encima del **máximo de invitados por evento**, también con agregados simultáneos | `400`, con el máximo y la cantidad actual; no se agrega ninguno | #156 |
 | EVE-E27 | Se agregan o quitan emails de la lista fuera de Creación y Participación, o con el evento cancelado | `409`, con la etapa actual; no cambia nada | #156 |
 | EVE-E28 | Se regenera el enlace de invitación o se edita la lista de invitados de un evento público | `409`; no cambia nada | #156 |
+| EVE-E29 | Al crear o editar el evento, la categoría no es una de las 10 | `400 INVALID_CATEGORY`; no cambia nada | #782 |

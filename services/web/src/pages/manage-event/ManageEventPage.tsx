@@ -52,6 +52,7 @@ import type {
   Event,
   EventParticipant,
   EventStage,
+  QualityLevel,
   ReminderResult,
   VotingConfiguration,
   VotingStatistics,
@@ -60,6 +61,13 @@ import '../../components/ui/visually-hidden.css';
 import './ManageEventPage.css';
 
 const PAUSE_ERROR_CODES = ['EVENT_CANCELLED', 'FORBIDDEN'];
+
+/** Nombre de cada exigencia en la configuración aplicada (VOT-11). */
+const QUALITY_LEVEL_NAME: Record<QualityLevel, TranslationKey> = {
+  flexible: 'manage.config.levelFlexible',
+  balanced: 'manage.config.levelBalanced',
+  strict: 'manage.config.levelStrict',
+};
 
 const NOT_FOUND_CODES = ['EVENT_NOT_FOUND', 'INVALID_EVENT_ID', 'MISSING_EVENT_ID'];
 
@@ -675,6 +683,11 @@ const ManageEventPage: React.FC = () => {
             quality: isRecommendedConfig(applied) ? t('manage.config.recommended') : t('manage.config.custom'),
           })}
         </p>
+        {applied.quality_level && QUALITY_LEVEL_NAME[applied.quality_level] && (
+          <p className="mep-config__line">
+            {t('manage.config.qualityLevel', { level: t(QUALITY_LEVEL_NAME[applied.quality_level]) })}
+          </p>
+        )}
         <p className="mep-config__line">
           {applied.non_evaluator_sanction === 'penalty'
             ? t('manage.config.sanctionPenalty', { count: applied.non_evaluator_penalty ?? 0 })

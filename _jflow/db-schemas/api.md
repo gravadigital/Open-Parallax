@@ -62,6 +62,12 @@ Enum event_visibility {
   private [note: 'privada']
 }
 
+Enum quality_level {
+  flexible [note: 'flexible']
+  balanced [note: 'equilibrada']
+  strict [note: 'estricta']
+}
+
 Enum conflict_reason {
   institutional [note: 'institucional']
   personal [note: 'personal']
@@ -161,8 +167,9 @@ Table voting_configurations {
   event_id uuid [not null, unique, ref: > events.id]
   attachments_per_evaluator bigint [not null, note: 'm: de 1 a 50; al abrir, de min(3, k − 1) a min(k − 1, 50) (VOT-04, VOT-E21)']
   min_evaluations_per_file bigint [not null, default: 3, note: 'evaluaciones mínimas por propuesta']
-  quality_good_threshold numeric(3,2) [not null, default: 0.70, note: 'umbral de buen evaluador']
-  quality_bad_threshold numeric(3,2) [not null, default: 0.45, note: 'umbral de mal evaluador']
+  quality_level quality_level [null, note: 'exigencia con los evaluadores; nula solo en configuraciones anteriores a #779 que no tenían 0,70 y 0,45']
+  quality_good_threshold numeric(3,2) [not null, default: 0.70, note: 'umbral de buen evaluador: el de la exigencia en el deploy al abrir (DEC-63)']
+  quality_bad_threshold numeric(3,2) [not null, default: 0.45, note: 'umbral de mal evaluador: el de la exigencia en el deploy al abrir (DEC-63)']
   adjustment_magnitude bigint [not null, note: 'n: la api siempre la escribe, calculada o elegida']
   non_evaluator_sanction varchar(20) [not null, default: 'exclusion', note: 'sanción a quien no evalúa']
   non_evaluator_penalty integer [not null, note: 'penalización: la api siempre la escribe']
@@ -326,6 +333,10 @@ choosing the name clears it.
 
 Migration 038 (#156) adds the enum `event_visibility`, `events.visibility` and `events.invitation_code`, and the table
 `event_invitations`. Every existing event stays `public`, without a code (156-AC-01).
+
+Migration 039 (#779) adds the enum `quality_level` and `voting_configurations.quality_level`, and sets `balanced` on the
+rows with 0.70 and 0.45; the rest stay without a level and keep their thresholds, and no stored result changes
+(779-AC-01). `valid_quality_thresholds` stays.
 
 ## Constraints DBML does not express
 

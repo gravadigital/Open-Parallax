@@ -22,7 +22,7 @@ import (
 // she had 0.5). n = 1 for four proposals.
 func TestConsensusPrecision(t *testing.T) {
 	t.Run("[RES-02][RES-03][RES-04] with the default thresholds, d's votes leave G and the recalculation shows each Q measured without one's own votes", testConsensusDefaultThresholds)
-	t.Run("[RES-02][RES-04][RES-05] with thresholds 0.9 and 0.5, B and C share their place in G and in G′, also for the public", testConsensusSharedPlaces)
+	t.Run("[RES-02][RES-04][RES-05][VOT-02][VOT-11] with the strict level (0.8 and 0.55), B and C share their place in G and in G′, also for the public", testConsensusSharedPlaces)
 }
 
 type consensusEvent struct {
@@ -129,11 +129,20 @@ func testConsensusDefaultThresholds(t *testing.T) {
 }
 
 func testConsensusSharedPlaces(t *testing.T) {
-	e := openConsensusEvent(t, map[string]any{"quality_good_threshold": 0.9, "quality_bad_threshold": 0.5})
+	e := openConsensusEvent(t, map[string]any{"quality_level": "strict"})
 
-	// a and d are bad: G from b and c only, A = 1, B = C = 0.5, D = 0 → places 1, 2, 2, 4.
+	// [VOT-02][VOT-11] The configuration keeps the strict level with its default thresholds.
+	r := do(t, http.MethodGet, "/api/v1/events/"+e.eventID+"/voting-config", e.organizer.Token, nil)
+	expect(t, r, http.StatusOK, "applied configuration")
+	for key, want := range map[string]any{"quality_level": "strict", "quality_good_threshold": 0.8, "quality_bad_threshold": 0.55} {
+		if got := field(r.Body, "data", key); got != want {
+			t.Fatalf("applied configuration %s = %v, want %v: %s", key, got, want, r.Raw)
+		}
+	}
+
+	// a (Q = 0.5) and d (Q = 0) are bad: G from b and c only, A = 1, B = C = 0.5, D = 0 → places 1, 2, 2, 4.
 	// G′: B and C move up from the same place and share the 1st, A drops to 3rd, D stays 4th.
-	r := do(t, http.MethodGet, "/api/v1/events/"+e.eventID+"/distributed-results", e.organizer.Token, nil)
+	r = do(t, http.MethodGet, "/api/v1/events/"+e.eventID+"/distributed-results", e.organizer.Token, nil)
 	expect(t, r, http.StatusOK, "results as the author")
 	data := field(r.Body, "data")
 	if got := e.places(t, field(data, "global_ranking"), "global_rank"); got != [4]float64{1, 2, 2, 4} {

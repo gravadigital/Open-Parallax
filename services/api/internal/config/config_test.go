@@ -4,6 +4,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+
+	"github.com/gravadigital/openparallax/api/internal/domain/vote"
 )
 
 func TestLoad_ReadsJWTSecretWithoutDefault(t *testing.T) {
@@ -26,6 +28,7 @@ func validConfig() *Config {
 	cfg.AccessLimits.RegistrationPerMinute = 5
 	cfg.AccessLimits.PasswordRecoveryPerMinute = 3
 	cfg.Invitations.MaxPerEvent = 200
+	cfg.Quality.Levels = vote.DefaultQualityLevels()
 	return cfg
 }
 
@@ -154,4 +157,63 @@ func TestMaxEventInvitations(t *testing.T) {
 		t.Setenv("CORS_ALLOW_HEADERS", "")
 		assert.Contains(t, Load().CORS.AllowHeaders, "X-Invitation-Code")
 	})
+}
+
+func TestQualityLevels(t *testing.T) {
+	vars := []string{
+		"QUALITY_FLEXIBLE_GOOD_THRESHOLD", "QUALITY_FLEXIBLE_BAD_THRESHOLD",
+		"QUALITY_BALANCED_GOOD_THRESHOLD", "QUALITY_BALANCED_BAD_THRESHOLD",
+		"QUALITY_STRICT_GOOD_THRESHOLD", "QUALITY_STRICT_BAD_THRESHOLD",
+	}
+	clear := func(t *testing.T) {
+		for _, v := range vars {
+			t.Setenv(v, "")
+		}
+		t.Setenv("JWT_SECRET", "s3cret")
+	}
+
+	t.Run("[VOT-02] without the variables, each level has the thresholds of DEC-62", func(t *testing.T) {
+		clear(t)
+		cfg := Load()
+		assert.Equal(t, vote.DefaultQualityLevels(), cfg.Quality.Levels)
+		assert.NoError(t, cfg.Validate())
+	})
+
+	t.Run("[VOT-02] each threshold is read from its variable, in hundredths", func(t *testing.T) {
+		clear(t)
+		t.Setenv("QUALITY_STRICT_GOOD_THRESHOLD", "0.9")
+		t.Setenv("QUALITY_STRICT_BAD_THRESHOLD", "0.504")
+		t.Setenv("QUALITY_FLEXIBLE_BAD_THRESHOLD", "0.3")
+		cfg := Load()
+		assert.Equal(t, vote.QualityThresholds{Good: 0.9, Bad: 0.5}, cfg.Quality.Levels.Strict)
+		assert.Equal(t, vote.QualityThresholds{Good: 0.6, Bad: 0.3}, cfg.Quality.Levels.Flexible)
+		assert.NoError(t, cfg.Validate())
+	})
+
+	for _, tc := range []struct {
+		name string
+		env  map[string]string
+		want []string
+	}{
+		{"a threshold above 1", map[string]string{"QUALITY_STRICT_GOOD_THRESHOLD": "1.2"}, []string{"QUALITY_STRICT_GOOD_THRESHOLD"}},
+		{"a threshold below 0", map[string]string{"QUALITY_FLEXIBLE_BAD_THRESHOLD": "-0.1"}, []string{"QUALITY_FLEXIBLE_BAD_THRESHOLD"}},
+		{"good not above bad by 0.1", map[string]string{"QUALITY_BALANCED_BAD_THRESHOLD": "0.65"},
+			[]string{"QUALITY_BALANCED_GOOD_THRESHOLD", "QUALITY_BALANCED_BAD_THRESHOLD"}},
+		{"a level below the previous one", map[string]string{"QUALITY_STRICT_GOOD_THRESHOLD": "0.65"},
+			[]string{"QUALITY_BALANCED_GOOD_THRESHOLD", "QUALITY_STRICT_GOOD_THRESHOLD"}},
+		{"a value that is not a number", map[string]string{"QUALITY_BALANCED_GOOD_THRESHOLD": "alta"}, []string{"QUALITY_BALANCED_GOOD_THRESHOLD"}},
+	} {
+		t.Run("[VOT-E27] the api does not start with "+tc.name+" and names the variable", func(t *testing.T) {
+			clear(t)
+			for k, v := range tc.env {
+				t.Setenv(k, v)
+			}
+			err := Load().Validate()
+			if assert.Error(t, err) {
+				for _, name := range tc.want {
+					assert.Contains(t, err.Error(), name)
+				}
+			}
+		})
+	}
 }

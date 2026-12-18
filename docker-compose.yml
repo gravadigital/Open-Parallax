@@ -89,6 +89,13 @@ services:
       GIN_MODE: ${GIN_MODE:-release}
       MAX_FILE_SIZE: ${MAX_FILE_SIZE:-10485760}
       MAX_EVENT_INVITATIONS: ${MAX_EVENT_INVITATIONS:-200}
+      # Vacías, la api usa los umbrales por defecto de cada exigencia (#779).
+      QUALITY_FLEXIBLE_GOOD_THRESHOLD: ${QUALITY_FLEXIBLE_GOOD_THRESHOLD:-}
+      QUALITY_FLEXIBLE_BAD_THRESHOLD: ${QUALITY_FLEXIBLE_BAD_THRESHOLD:-}
+      QUALITY_BALANCED_GOOD_THRESHOLD: ${QUALITY_BALANCED_GOOD_THRESHOLD:-}
+      QUALITY_BALANCED_BAD_THRESHOLD: ${QUALITY_BALANCED_BAD_THRESHOLD:-}
+      QUALITY_STRICT_GOOD_THRESHOLD: ${QUALITY_STRICT_GOOD_THRESHOLD:-}
+      QUALITY_STRICT_BAD_THRESHOLD: ${QUALITY_STRICT_BAD_THRESHOLD:-}
       # Default fijo a propósito: este compose es sólo local y los tokens que firma
       # sólo valen contra esta misma base. En un servidor, JWT_SECRET se define siempre.
       JWT_SECRET: ${JWT_SECRET:-openparallax-local-dev-secret-no-usar-en-produccion}

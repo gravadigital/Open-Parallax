@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -83,11 +84,16 @@ const minProposalsToVote = 3
 // fields are pointers so that an omitted value takes the default and an explicit
 // zero is respected.
 type VotingConfigRequest struct {
-	AttachmentsPerEvaluator int      `json:"attachments_per_evaluator" binding:"required,min=1,max=50"`
-	QualityGoodThreshold    *float64 `json:"quality_good_threshold" binding:"omitempty,min=0,max=1"`
-	QualityBadThreshold     *float64 `json:"quality_bad_threshold" binding:"omitempty,min=0,max=1"`
-	AdjustmentMagnitude     *int     `json:"adjustment_magnitude" binding:"omitempty,min=1,max=10"`
-	MinEvaluationsPerFile   *int     `json:"min_evaluations_per_file" binding:"omitempty,min=1,max=20"`
+	AttachmentsPerEvaluator int `json:"attachments_per_evaluator" binding:"required,min=1,max=50"`
+	// QualityLevel is flexible, balanced or strict; omitted or null, balanced (VOT-02). It is
+	// raw so that a value that is not a string is rejected as a level (VOT-E3), not as a payload.
+	QualityLevel *json.RawMessage `json:"quality_level"`
+	// The quality thresholds are no longer chosen: a request that brings one, whatever its
+	// value and null included, is rejected (VOT-E3, DEC-61).
+	QualityGoodThreshold  presentField `json:"quality_good_threshold"`
+	QualityBadThreshold   presentField `json:"quality_bad_threshold"`
+	AdjustmentMagnitude   *int         `json:"adjustment_magnitude" binding:"omitempty,min=1,max=10"`
+	MinEvaluationsPerFile *int         `json:"min_evaluations_per_file" binding:"omitempty,min=1,max=20"`
 	// NonEvaluatorSanction is "exclusion" (default) or "penalty"; NonEvaluatorPenalty is the
 	// number of places the proposal drops under "penalty". Both are checked by
 	// vote.BuildVotingConfiguration.
@@ -95,16 +101,43 @@ type VotingConfigRequest struct {
 	NonEvaluatorPenalty  *int    `json:"non_evaluator_penalty"`
 }
 
+// presentField records only whether its key was in the JSON object, whatever its value: unlike a
+// pointer, encoding/json calls UnmarshalJSON on a non-pointer field also for a null.
+type presentField struct{ Present bool }
+
+func (p *presentField) UnmarshalJSON([]byte) error {
+	p.Present = true
+	return nil
+}
+
 func (r VotingConfigRequest) input() vote.ConfigInput {
+	var level *string
+	if r.QualityLevel != nil {
+		var name string
+		if err := json.Unmarshal(*r.QualityLevel, &name); err != nil {
+			// Not a string: kept as its JSON text, which is no level (VOT-E3).
+			name = string(*r.QualityLevel)
+		}
+		level = &name
+	}
 	return vote.ConfigInput{
 		AttachmentsPerEvaluator: r.AttachmentsPerEvaluator,
-		QualityGoodThreshold:    r.QualityGoodThreshold,
-		QualityBadThreshold:     r.QualityBadThreshold,
+		QualityLevel:            level,
+		QualityThresholdsSent:   r.QualityGoodThreshold.Present || r.QualityBadThreshold.Present,
 		AdjustmentMagnitude:     r.AdjustmentMagnitude,
 		MinEvaluationsPerFile:   r.MinEvaluationsPerFile,
 		NonEvaluatorSanction:    r.NonEvaluatorSanction,
 		NonEvaluatorPenalty:     r.NonEvaluatorPenalty,
 	}
+}
+
+// qualityLevels returns the thresholds of each quality level in this deploy (DEC-63). A
+// configuration that was never loaded (only in tests) has none, and takes the defaults.
+func qualityLevels(cfg *config.Config) vote.QualityLevels {
+	if cfg == nil || cfg.Quality.Levels == (vote.QualityLevels{}) {
+		return vote.DefaultQualityLevels()
+	}
+	return cfg.Quality.Levels
 }
 
 // sanctionOrDefault reports the sanction a configuration applies: one stored before the
@@ -236,7 +269,7 @@ func (h *DistributedVoteHandler) CreateVotingConfiguration(c *gin.Context) {
 		return
 	}
 
-	config, err := vote.BuildVotingConfiguration(eventUUID, req.input(), len(attachments))
+	config, err := vote.BuildVotingConfiguration(eventUUID, req.input(), len(attachments), qualityLevels(h.config))
 	if err != nil {
 		h.log.Warn("invalid voting configuration", "event_id", eventID, "error", err)
 		respondVotingConfigError(c, err)
@@ -268,6 +301,7 @@ func (h *DistributedVoteHandler) CreateVotingConfiguration(c *gin.Context) {
 			"id":                        config.ID.String(),
 			"event_id":                  eventID,
 			"attachments_per_evaluator": config.AttachmentsPerEvaluator,
+			"quality_level":             config.QualityLevel,
 			"quality_good_threshold":    config.QualityGoodThreshold,
 			"quality_bad_threshold":     config.QualityBadThreshold,
 			"adjustment_magnitude":      config.AdjustmentMagnitude,
@@ -1387,6 +1421,7 @@ func (h *DistributedVoteHandler) GetVotingConfiguration(c *gin.Context) {
 			"id":                               config.ID.String(),
 			"event_id":                         config.EventID.String(),
 			"attachments_per_evaluator":        config.AttachmentsPerEvaluator,
+			"quality_level":                    config.QualityLevel,
 			"quality_good_threshold":           config.QualityGoodThreshold,
 			"quality_bad_threshold":            config.QualityBadThreshold,
 			"adjustment_magnitude":             config.AdjustmentMagnitude,
@@ -1578,9 +1613,11 @@ func (h *DistributedVoteHandler) PreviewVotingConfiguration(c *gin.Context) {
 			"recommended_m":               recommendedM,
 			"max_adjustment_magnitude":    vote.MaxAdjustmentMagnitude(k),
 			"recommended_adjustment_by_m": adjustmentByM,
+			// The levels the author can choose, from the least to the most demanding; their
+			// thresholds are not shown (VOT-01, VOT-19).
+			"quality_levels": vote.QualityLevelOrder,
 			"defaults": gin.H{
-				"quality_good_threshold": vote.DefaultQualityGoodThreshold,
-				"quality_bad_threshold":  vote.DefaultQualityBadThreshold,
+				"quality_level":          vote.QualityBalanced,
 				"adjustment_magnitude":   defaultAdjustment,
 				"non_evaluator_sanction": vote.SanctionExclusion,
 				"non_evaluator_penalty":  vote.DefaultNonEvaluatorPenaltyFor(defaultAdjustment),

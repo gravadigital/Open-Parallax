@@ -398,3 +398,63 @@
   font: var(--type-caption);
   color: var(--text-secondary);
 }
+
+/* Exigencia con los evaluadores: tres opciones en columna, la equilibrada marcada (VOT-19). */
+.ev-open-voting__level {
+  position: relative;
+  display: grid;
+  gap: var(--ref-space-sm);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.ev-open-voting__legend {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ref-space-xs);
+  padding: 0;
+}
+
+.ev-open-voting__level-options {
+  display: grid;
+  gap: var(--ref-space-xs);
+}
+
+.ev-open-voting__level-option {
+  display: flex;
+  align-items: center;
+  gap: var(--ref-space-sm);
+  min-height: 32px;
+  cursor: pointer;
+}
+
+.ev-open-voting__level-option input {
+  margin: 0;
+  accent-color: var(--border-focus);
+}
+
+.ev-open-voting__level-option input:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.ev-open-voting__level-title {
+  font: var(--type-ui);
+  color: var(--text-primary);
+}
+
+.ev-open-voting__level-badge {
+  padding: 2px var(--ref-space-sm);
+  background: var(--bg-action-subtle);
+  color: var(--text-action);
+  border-radius: var(--radius-pill);
+  font: var(--type-caption);
+}
+
+/* El peso del ajuste: su explicación se abre a todo el ancho del campo. */
+.ev-open-voting__weight {
+  position: relative;
+  min-width: 0;
+}

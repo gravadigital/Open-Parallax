@@ -69,10 +69,14 @@ type VotingConfiguration struct {
 	ID                      uuid.UUID `json:"id" gorm:"type:uuid;primaryKey;default:uuid_generate_v4()"`
 	EventID                 uuid.UUID `json:"event_id" gorm:"type:uuid;not null;uniqueIndex"`
 	AttachmentsPerEvaluator int       `json:"attachments_per_evaluator"` // m parameter
-	QualityGoodThreshold    float64   `json:"quality_good_threshold"`    // Q_good
-	QualityBadThreshold     float64   `json:"quality_bad_threshold"`     // Q_bad
-	AdjustmentMagnitude     int       `json:"adjustment_magnitude"`      // n parameter
-	MinEvaluationsPerFile   int       `json:"min_evaluations_per_file"`
+	// QualityLevel is the level the author chose (#779); nil only in a configuration stored
+	// before #779 whose thresholds were not 0.70 and 0.45. The thresholds are the ones the level
+	// had in the deploy when the voting opened, and never change after (DEC-63).
+	QualityLevel          *QualityLevel `json:"quality_level" gorm:"type:quality_level"`
+	QualityGoodThreshold  float64       `json:"quality_good_threshold"` // Q_good
+	QualityBadThreshold   float64       `json:"quality_bad_threshold"`  // Q_bad
+	AdjustmentMagnitude   int           `json:"adjustment_magnitude"`   // n parameter
+	MinEvaluationsPerFile int           `json:"min_evaluations_per_file"`
 	// NonEvaluatorSanction is what happens to the proposal of someone who did not complete
 	// their ranking: SanctionExclusion (Merrifield & Saari 2009) or SanctionPenalty.
 	NonEvaluatorSanction string `json:"non_evaluator_sanction" gorm:"size:20;not null;default:'exclusion'"`
@@ -346,14 +350,17 @@ func (a *Assignment) GetProgress() float64 {
 	return 0.0
 }
 
-// NewVotingConfiguration builds a configuration with the default thresholds. Without k it cannot
-// recommend n, so it takes n = 1, the recommended value for fewer than 20 proposals; opening the
-// voting builds the configuration with BuildVotingConfiguration instead.
+// NewVotingConfiguration builds a configuration with the balanced level and its default
+// thresholds. Without k it cannot recommend n, so it takes n = 1, the recommended value for fewer
+// than 20 proposals; opening the voting builds the configuration with BuildVotingConfiguration
+// instead.
 func NewVotingConfiguration(eventID uuid.UUID, m int) *VotingConfiguration {
+	level := QualityBalanced
 	return &VotingConfiguration{
 		ID:                      uuid.New(),
 		EventID:                 eventID,
 		AttachmentsPerEvaluator: m,
+		QualityLevel:            &level,
 		QualityGoodThreshold:    DefaultQualityGoodThreshold,
 		QualityBadThreshold:     DefaultQualityBadThreshold,
 		AdjustmentMagnitude:     MinAdjustmentMagnitude,

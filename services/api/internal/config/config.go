@@ -2,10 +2,15 @@ package config
 
 import (
 	"errors"
+	"fmt"
+	"math"
 	"os"
 	"strconv"
+	"strings"
 
 	"github.com/joho/godotenv"
+
+	"github.com/gravadigital/openparallax/api/internal/domain/vote"
 )
 
 // Config holds all configuration for the application
@@ -98,6 +103,72 @@ type Config struct {
 	Auth struct {
 		JWTSecret string // no default: Validate rejects an empty one
 	}
+
+	// Quality holds the thresholds of each quality level (#779, DEC-63): the ones a voting takes
+	// when it opens with that level. Without the variables they are those of DEC-62.
+	Quality struct {
+		Levels vote.QualityLevels
+		// parseErr is the first variable that is not a number; Validate reports it (VOT-E27).
+		parseErr error
+	}
+}
+
+// qualityVariable is the environment variable of one threshold of one level.
+func qualityVariable(level vote.QualityLevel, which string) string {
+	return "QUALITY_" + strings.ToUpper(string(level)) + "_" + strings.ToUpper(which) + "_THRESHOLD"
+}
+
+// loadQualityLevels reads the thresholds of each level, rounded to hundredths: the precision the
+// voting configuration stores them with (decimal(3,2)).
+func (c *Config) loadQualityLevels() {
+	levels := vote.DefaultQualityLevels()
+	read := func(level vote.QualityLevel, which string, target *float64) {
+		name := qualityVariable(level, which)
+		value := os.Getenv(name)
+		if value == "" {
+			return
+		}
+		parsed, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
+		if err != nil || math.IsNaN(parsed) || math.IsInf(parsed, 0) {
+			if c.Quality.parseErr == nil {
+				c.Quality.parseErr = fmt.Errorf("%s must be a number from 0 to 1, got %q", name, value)
+			}
+			return
+		}
+		*target = math.Round(parsed*100) / 100
+	}
+	for _, level := range vote.QualityLevelOrder {
+		var t *vote.QualityThresholds
+		switch level {
+		case vote.QualityFlexible:
+			t = &levels.Flexible
+		case vote.QualityBalanced:
+			t = &levels.Balanced
+		case vote.QualityStrict:
+			t = &levels.Strict
+		}
+		read(level, "good", &t.Good)
+		read(level, "bad", &t.Bad)
+	}
+	c.Quality.Levels = levels
+}
+
+// validateQualityLevels rejects thresholds that break VOT-04, naming their variables (VOT-E27).
+func (c *Config) validateQualityLevels() error {
+	if c.Quality.parseErr != nil {
+		return c.Quality.parseErr
+	}
+	err := c.Quality.Levels.Validate()
+	var invalid *vote.InvalidQualityLevelsError
+	if errors.As(err, &invalid) {
+		names := make([]string, len(invalid.Thresholds))
+		for i, t := range invalid.Thresholds {
+			names[i] = qualityVariable(t.Level, t.Which)
+		}
+		return fmt.Errorf("%s: %s (each threshold from 0 to 1, the good one above the bad one by at least 0.1, and neither lower from flexible to balanced to strict)",
+			strings.Join(names, ", "), invalid.Reason)
+	}
+	return err
 }
 
 // Load loads configuration from environment variables
@@ -155,6 +226,7 @@ func Load() *Config {
 	config.Google.TokenInfoURL = getEnv("GOOGLE_TOKENINFO_URL", "https://oauth2.googleapis.com/tokeninfo")
 	config.Google.UserInfoURL = getEnv("GOOGLE_USERINFO_URL", "https://www.googleapis.com/oauth2/v3/userinfo")
 	config.Auth.JWTSecret = getEnv("JWT_SECRET", "")
+	config.loadQualityLevels()
 
 	return config
 }
@@ -189,7 +261,7 @@ func (c *Config) Validate() error {
 	if c.Invitations.MaxPerEvent <= 0 {
 		return errors.New("MAX_EVENT_INVITATIONS must be a whole number greater than 0")
 	}
-	return nil
+	return c.validateQualityLevels()
 }
 
 // GetDatabaseURL returns the database connection URL

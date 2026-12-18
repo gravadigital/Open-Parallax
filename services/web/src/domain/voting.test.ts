@@ -5,34 +5,22 @@ import {
   defaultPenaltyFor,
   isBelowRecommendedM,
   recommendedAdjustmentFor,
-  THRESHOLD_STEP,
   initialVotingDraft,
   isRecommendedConfig,
   validateVotingDraft,
-  DEFAULT_THRESHOLDS,
-  MIN_THRESHOLD_GAP,
+  DEFAULT_QUALITY_LEVEL,
+  QUALITY_LEVELS,
+  qualityLevelOptions,
   recommendedMinEvaluations,
-  validateThresholds,
 } from './voting';
 
 describe('voting', () => {
-  it('TS-85: umbrales', () => {
-    expect(validateThresholds(0.6, 0.3)).toBeNull();
-    expect(validateThresholds(0.7, 0.6)).toBeNull();
-    expect(validateThresholds(0.65, 0.6)).toBe('gap_too_small');
-    expect(validateThresholds(0.3, 0.6)).toBe('not_greater');
-    expect(validateThresholds(0.5, 0.5)).toBe('not_greater');
-  });
-
   it('TS-86: evaluaciones recomendadas y constantes', () => {
     expect(recommendedMinEvaluations(2)).toBe(2);
     expect(recommendedMinEvaluations(3)).toBe(3);
     expect(recommendedMinEvaluations(5)).toBe(3);
-    expect(MIN_THRESHOLD_GAP).toBe(0.1);
-    expect(DEFAULT_THRESHOLDS).toEqual({
-      quality_good_threshold: 0.7,
-      quality_bad_threshold: 0.45,
-    });
+    expect(QUALITY_LEVELS).toEqual(['flexible', 'balanced', 'strict']);
+    expect(DEFAULT_QUALITY_LEVEL).toBe('balanced');
   });
 
   const preview: VotingConfigPreview = {
@@ -44,9 +32,9 @@ describe('voting', () => {
     recommended_m: 2,
     max_adjustment_magnitude: 1,
     recommended_adjustment_by_m: { '2': 1 },
+    quality_levels: ['flexible', 'balanced', 'strict'],
     defaults: {
-      quality_good_threshold: 0.7,
-      quality_bad_threshold: 0.45,
+      quality_level: 'balanced',
       adjustment_magnitude: 1,
       non_evaluator_sanction: 'exclusion',
       non_evaluator_penalty: 10,
@@ -61,9 +49,9 @@ describe('voting', () => {
     recommended_m: 8,
     max_adjustment_magnitude: 10,
     recommended_adjustment_by_m: { '3': 10, '8': 9, '20': 6 },
+    quality_levels: ['flexible', 'balanced', 'strict'],
     defaults: {
-      quality_good_threshold: 0.7,
-      quality_bad_threshold: 0.45,
+      quality_level: 'balanced',
       adjustment_magnitude: 9,
       non_evaluator_sanction: 'exclusion',
       non_evaluator_penalty: 18,
@@ -76,13 +64,26 @@ describe('voting', () => {
       attachments_per_evaluator: 2,
       min_evaluations_per_file: 2,
       adjustment_magnitude: 1,
-      quality_good_threshold: 0.7,
-      quality_bad_threshold: 0.45,
+      quality_level: 'balanced',
       non_evaluator_sanction: 'exclusion',
       non_evaluator_penalty: 10,
     });
     expect(initialVotingDraft({ ...preview, recommended_m: 5, max_m: 7 }).min_evaluations_per_file).toBe(3);
-    expect([ADJUSTMENT_MIN, MIN_EVALUATIONS_MAX, THRESHOLD_STEP]).toEqual([1, 20, 0.05]);
+    expect([ADJUSTMENT_MIN, MIN_EVALUATIONS_MAX]).toEqual([1, 20]);
+  });
+
+  it('[VOT-19] the level starts at the default the api reports, balanced without one', () => {
+    expect(initialVotingDraft(preview).quality_level).toBe('balanced');
+    const { quality_level: _ignored, ...withoutLevel } = preview.defaults;
+    expect(initialVotingDraft({ ...preview, defaults: withoutLevel }).quality_level).toBe('balanced');
+  });
+
+  it('[VOT-19] the options are the levels the api reports, in its order, and only the known ones', () => {
+    expect(qualityLevelOptions(preview)).toEqual(['flexible', 'balanced', 'strict']);
+    expect(qualityLevelOptions({ ...preview, quality_levels: undefined })).toEqual(['flexible', 'balanced', 'strict']);
+    expect(
+      qualityLevelOptions({ ...preview, quality_levels: ['strict', 'extreme', 'balanced'] as unknown as VotingConfigPreview['quality_levels'] })
+    ).toEqual(['strict', 'balanced']);
   });
 
   it('[VOT-14] the adjustment follows the recommended n the api gives for each m', () => {
@@ -107,13 +108,7 @@ describe('voting', () => {
 
   it('TS-7: validación del borrador', () => {
     const cap = preview.max_adjustment_magnitude;
-    expect(validateVotingDraft({ ...draft, quality_good_threshold: 0.3, quality_bad_threshold: 0.6 }, cap)).toBe(
-      'not_greater'
-    );
-    expect(validateVotingDraft({ ...draft, quality_good_threshold: 0.6, quality_bad_threshold: 0.55 }, cap)).toBe(
-      'gap_too_small'
-    );
-    expect(validateVotingDraft({ ...draft, quality_good_threshold: 0.7, quality_bad_threshold: 0.6 }, cap)).toBeNull();
+    expect(validateVotingDraft({ ...draft, quality_level: 'strict' }, cap)).toBeNull();
     expect(validateVotingDraft({ ...draft, adjustment_magnitude: 0 }, cap)).toBe('adjustment_out_of_range');
     expect(validateVotingDraft({ ...draft, non_evaluator_sanction: 'penalty', non_evaluator_penalty: 0 }, cap)).toBe(
       'penalty_out_of_range'
@@ -132,22 +127,25 @@ describe('voting', () => {
     expect(validateVotingDraft({ ...draft, adjustment_magnitude: 11 }, 10)).toBe('adjustment_out_of_range');
   });
 
-  it('TS-8: recomendados vs personalizados', () => {
-    const config = { ...draft, recommended_adjustment_magnitude: 1 };
+  it('[VOT-11] TS-8: recomendados vs personalizados', () => {
+    const config = {
+      ...draft,
+      quality_level: 'balanced' as const,
+      recommended_adjustment_magnitude: 1,
+    };
     expect(isRecommendedConfig(config)).toBe(true);
-    expect(isRecommendedConfig({ ...config, quality_good_threshold: 0.75 })).toBe(false);
+    expect(isRecommendedConfig({ ...config, quality_level: 'strict' })).toBe(false);
+    expect(isRecommendedConfig({ ...config, quality_level: 'flexible' })).toBe(false);
+    // A configuration from before #779 without a level shows as custom quality settings.
+    expect(isRecommendedConfig({ ...config, quality_level: null })).toBe(false);
+    expect(isRecommendedConfig({ ...config, quality_level: undefined })).toBe(false);
     // n is recommended when it is the one the api recommends for the event's k and m.
     expect(isRecommendedConfig({ ...config, adjustment_magnitude: 2 })).toBe(false);
     expect(isRecommendedConfig({ ...config, adjustment_magnitude: 9, recommended_adjustment_magnitude: 9 })).toBe(true);
-    // An event opened before #655 with the defaults of then (it is in results: DEC-39 kept it)
-    // is still a recommended configuration, not a custom one.
-    const before655 = { ...config, quality_good_threshold: 0.6, quality_bad_threshold: 0.3, adjustment_magnitude: 3, recommended_adjustment_magnitude: 1 };
-    expect(isRecommendedConfig(before655)).toBe(true);
-    expect(isRecommendedConfig({ ...before655, quality_bad_threshold: 0.35 })).toBe(false);
-    expect(isRecommendedConfig({ ...before655, adjustment_magnitude: 4 })).toBe(false);
     expect(isRecommendedConfig({ ...config, min_evaluations_per_file: 1 })).toBe(false);
     expect(isRecommendedConfig({ ...config, attachments_per_evaluator: 5, min_evaluations_per_file: 3 })).toBe(
       true
     );
+    expect(isRecommendedConfig({ ...config, non_evaluator_sanction: 'penalty' })).toBe(false);
   });
 });

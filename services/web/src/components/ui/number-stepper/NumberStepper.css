@@ -4,6 +4,11 @@
   gap: var(--ref-space-sm);
   font: var(--type-body);
 }
+.ui-number-stepper__label-row {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ref-space-xs);
+}
 .ui-number-stepper__label {
   font: var(--type-ui);
   color: var(--text-primary);

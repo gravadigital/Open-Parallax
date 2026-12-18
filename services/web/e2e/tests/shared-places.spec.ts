@@ -15,7 +15,7 @@ async function capture(page: Page, name: string): Promise<void> {
 /**
  * The main case of the paper's reference tests (#656), set up through the api: four participants
  * a, b, c and d with one proposal each and m = 3, so everyone ranks the other three. With the
- * thresholds 0.9 and 0.5, a and d are bad evaluators: G is computed from b and c only, B and C tie,
+ * strict level (0.8 and 0.55), a (Q = 0.5) and d (Q = 0) are bad evaluators: G is computed from b and c only, B and C tie,
  * and both move up from the same place, so they share the 1st place in G′; A is 3rd and D 4th.
  */
 async function eventWithSharedPlaces(request: APIRequestContext): Promise<{ eventId: string; names: string[] }> {
@@ -59,7 +59,7 @@ async function eventWithSharedPlaces(request: APIRequestContext): Promise<{ even
     data: {
       stage: 'voting',
       estimated_end_date: day(14),
-      voting_config: { attachments_per_evaluator: 3, quality_good_threshold: 0.9, quality_bad_threshold: 0.5 },
+      voting_config: { attachments_per_evaluator: 3, quality_level: 'strict' },
     },
   });
   expect(voting.status()).toBe(200);

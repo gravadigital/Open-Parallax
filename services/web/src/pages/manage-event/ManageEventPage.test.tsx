@@ -101,6 +101,7 @@ const config: VotingConfiguration = {
   id: 'vc-1',
   event_id: 'e-1',
   attachments_per_evaluator: 2,
+  quality_level: 'balanced',
   quality_good_threshold: 0.7,
   quality_bad_threshold: 0.45,
   adjustment_magnitude: 1,
@@ -118,9 +119,9 @@ const preview: VotingConfigPreview = {
   recommended_m: 2,
   max_adjustment_magnitude: 1,
   recommended_adjustment_by_m: { '2': 1 },
+  quality_levels: ['flexible', 'balanced', 'strict'],
   defaults: {
-    quality_good_threshold: 0.7,
-    quality_bad_threshold: 0.45,
+    quality_level: 'balanced',
     adjustment_magnitude: 1,
     non_evaluator_sanction: 'exclusion',
     non_evaluator_penalty: 10,
@@ -333,6 +334,7 @@ describe('ManageEventPage', () => {
       expect(appliedConfig).toHaveTextContent(
         'Cada evaluador revisa 2 propuestas y cada propuesta recibe 2 evaluaciones · ajustes de calidad recomendados'
       );
+      expect(appliedConfig).toHaveTextContent('Exigencia con los evaluadores: equilibrada.');
       expect(screen.getByRole('button', { name: 'Cerrar votación y publicar' })).toHaveClass('ui-button--primary');
       expect(screen.queryByText('Faltan 3 de 4 rankings.')).toBeNull();
       expect(screen.queryByRole('button', { name: 'Editar datos' })).toBeNull();
@@ -390,9 +392,30 @@ describe('ManageEventPage', () => {
       expect(queryTile('Cierre')).toBeNull();
     });
 
+    it('[VOT-11] the applied configuration shows the level by its name', async () => {
+      getEvent.mockResolvedValue(voting);
+      getConfig.mockResolvedValueOnce({ ...config, quality_level: 'strict', quality_good_threshold: 0.8, quality_bad_threshold: 0.55 });
+      const strict = renderPage();
+      expect(await screen.findByText('Exigencia con los evaluadores: estricta.')).toBeInTheDocument();
+      expect(screen.getByText(/ajustes de calidad personalizados/)).toBeInTheDocument();
+      strict.unmount();
+
+      getConfig.mockResolvedValueOnce({ ...config, quality_level: 'flexible' });
+      renderPage();
+      expect(await screen.findByText('Exigencia con los evaluadores: flexible.')).toBeInTheDocument();
+    });
+
+    it('[VOT-11] a configuration without a level (before #779) shows custom quality settings and no level', async () => {
+      getEvent.mockResolvedValue(voting);
+      getConfig.mockResolvedValue({ ...config, quality_level: null, quality_good_threshold: 0.6, quality_bad_threshold: 0.3, adjustment_magnitude: 3 });
+      renderPage();
+      expect(await screen.findByText(/ajustes de calidad personalizados/)).toBeInTheDocument();
+      expect(screen.queryByText(/Exigencia con los evaluadores/)).toBeNull();
+    });
+
     it('TS-65: configuración personalizada, ausente y con error', async () => {
       getEvent.mockResolvedValue(voting);
-      getConfig.mockResolvedValueOnce({ ...config, quality_good_threshold: 0.75 });
+      getConfig.mockResolvedValueOnce({ ...config, adjustment_magnitude: 2 });
       const first = renderPage();
       expect(await screen.findByText(/ajustes de calidad personalizados/)).toBeInTheDocument();
       first.unmount();

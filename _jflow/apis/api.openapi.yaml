@@ -2,7 +2,7 @@ openapi: 3.0.3
 
 info:
   title: OpenParallax API
-  version: 1.24.0
+  version: 1.25.0
   description: |
     API de OpenParallax, plataforma de asignación de recursos escasos por revisión distribuida entre pares.
 
@@ -1375,7 +1375,7 @@ paths:
     patch:
       operationId: updateEventStage
       x-requirements: [EVE-06, EVE-07, EVE-13, VOT-02, VOT-03, VOT-04, VOT-05, RES-01, GAR-17]
-      x-origin: '#655'
+      x-origin: '#779'
       tags: [event]
       summary: Avanzar la etapa del evento
       description: |
@@ -1395,6 +1395,12 @@ paths:
         `adjustment_magnitude` no supera max(1, ⌊k/10⌋) y, si se omite, es la recomendada
         para k y m, k / (4·√m) redondeada; `non_evaluator_penalty`, si se omite, es
         max(10, 2·n) con la n final (VOT-02, VOT-04, DEC-35, DEC-36, DEC-38).
+        `quality_level` es la exigencia con los evaluadores (`flexible`, `balanced` o `strict`;
+        sin ella, `balanced`): la configuración guarda la exigencia y los umbrales que tiene en el
+        deploy en ese momento, y el evento los usa hasta el final (DEC-61, DEC-63). Los umbrales ya
+        no se eligen: una exigencia que no es una de las tres, o un `voting_config` que trae
+        `quality_good_threshold` o `quality_bad_threshold` (con cualquier valor), responde
+        `400 INVALID_THRESHOLDS` (VOT-E3).
 
         **Pasar a `results`** exige al menos un ranking completo (DEC-12): sin ninguno →
         `409 NO_COMPLETED_RANKINGS`. En una transacción, con la fila del evento bloqueada, se
@@ -1427,8 +1433,10 @@ paths:
                   required: [attachments_per_evaluator]
                   properties:
                     attachments_per_evaluator: { type: integer, minimum: 1, maximum: 50 }
-                    quality_good_threshold: { type: number, format: double, minimum: 0, maximum: 1, default: 0.7 }
-                    quality_bad_threshold: { type: number, format: double, minimum: 0, maximum: 1, default: 0.45 }
+                    quality_level:
+                      allOf: [{ $ref: '#/components/schemas/QualityLevel' }]
+                      description: 'Exigencia con los evaluadores; sin ella (o `null`), `balanced`. Otro valor → `400 INVALID_THRESHOLDS` (VOT-E3). Ya no se aceptan `quality_good_threshold` ni `quality_bad_threshold`: si vienen, también `400 INVALID_THRESHOLDS`'
+                      x-origin: '#779'
                     adjustment_magnitude:
                       type: integer
                       minimum: 1
@@ -1489,7 +1497,8 @@ paths:
             `INSUFFICIENT_ATTACHMENTS` (+ `current_count`, `required_minimum: 3`),
             `MISSING_VOTING_CONFIG`, `INVALID_THRESHOLDS`, `M_EXCEEDS_EVALUABLE`,
             `MATH_CONSTRAINT_VIOLATION`, y el código INVALID_SANCTION si la sanción o su penalización
-            no son válidas. `INVALID_PAYLOAD` también si `voting_config` trae valores fuera de rango,
+            no son válidas. `INVALID_THRESHOLDS` si la exigencia no es una de las tres o el pedido
+            trae umbrales (VOT-E3). `INVALID_PAYLOAD` también si `voting_config` trae valores fuera de rango,
             aunque la etapa pedida no sea `voting`. (`INSUFFICIENT_PARTICIPANTS` y `NO_ATTACHMENTS`
             dejan de usarse en esta transición.)
             `BAD_REQUEST` (id con formato inválido, del middleware de permisos).
@@ -2036,14 +2045,15 @@ paths:
     get:
       operationId: previewVotingConfiguration
       x-requirements: [VOT-01]
-      x-origin: '#655'
+      x-origin: '#779'
       tags: [vote]
       summary: Vista previa del reparto para abrir la votación
       description: |
         Solo el autor (`RequireEventOwner`). Usa las mismas cotas que validan la apertura, así
         el front no recalcula `m` ni `n`: el m mínimo, máximo y recomendado, el tope de n y la
         n recomendada para cada m aceptado. El `min_evaluations_per_file` recomendado es
-        `min(3, m)`.
+        `min(3, m)`. Informa las exigencias que se pueden elegir y la que viene por defecto, sin
+        sus umbrales (VOT-01, VOT-19).
       parameters:
         - $ref: '#/components/parameters/EventId'
         - $ref: '#/components/parameters/InvitationCode'
@@ -2070,11 +2080,16 @@ paths:
                         description: 'n recomendada (k / (4·√m) redondeada, entre 1 y el tope) para cada m de `min_m` a `max_m`, con m como clave; vacío si no hay m aceptado'
                         additionalProperties: { type: integer }
                         example: { '3': 10, '8': 9, '50': 4 }
+                      quality_levels:
+                        type: array
+                        description: 'Exigencias que se pueden elegir, de la menos a la más exigente'
+                        items: { $ref: '#/components/schemas/QualityLevel' }
+                        example: [flexible, balanced, strict]
+                        x-origin: '#779'
                       defaults:
                         type: object
                         properties:
-                          quality_good_threshold: { type: number, example: 0.7 }
-                          quality_bad_threshold: { type: number, example: 0.45 }
+                          quality_level: { allOf: [{ $ref: '#/components/schemas/QualityLevel' }], example: balanced, x-origin: '#779' }
                           adjustment_magnitude: { type: integer, description: 'La n recomendada para `recommended_m`', example: 9 }
                           non_evaluator_sanction: { type: string, example: exclusion }
                           non_evaluator_penalty: { type: integer, description: 'max(10, 2·n) con la n de `defaults`', example: 18 }
@@ -2101,7 +2116,7 @@ paths:
     get:
       operationId: getVotingConfiguration
       x-requirements: [VOT-11]
-      x-origin: '#655'
+      x-origin: '#779'
       tags: [vote]
       summary: Configuración de votación aplicada al evento
       description: |
@@ -2116,6 +2131,9 @@ paths:
         por evaluador; antes de abrir la votación, las propuestas subidas), para que la web
         distinga una configuración recomendada de una personalizada sin calcularla. Si el evento
         todavía no abrió la votación no hay configuración y responde `404 CONFIG_NOT_FOUND`.
+
+        `quality_level` es la exigencia con los evaluadores, `null` en una configuración anterior
+        a #779 cuyos umbrales no eran 0,7 y 0,45; los umbrales son los guardados al abrir (VOT-11).
       parameters:
         - $ref: '#/components/parameters/EventId'
         - $ref: '#/components/parameters/InvitationCode'
@@ -2133,6 +2151,7 @@ paths:
                   id: 3f1c2d4e-5a6b-4c7d-8e9f-0a1b2c3d4e5f
                   event_id: 9a8b7c6d-5e4f-4a3b-2c1d-0e9f8a7b6c5d
                   attachments_per_evaluator: 8
+                  quality_level: balanced
                   quality_good_threshold: 0.7
                   quality_bad_threshold: 0.45
                   adjustment_magnitude: 3
@@ -2165,8 +2184,8 @@ paths:
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
     post:
       operationId: createVotingConfiguration
-      x-requirements: [VOT-12, VOT-04]
-      x-origin: '#655'
+      x-requirements: [VOT-12, VOT-04, VOT-02]
+      x-origin: '#779'
       tags: [vote]
       summary: Configurar los parámetros de votación
       deprecated: true
@@ -2184,7 +2203,8 @@ paths:
         que max(1, ⌊k/10⌋). Sin n se usa la recomendada para k y m; sin penalización,
         max(10, 2·n) con la n final. Se acepta en `participation` y en `voting`; en `voting`
         ya existe la configuración de la apertura (`CONFIG_EXISTS`), y una creada en
-        `participation` se reemplaza al abrir la votación.
+        `participation` se reemplaza al abrir la votación. Recibe la exigencia en lugar de los
+        umbrales, como la apertura (VOT-E3, DEC-61).
       parameters:
         - $ref: '#/components/parameters/EventId'
         - $ref: '#/components/parameters/InvitationCode'
@@ -2201,18 +2221,10 @@ paths:
                   minimum: 1
                   maximum: 50
                   description: Parámetro `m`. No puede superar (total de propuestas − 1)
-                quality_good_threshold:
-                  type: number
-                  format: double
-                  minimum: 0
-                  maximum: 1
-                  default: 0.7
-                quality_bad_threshold:
-                  type: number
-                  format: double
-                  minimum: 0
-                  maximum: 1
-                  default: 0.45
+                quality_level:
+                  allOf: [{ $ref: '#/components/schemas/QualityLevel' }]
+                  description: 'Exigencia con los evaluadores; sin ella, `balanced`. Otro valor, o un pedido con `quality_good_threshold` o `quality_bad_threshold` → `400 INVALID_THRESHOLDS` (VOT-E3)'
+                  x-origin: '#779'
                 adjustment_magnitude:
                   type: integer
                   minimum: 1
@@ -3353,6 +3365,13 @@ components:
               type: string
               description: 'Solo al autor y a los `admin` de un evento privado: el código de su enlace de invitación (EVE-16)'
 
+    QualityLevel:
+      type: string
+      enum: [flexible, balanced, strict]
+      default: balanced
+      description: 'Exigencia con los evaluadores (DEC-61): cada una es un par de umbrales del deploy (DEC-62, DEC-63)'
+      x-origin: '#779'
+
     Visibility:
       type: string
       enum: [public, private]
@@ -3384,8 +3403,13 @@ components:
         id: { type: string, format: uuid }
         event_id: { type: string, format: uuid }
         attachments_per_evaluator: { type: integer, description: 'Parámetro m' }
-        quality_good_threshold: { type: number, format: double }
-        quality_bad_threshold: { type: number, format: double }
+        quality_level:
+          allOf: [{ $ref: '#/components/schemas/QualityLevel' }]
+          nullable: true
+          description: 'Exigencia con los evaluadores; `null` solo en configuraciones anteriores a #779 cuyos umbrales no eran 0,7 y 0,45'
+          x-origin: '#779'
+        quality_good_threshold: { type: number, format: double, description: 'El de la exigencia en el deploy al abrir la votación; no cambia después (DEC-63)' }
+        quality_bad_threshold: { type: number, format: double, description: 'El de la exigencia en el deploy al abrir la votación; no cambia después (DEC-63)' }
         adjustment_magnitude: { type: integer, description: 'Parámetro n' }
         recommended_adjustment_magnitude: { type: integer, description: 'Solo en `GET /voting-config`: la n recomendada para el m guardado y las k propuestas del evento' }
         min_evaluations_per_file: { type: integer, description: 'No supera m; la asignación regular le da a cada propuesta exactamente m evaluaciones' }

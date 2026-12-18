@@ -152,19 +152,30 @@ test('[EVE-02][EVE-05][EVE-E9][EXP-01][EXP-05][EXP-11][EXP-12][782-AC-02] the ev
   }
   await page.setViewportSize({ width: 820, height: 1180 });
   await page.screenshot({ path: `${screenshotsDir}/782/eventos-lista-tablet.png`, fullPage: true });
-  // The search, the category and the view toggle stay together on one line at every width with the
-  // toggle, also with the counts of the whole list next to the stages.
+  // The toolbar is two fixed rows as wide as the list, whatever the counts of the whole list: the
+  // stages with the view toggle at the right edge, and below the search with the category (EXP-11).
   await page.goto('/events');
   await expect(page.getByRole('tab', { name: /Todos/ })).toContainText(/\d/);
+  const box = async (locator: ReturnType<Page['getByRole']>) => {
+    const b = await locator.boundingBox();
+    if (!b) throw new Error('not rendered');
+    return { top: b.y, middle: b.y + b.height / 2, left: b.x, right: b.x + b.width };
+  };
   for (const width of [768, 1024, 1280, 1366, 1440]) {
     await page.setViewportSize({ width, height: 900 });
-    const tops = await Promise.all(
-      [page.getByRole('searchbox', { name: 'Buscar eventos' }), page.getByRole('combobox', { name: 'Categoría' }), page.getByRole('button', { name: 'Lista' })].map(
-        async (control) => Math.round(((await control.boundingBox())?.y ?? 0) + ((await control.boundingBox())?.height ?? 0) / 2)
-      )
-    );
-    expect(Math.max(...tops) - Math.min(...tops), `controls on one line at ${width} px`).toBeLessThanOrEqual(4);
+    const list = await box(page.getByRole('table'));
+    const tabs = await box(page.getByRole('tablist', { name: 'Filtrar por etapa' }));
+    const toggle = await box(page.getByRole('group', { name: 'Cómo ver los eventos' }));
+    const search = await box(page.getByRole('searchbox', { name: 'Buscar eventos' }));
+    const category = await box(page.getByRole('combobox', { name: 'Categoría' }));
+    expect(Math.abs(tabs.middle - toggle.middle), `stages and view on one row at ${width} px`).toBeLessThanOrEqual(4);
+    expect(Math.abs(search.middle - category.middle), `search and category on one row at ${width} px`).toBeLessThanOrEqual(4);
+    expect(search.top, `the search row is below at ${width} px`).toBeGreaterThan(toggle.top);
+    expect(Math.abs(toggle.right - list.right), `the view toggle ends with the list at ${width} px`).toBeLessThanOrEqual(6);
+    expect(Math.abs(category.right - list.right), `the category ends with the list at ${width} px`).toBeLessThanOrEqual(6);
   }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.screenshot({ path: `${screenshotsDir}/782/eventos-filtros-desktop.png` });
   await page.goto(`/events?q=${encodeURIComponent(tag)}`);
   await expect(page.getByRole('table').getByText(`Tiempo de telescopio ${tag}`)).toBeVisible();
   await page.setViewportSize({ width: 1440, height: 900 });

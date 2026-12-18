@@ -238,18 +238,33 @@ const EventsListPage: React.FC = () => {
             </Link>
           </nav>
 
+          {/* Dos filas fijas, del ancho del listado: qué se ve (etapa) y cómo (lista o cuadrícula);
+              debajo, la búsqueda y la categoría. */}
           <div className="evl-toolbar">
-            <div className="evl-filters">
-              <FilterTabs
-                options={tabOptions}
-                value={stage}
-                onChange={(value) => setFilter('stage', value)}
-                loading={list.status === 'loading' && !counts}
-                controls={RESULTS_ID}
-                label={t('events.list.filtersLabel')}
-              />
+            <div className="evl-toolbar__row">
+              <div className="evl-filters">
+                <FilterTabs
+                  options={tabOptions}
+                  value={stage}
+                  onChange={(value) => setFilter('stage', value)}
+                  loading={list.status === 'loading' && !counts}
+                  controls={RESULTS_ID}
+                  label={t('events.list.filtersLabel')}
+                />
+              </div>
+              <div className="evl-view">
+                <ViewToggle<EventView>
+                  label={t('events.list.viewLabel')}
+                  value={view}
+                  onChange={changeView}
+                  options={[
+                    { value: 'grid', label: t('events.list.viewGrid'), icon: <GridIcon /> },
+                    { value: 'list', label: t('events.list.viewList'), icon: <ListIcon /> },
+                  ]}
+                />
+              </div>
             </div>
-            <div className="evl-toolbar__end">
+            <div className="evl-toolbar__row evl-toolbar__row--search">
               <div className="evl-search">
                 <TextField
                   variant="search"
@@ -269,17 +284,6 @@ const EventsListPage: React.FC = () => {
                 value={category}
                 onChange={(value) => setFilter('category', value)}
               />
-              <div className="evl-view">
-                <ViewToggle<EventView>
-                  label={t('events.list.viewLabel')}
-                  value={view}
-                  onChange={changeView}
-                  options={[
-                    { value: 'grid', label: t('events.list.viewGrid'), icon: <GridIcon /> },
-                    { value: 'list', label: t('events.list.viewList'), icon: <ListIcon /> },
-                  ]}
-                />
-              </div>
             </div>
           </div>
 

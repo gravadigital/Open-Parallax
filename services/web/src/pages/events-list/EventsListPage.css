@@ -164,16 +164,21 @@
   }
 }
 
-/* ---------- Filtros ---------- */
+/* ---------- Filtros ----------
+   Dos filas fijas del ancho del listado: las etapas y la vista; debajo, la búsqueda y la categoría. */
 .evl-toolbar {
+  display: grid;
+  gap: var(--ref-space-ms);
+}
+.evl-toolbar__row {
   display: flex;
-  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
-  gap: 12px;
+  gap: var(--ref-space-ms);
+  min-width: 0;
 }
 .evl-filters {
-  flex-shrink: 0;
+  min-width: 0;
   max-width: 100%;
   padding: var(--ref-space-xs);
   background: var(--bg-surface);
@@ -198,24 +203,12 @@
   color: var(--text-inverse);
   font-weight: var(--ref-font-weight-semibold);
 }
-/* La búsqueda, la categoría y la vista van siempre juntas: si no entran junto a las etapas, pasan
-   en bloque a la línea de abajo, alineadas a la derecha; nunca se parten entre sí. */
-.evl-toolbar__end {
-  display: flex;
-  flex: 1 1 auto;
-  min-width: 0;
-  flex-wrap: nowrap;
-  justify-content: flex-end;
-  align-items: center;
-  gap: 10px;
-}
-.evl-search {
-  flex: 1 1 200px;
-  min-width: 160px;
-  max-width: 340px;
-}
 .evl-view {
   flex: none;
+}
+.evl-search {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 .evl-search .ui-text-field {
   gap: 0;
@@ -224,15 +217,15 @@
 .evl-search .ui-text-field__footer {
   display: none;
 }
+.evl-search .ui-text-field,
+.evl-search .ui-text-field__box {
+  min-width: 0;
+}
 .evl-search .ui-text-field__box {
   min-height: 48px;
   padding: 0 14px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-field);
-}
-.evl-search .ui-text-field,
-.evl-search .ui-text-field__box {
-  min-width: 0;
 }
 .evl-search .ui-text-field__control {
   width: 100%;
@@ -240,21 +233,18 @@
   font-size: var(--ref-font-size-md);
 }
 .evl-category {
-  flex: 0 1 210px;
-  min-width: 170px;
+  flex: 0 0 260px;
 }
 @media (max-width: 767px) {
-  .evl-toolbar__end {
-    flex: 1 1 100%;
-    flex-wrap: wrap;
-  }
   .evl-view {
     display: none;
   }
-  .evl-search,
+  .evl-toolbar__row--search {
+    flex-direction: column;
+    align-items: stretch;
+  }
   .evl-category {
-    flex: 1 1 100%;
-    max-width: none;
+    flex: none;
   }
 }
 

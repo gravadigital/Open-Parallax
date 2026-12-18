@@ -299,6 +299,13 @@
     justify-self: stretch;
     min-width: 0;
   }
+  /* En el teléfono la categoría ocupa el ancho de la columna, nunca más, con la letra de las etapas
+     para que entre la más larga. */
+  .evl-category .ui-select-field__control {
+    width: 100%;
+    min-width: 0;
+    font-size: var(--ref-font-size-sm);
+  }
 }
 
 /* ---------- Listado ---------- */

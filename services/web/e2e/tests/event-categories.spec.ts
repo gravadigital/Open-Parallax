@@ -224,7 +224,26 @@ test('[EVE-02][EVE-05][EVE-E9][EXP-01][EXP-05][EXP-11][EXP-12][782-AC-02] the ev
       `every stage tab in view in English at ${width} px`
     ).toBe(true);
   }
+  // On a phone, from the narrowest width: every category fits and the select stays in its column.
+  const inColumn = async () =>
+    page.getByRole('combobox', { name: 'Category' }).evaluate((el) => {
+      const select = el.getBoundingClientRect();
+      const search = (document.querySelector('.evl-search') as HTMLElement).getBoundingClientRect();
+      return select.left >= search.left - 1 && select.right <= search.right + 1;
+    });
+  for (const width of [320, 360, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    expect(await categoriesCut(page.getByRole('combobox', { name: 'Category' })), `every category fits in English at ${width} px`).toEqual([]);
+    expect(await inColumn(), `the select stays in its column in English at ${width} px`).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.getByRole('group', { name: /^Language/ }).getByRole('button', { name: 'ES' }).click();
+  for (const width of [320, 360, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    expect(await categoriesCut(page.getByRole('combobox', { name: 'Categoría' })), `every category fits at ${width} px`).toEqual([]);
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.screenshot({ path: `${screenshotsDir}/782/eventos-filtros-desktop.png` });
   await page.goto(`/events?q=${encodeURIComponent(tag)}`);

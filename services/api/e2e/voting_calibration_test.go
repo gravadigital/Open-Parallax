@@ -73,6 +73,7 @@ func testVotingCalibration(t *testing.T) {
 		"an unknown level":         {map[string]any{"attachments_per_evaluator": 4, "quality_level": "extreme"}, "INVALID_THRESHOLDS"},
 		"quality thresholds":       {map[string]any{"attachments_per_evaluator": 4, "quality_good_threshold": 0.7, "quality_bad_threshold": 0.45}, "INVALID_THRESHOLDS"},
 		"a level with a threshold": {map[string]any{"attachments_per_evaluator": 4, "quality_level": "strict", "quality_good_threshold": 0.8}, "INVALID_THRESHOLDS"},
+		"a null threshold":         {map[string]any{"attachments_per_evaluator": 4, "quality_good_threshold": nil}, "INVALID_THRESHOLDS"},
 	} {
 		r = open(refusal.config)
 		expect(t, r, http.StatusBadRequest, "open the voting with "+what)

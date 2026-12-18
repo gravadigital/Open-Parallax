@@ -549,6 +549,16 @@ func TestUpdateEventStage_VotingConfigurationDefaultsAndRules(t *testing.T) {
 			wantStatus: http.StatusBadRequest, wantCode: "INVALID_THRESHOLDS",
 		},
 		{
+			name: "[VOT-E3] a request that brings a null threshold", inscribed: 3,
+			cfg:        map[string]interface{}{"attachments_per_evaluator": 2, "quality_good_threshold": nil},
+			wantStatus: http.StatusBadRequest, wantCode: "INVALID_THRESHOLDS",
+		},
+		{
+			name: "[VOT-E3] a request that brings a null bad threshold with a level", inscribed: 3,
+			cfg:        map[string]interface{}{"attachments_per_evaluator": 2, "quality_level": "strict", "quality_bad_threshold": nil},
+			wantStatus: http.StatusBadRequest, wantCode: "INVALID_THRESHOLDS",
+		},
+		{
 			name: "[VOT-E3] a threshold outside 0 to 1 is rejected as a threshold", inscribed: 3,
 			cfg:        map[string]interface{}{"attachments_per_evaluator": 2, "quality_good_threshold": 5},
 			wantStatus: http.StatusBadRequest, wantCode: "INVALID_THRESHOLDS",

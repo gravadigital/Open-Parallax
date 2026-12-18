@@ -293,6 +293,7 @@ func TestCreateVotingConfiguration_QualityLevel(t *testing.T) {
 	for name, body := range map[string]map[string]interface{}{
 		"[VOT-E3] a level that is not one of the three": {"attachments_per_evaluator": 2, "quality_level": "medium"},
 		"[VOT-E3] a request with thresholds":            {"attachments_per_evaluator": 2, "quality_good_threshold": 0.65, "quality_bad_threshold": 0.6},
+		"[VOT-E3] a request with a null threshold":      {"attachments_per_evaluator": 2, "quality_bad_threshold": nil},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := newTestHandlerSet()

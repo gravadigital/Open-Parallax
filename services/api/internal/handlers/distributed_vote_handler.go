@@ -89,16 +89,25 @@ type VotingConfigRequest struct {
 	// raw so that a value that is not a string is rejected as a level (VOT-E3), not as a payload.
 	QualityLevel *json.RawMessage `json:"quality_level"`
 	// The quality thresholds are no longer chosen: a request that brings one, whatever its
-	// value, is rejected (VOT-E3, DEC-61). They are raw for the same reason.
-	QualityGoodThreshold  *json.RawMessage `json:"quality_good_threshold"`
-	QualityBadThreshold   *json.RawMessage `json:"quality_bad_threshold"`
-	AdjustmentMagnitude   *int             `json:"adjustment_magnitude" binding:"omitempty,min=1,max=10"`
-	MinEvaluationsPerFile *int             `json:"min_evaluations_per_file" binding:"omitempty,min=1,max=20"`
+	// value and null included, is rejected (VOT-E3, DEC-61).
+	QualityGoodThreshold  presentField `json:"quality_good_threshold"`
+	QualityBadThreshold   presentField `json:"quality_bad_threshold"`
+	AdjustmentMagnitude   *int         `json:"adjustment_magnitude" binding:"omitempty,min=1,max=10"`
+	MinEvaluationsPerFile *int         `json:"min_evaluations_per_file" binding:"omitempty,min=1,max=20"`
 	// NonEvaluatorSanction is "exclusion" (default) or "penalty"; NonEvaluatorPenalty is the
 	// number of places the proposal drops under "penalty". Both are checked by
 	// vote.BuildVotingConfiguration.
 	NonEvaluatorSanction *string `json:"non_evaluator_sanction"`
 	NonEvaluatorPenalty  *int    `json:"non_evaluator_penalty"`
+}
+
+// presentField records only whether its key was in the JSON object, whatever its value: unlike a
+// pointer, encoding/json calls UnmarshalJSON on a non-pointer field also for a null.
+type presentField struct{ Present bool }
+
+func (p *presentField) UnmarshalJSON([]byte) error {
+	p.Present = true
+	return nil
 }
 
 func (r VotingConfigRequest) input() vote.ConfigInput {
@@ -114,7 +123,7 @@ func (r VotingConfigRequest) input() vote.ConfigInput {
 	return vote.ConfigInput{
 		AttachmentsPerEvaluator: r.AttachmentsPerEvaluator,
 		QualityLevel:            level,
-		QualityThresholdsSent:   r.QualityGoodThreshold != nil || r.QualityBadThreshold != nil,
+		QualityThresholdsSent:   r.QualityGoodThreshold.Present || r.QualityBadThreshold.Present,
 		AdjustmentMagnitude:     r.AdjustmentMagnitude,
 		MinEvaluationsPerFile:   r.MinEvaluationsPerFile,
 		NonEvaluatorSanction:    r.NonEvaluatorSanction,

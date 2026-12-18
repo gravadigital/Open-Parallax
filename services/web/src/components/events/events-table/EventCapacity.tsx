@@ -31,7 +31,13 @@ const EventCapacity: React.FC<EventCapacityProps> = ({ event, layout = 'stacked'
           {figure}
         </div>
       ) : (
-        figure
+        <>
+          {/* En el teléfono la fila es una tarjeta sin cabeceras: la etiqueta va con la cifra. */}
+          <span className="ev-capacity__label ev-capacity__label--phone" aria-hidden="true">
+            {t('events.list.participants')}
+          </span>
+          {figure}
+        </>
       )}
       {max !== null && (
         <div className={`ev-capacity__bar${event.stage === 'results' ? ' ev-capacity__bar--done' : ''}`}>

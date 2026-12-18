@@ -361,6 +361,7 @@ func (h *UserHandler) GetUserEvents(c *gin.Context) {
 	}
 
 	// Transform events to response format
+	organizers := organizersOf(h.userRepo, events)
 	response := make([]gin.H, 0, len(events))
 	for _, evt := range events {
 		response = append(response, gin.H{
@@ -372,7 +373,8 @@ func (h *UserHandler) GetUserEvents(c *gin.Context) {
 			"start_date":  evt.StartDate,
 			"date":        evt.StartDate, // For frontend compatibility
 			"end_date":    evt.EndDate,
-			"organizer":   evt.Organizer,
+			"organizer":   organizers[evt.ID],
+			"category":    string(evt.Category),
 			"author_id":   evt.AuthorID.String(),
 			"creator_id":  evt.AuthorID.String(), // For frontend compatibility
 			"created_at":  evt.CreatedAt,
@@ -492,6 +494,7 @@ func (h *UserHandler) getAllUserEvents(c *gin.Context, authenticatedUserID, requ
 		resultsByEvent[r.EventID] = r
 	}
 
+	organizers := organizersOf(h.userRepo, events)
 	response := make([]gin.H, 0, len(events))
 	for _, evt := range events {
 		role := "creator"
@@ -510,7 +513,7 @@ func (h *UserHandler) getAllUserEvents(c *gin.Context, authenticatedUserID, requ
 			"start_date":                       evt.StartDate,
 			"date":                             evt.StartDate,
 			"end_date":                         evt.EndDate,
-			"organizer":                        organizerOf(h.userRepo, evt),
+			"organizer":                        organizers[evt.ID],
 			"author_id":                        evt.AuthorID.String(),
 			"creator_id":                       evt.AuthorID.String(),
 			"created_at":                       evt.CreatedAt,

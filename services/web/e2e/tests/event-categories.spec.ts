@@ -80,7 +80,7 @@ async function signIn(page: Page, email: string): Promise<void> {
 
 // Events of several categories and stages, a participant with pending tasks in two of them who also
 // organizes one: the events list in list and grid, the category filter and «Mis eventos» (#782).
-test('[EVE-02][EXP-01][EXP-05][EXP-11][EXP-12][782-AC-02] the events list in list and grid with the category of each event, its filter, and «Mis eventos» with the pending items and the same rows', async ({ page, request }) => {
+test('[EVE-02][EVE-05][EVE-E9][EXP-01][EXP-05][EXP-11][EXP-12][782-AC-02] the events list in list and grid with the category of each event, its filter, and «Mis eventos» with the pending items and the same rows', async ({ page, request }) => {
   test.setTimeout(180_000);
   const errors = failOnConsoleErrors(page);
   const tag = `Categorías ${Date.now()}`;
@@ -117,7 +117,13 @@ test('[EVE-02][EXP-01][EXP-05][EXP-11][EXP-12][782-AC-02] the events list in lis
   await expect(grantsRow.getByText('En votación')).toBeVisible();
   await expect(grantsRow.getByText('Cierra la votación')).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Cómo participar' })).toBeVisible();
-  await capture(page, 'eventos-lista', ['desktop']);
+  await capture(page, 'eventos-lista');
+  // On a phone the list is the default too, and each row is a card with its participants and bar (EXP-11).
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(telescopeRow.getByText('Participantes')).toBeVisible();
+  await expect(telescopeRow.getByRole('progressbar')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Lista' })).toBeHidden();
+  await page.setViewportSize({ width: 1440, height: 900 });
 
   // --- The grid, remembered after reloading (EXP-11) ---
   await page.getByRole('button', { name: 'Cuadrícula' }).click();
@@ -151,11 +157,23 @@ test('[EVE-02][EXP-01][EXP-05][EXP-11][EXP-12][782-AC-02] the events list in lis
   const picker = page.getByRole('group', { name: 'Categoría' });
   await expect(picker.getByRole('button', { name: 'Otra' })).toHaveAttribute('aria-pressed', 'true');
   await picker.getByRole('button', { name: 'Arte, cultura y diseño' }).click();
+  await capture(page, 'crear-evento-categoria');
   await page.getByRole('button', { name: 'Siguiente: Fechas y cupo →' }).click();
   await page.getByRole('button', { name: 'Siguiente: Revisar →' }).click();
   await expect(page.locator('.cev-summary__item').filter({ hasText: 'Categoría' }).getByText('Arte, cultura y diseño')).toBeVisible();
+  await capture(page, 'crear-evento-revision');
   await page.getByRole('button', { name: 'Crear evento', exact: true }).click();
   await expect(page).toHaveURL(/\/events\/[0-9a-f-]+\/manage$/);
+
+  // --- The author changes the category in «Editar datos» (EVE-05) ---
+  await page.getByRole('button', { name: 'Editar datos' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Editar datos del evento' });
+  const dialogPicker = dialog.getByRole('group', { name: 'Categoría' });
+  await expect(dialogPicker.getByRole('button', { name: 'Arte, cultura y diseño' })).toHaveAttribute('aria-pressed', 'true');
+  await dialogPicker.getByRole('button', { name: 'Educación' }).click();
+  await capture(page, 'editar-evento-categoria');
+  await dialog.getByRole('button', { name: 'Guardar cambios' }).click();
+  await expect(dialog).toBeHidden();
 
   // --- Mis eventos: pending items, then where she takes part and what she organizes (EXP-05, EXP-12) ---
   await page.goto('/my-events');
@@ -168,9 +186,21 @@ test('[EVE-02][EXP-01][EXP-05][EXP-11][EXP-12][782-AC-02] the events list in lis
   await expect(part.getByText('Falta tu archivo')).toBeVisible();
   const org = page.getByRole('table', { name: 'Lo que organizo' });
   const ownRow = org.getByRole('row').filter({ hasText: ownName });
-  await expect(ownRow.getByText('Arte, cultura y diseño')).toBeVisible();
+  await expect(ownRow.getByText('Educación')).toBeVisible();
   await expect(ownRow.getByRole('button', { name: `Gestionar ${ownName}` })).toBeVisible();
   await capture(page, 'mis-eventos');
+  expect(errors).toEqual([]);
 
+  // --- In voting, «Editar datos» only changes the cover color: no category (EVE-E9, EVE-15) ---
+  await page.evaluate(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+  });
+  await page.context().clearCookies();
+  await signIn(page, author.email);
+  await page.goto(`/events/${grants}/manage`);
+  await page.getByRole('button', { name: 'Cambiar color' }).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await expect(page.getByRole('dialog').getByRole('group', { name: 'Categoría' })).toHaveCount(0);
   expect(errors).toEqual([]);
 });

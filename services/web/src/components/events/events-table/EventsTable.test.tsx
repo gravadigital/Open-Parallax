@@ -121,6 +121,9 @@ describe('EventsTable', () => {
     const css = fs.readFileSync(path.join(__dirname, 'EventsTable.css'), 'utf8');
     const phone = css.slice(css.indexOf('@media (max-width: 767px)'));
     expect(phone).toMatch(/\.ev-events-table \.ui-data-table__row \{[^}]*border-radius: var\(--radius-surface\)/);
+    // The participants and their bar are on the phone card too.
+    expect(phone).not.toMatch(/__cell:nth-child\(3\)\s*\{[^}]*display:\s*none/);
+    expect(phone).toMatch(/\.ev-capacity--stacked \.ev-capacity__bar \{[^}]*width: 100%/);
   });
 });
 

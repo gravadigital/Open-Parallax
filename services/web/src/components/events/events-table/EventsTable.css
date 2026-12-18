@@ -74,6 +74,9 @@
 .ev-capacity--stacked .ev-capacity__bar {
   width: 96px;
 }
+.ev-capacity__label--phone {
+  display: none;
+}
 .ev-capacity__bar .ui-progress-bar__track--sm {
   height: 6px;
 }
@@ -169,8 +172,25 @@
   .ev-events-table .ui-data-table__cell::before {
     display: none;
   }
-  .ev-events-table .ui-data-table__cell:nth-child(3) {
-    display: none;
+  .ev-events-table .ev-capacity--stacked {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: baseline;
+  }
+  .ev-events-table .ev-capacity--stacked .ev-capacity__label--phone {
+    display: inline;
+    font-size: var(--ref-font-size-xs);
+  }
+  .ev-events-table .ev-capacity--stacked .ev-capacity__figure {
+    font-size: var(--ref-font-size-xs);
+    font-weight: var(--ref-font-weight-bold);
+  }
+  .ev-events-table .ev-capacity--stacked .ev-capacity__max {
+    color: var(--text-primary);
+  }
+  .ev-events-table .ev-capacity--stacked .ev-capacity__bar {
+    grid-column: 1 / -1;
+    width: 100%;
   }
   .ev-events-table .ui-data-table__cell:nth-child(4):not(:empty) {
     padding-top: 14px;

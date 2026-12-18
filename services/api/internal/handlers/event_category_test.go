@@ -23,7 +23,6 @@ func TestCreateEvent_Category(t *testing.T) {
 		{"[EVE-01] a category of the list", map[string]interface{}{"category": "science"}, "science"},
 		{"[EVE-01] the last category of the list", map[string]interface{}{"category": "other"}, "other"},
 		{"[EVE-01] no category is other", nil, "other"},
-		{"[EVE-01] an empty category is other", map[string]interface{}{"category": ""}, "other"},
 		{"[EVE-01] a null category is other", map[string]interface{}{"category": nil}, "other"},
 		{"[EVE-01] the category does not change the cover color", map[string]interface{}{"category": "health", "cover_color": "mint"}, "health"},
 	}
@@ -50,7 +49,7 @@ func TestCreateEvent_Category(t *testing.T) {
 }
 
 func TestCreateEvent_RejectsCategoryOutsideTheList(t *testing.T) {
-	for _, category := range []string{"sports", "Science", " science", "art"} {
+	for _, category := range []string{"sports", "Science", " science", "art", ""} {
 		t.Run("[EVE-E29] "+category, func(t *testing.T) {
 			s := newTestEventHandlerSet()
 			author := participant.NewParticipant("Ana", "Author", "author@example.com")
@@ -237,4 +236,52 @@ func TestGetUserEvents_ScopeAllExposesCategory(t *testing.T) {
 	byName := userEventsByName(t, body)
 	assert.Equal(t, "science", byName["O2"]["category"])
 	assert.Equal(t, "other", byName["P1"]["category"])
+}
+
+func TestGetAllEvents_ReadsTheAuthorsOfTheOrganizersInOneQuery(t *testing.T) {
+	s := newTestEventHandlerSet()
+	author := participant.NewParticipant("Bea", "Autora", "bea@example.com")
+	s.userRepo.addUser(author)
+	for _, name := range []string{"Sin organizador 1", "Sin organizador 2", "Sin organizador 3"} {
+		e := seedEvent(s, name, "", event.StageParticipation)
+		e.AuthorID = author.ID
+	}
+	seedEvent(s, "Con organizador", "Club", event.StageParticipation)
+	calls := s.userRepo.getByIDCalls
+
+	w := performRequest(t, http.MethodGet, s.handler.GetAllEvents, nil, "limit=100", nil)
+
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	for _, item := range jsonBody(t, w)["data"].([]interface{}) {
+		m := item.(map[string]interface{})
+		if m["name"] == "Con organizador" {
+			assert.Equal(t, "Club", m["organizer"])
+		} else {
+			assert.Equal(t, author.Name, m["organizer"], "[EXP-02] without an organizer, the name of the author")
+		}
+	}
+	assert.Equal(t, 1, s.userRepo.getByIDsCalls, "the authors are read in one query")
+	assert.Equal(t, calls, s.userRepo.getByIDCalls, "never one per event")
+}
+
+func TestGetUserEvents_EveryScopeCarriesCategoryAndOrganizer(t *testing.T) {
+	for _, scope := range []string{"", "all"} {
+		t.Run("[EXP-04] scope "+scope, func(t *testing.T) {
+			f := newScopeFixture()
+			f.p1.Category = event.CategoryHealth
+			f.p1.Organizer = ""
+			author := participant.NewParticipant("Carla", "Autora", "carla@example.com")
+			author.ID = f.p1.AuthorID
+			f.s.userRepo.addUser(author)
+
+			code, body := f.get(t, scope, f.user.ID, participant.RoleParticipant)
+			require.Equal(t, http.StatusOK, code)
+
+			p1 := userEventsByName(t, body)["P1"]
+			assert.Equal(t, "health", p1["category"])
+			assert.Equal(t, author.Name, p1["organizer"])
+			assert.Equal(t, "other", userEventsByName(t, body)["P2"]["category"])
+			assert.Equal(t, 0, f.s.userRepo.getByIDCalls, "the authors are read in one query, never one per event")
+		})
+	}
 }

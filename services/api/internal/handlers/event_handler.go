@@ -427,7 +427,7 @@ func (h *EventHandler) CreateEvent(c *gin.Context) {
 		newEvent.CoverColor = color
 	}
 
-	if req.Category != nil && *req.Category != "" {
+	if req.Category != nil {
 		category := event.Category(*req.Category)
 		if !category.IsValid() {
 			h.log.Warn("invalid category", "value", *req.Category)
@@ -1574,6 +1574,7 @@ func (h *EventHandler) GetAllEvents(c *gin.Context) {
 	}
 
 	// Transform events data
+	organizers := organizersOf(h.userRepo, filteredEvents)
 	eventData := make([]gin.H, len(filteredEvents))
 	for i, evt := range filteredEvents {
 		// Get participant IDs for this event
@@ -1593,7 +1594,7 @@ func (h *EventHandler) GetAllEvents(c *gin.Context) {
 			"end_date":                         evt.EndDate.Format("2006-01-02"),
 			"stage":                            evt.Stage.String(),
 			"author_id":                        evt.AuthorID.String(),
-			"organizer":                        organizerOf(h.userRepo, evt),
+			"organizer":                        organizers[evt.ID],
 			"max_participants":                 evt.MaxParticipants,
 			"participation_estimated_end_date": formatDatePtr(evt.ParticipationEstimatedEndDate),
 			"voting_estimated_end_date":        formatDatePtr(evt.VotingEstimatedEndDate),
@@ -1762,8 +1763,6 @@ func (h *EventHandler) buildEventDetail(evt *event.Event) (gin.H, int) {
 	}, len(participantIDs)
 }
 
-// UpdateEventRequest holds the editable fields of PATCH /events/{event_id}.
-// Pointers tell an absent field from a zero value; ranges are validated by
 // respondInvalidCategory answers 400 INVALID_CATEGORY listing the accepted identifiers (EVE-E29).
 func respondInvalidCategory(c *gin.Context) {
 	c.JSON(http.StatusBadRequest, gin.H{
@@ -1776,15 +1775,43 @@ func respondInvalidCategory(c *gin.Context) {
 // organizerOf is the organizer shown for evt: the one stored or, when none was given, the name of
 // its author (EXP-02).
 func organizerOf(users postgres.UserRepository, evt *event.Event) string {
-	if evt.Organizer != "" {
-		return evt.Organizer
-	}
-	if author, err := users.GetByID(evt.AuthorID.String()); err == nil {
-		return author.Name
-	}
-	return ""
+	return organizersOf(users, []*event.Event{evt})[evt.ID]
 }
 
+// organizersOf is organizerOf for a list of events, with the names of the authors read in one
+// query. A name that cannot be read is left empty: the organizer is presentation only.
+func organizersOf(users postgres.UserRepository, events []*event.Event) map[uuid.UUID]string {
+	out := make(map[uuid.UUID]string, len(events))
+	authors := []uuid.UUID{}
+	seen := map[uuid.UUID]bool{}
+	for _, evt := range events {
+		out[evt.ID] = evt.Organizer
+		if evt.Organizer == "" && !seen[evt.AuthorID] {
+			seen[evt.AuthorID] = true
+			authors = append(authors, evt.AuthorID)
+		}
+	}
+	if len(authors) == 0 {
+		return out
+	}
+	found, err := users.GetByIDs(authors)
+	if err != nil {
+		return out
+	}
+	names := make(map[uuid.UUID]string, len(found))
+	for _, u := range found {
+		names[u.ID] = u.Name
+	}
+	for _, evt := range events {
+		if evt.Organizer == "" {
+			out[evt.ID] = names[evt.AuthorID]
+		}
+	}
+	return out
+}
+
+// UpdateEventRequest holds the editable fields of PATCH /events/{event_id}.
+// Pointers tell an absent field from a zero value; ranges are validated by
 // validateUpdateEventRequest because binding tags skip zero values.
 type UpdateEventRequest struct {
 	Name            *string `json:"name"`

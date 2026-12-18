@@ -162,6 +162,18 @@ func (r *PostgresUserRepository) GetByID(id string) (*participant.User, error) {
 	return &user, nil
 }
 
+// GetByIDs reads the accounts of ids in one query; an id without an account is left out.
+func (r *PostgresUserRepository) GetByIDs(ids []uuid.UUID) ([]*participant.User, error) {
+	users := []*participant.User{}
+	if len(ids) == 0 {
+		return users, nil
+	}
+	if err := r.db.Where("id IN ?", ids).Find(&users).Error; err != nil {
+		return nil, fmt.Errorf("failed to get users by ID: %w", err)
+	}
+	return users, nil
+}
+
 func (r *PostgresUserRepository) GetByEmail(email string) (*participant.User, error) {
 	r.log.Debug("retrieving user by email")
 

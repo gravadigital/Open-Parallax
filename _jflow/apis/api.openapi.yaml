@@ -720,8 +720,8 @@ paths:
                         start_date: { type: string, format: date-time }
                         date: { type: string, format: date-time, description: Duplicado de start_date }
                         end_date: { type: string, format: date-time }
-                        organizer: { type: string, description: 'Si el evento no define organizador, cae al nombre del autor (EXP-02)' }
-                        category: { $ref: '#/components/schemas/Category', description: 'Solo con scope=all' }
+                        organizer: { type: string, description: 'Si el evento no define organizador, cae al nombre del autor (EXP-02); los nombres de los autores se leen en una sola consulta' }
+                        category: { $ref: '#/components/schemas/Category' }
                         author_id: { type: string, format: uuid }
                         creator_id: { type: string, format: uuid, description: Duplicado de author_id }
                         created_at: { type: string, format: date-time }
@@ -771,7 +771,8 @@ paths:
       summary: Listar eventos
       description: |
         Paginación **en memoria**: trae todos los eventos y pagina después, con una consulta
-        de participantes por evento (N+1).
+        de participantes por evento (N+1). El `organizer` de cada evento sin organizador indicado es
+        el nombre de su autor; esos nombres se leen en una sola consulta por página (#782).
 
         **Nunca devuelve eventos en `creation` ni privados** (tampoco a su autor ni a un `admin`,
         EXP-01); `stage=creation` → `data: []`. Los conteos por etapa tampoco los cuentan.
@@ -873,7 +874,7 @@ paths:
                   default: 20
                   nullable: true
                 cover_color: { $ref: '#/components/schemas/CoverColor' }
-                category: { $ref: '#/components/schemas/Category' }
+                category: { $ref: '#/components/schemas/Category', description: '`other` si no viene o es null; una cadena vacía, como cualquier valor fuera de la lista, responde `400 INVALID_CATEGORY` (EVE-E29)' }
                 visibility: { $ref: '#/components/schemas/Visibility' }
       responses:
         '201':

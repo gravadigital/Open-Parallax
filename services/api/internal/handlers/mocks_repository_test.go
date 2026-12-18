@@ -255,6 +255,8 @@ type mockUserRepository struct {
 	resetTokenLookups  int // calls to GetByResetTokenHash
 	getParticipantsErr error
 	getByIDErr         error
+	getByIDCalls       int // calls to GetByID
+	getByIDsCalls      int // calls to GetByIDs
 	usernameExistsFn   func(username string) (bool, error)
 	createErr          error
 	// linkGoogleIdentityFn replaces LinkGoogleIdentity, to simulate a concurrent link.
@@ -319,6 +321,7 @@ func (m *mockUserRepository) Create(u *participant.User) error {
 }
 
 func (m *mockUserRepository) GetByID(id string) (*participant.User, error) {
+	m.getByIDCalls++
 	if m.getByIDErr != nil {
 		return nil, m.getByIDErr
 	}
@@ -327,6 +330,20 @@ func (m *mockUserRepository) GetByID(id string) (*participant.User, error) {
 		return nil, fmt.Errorf("user not found: %s", id)
 	}
 	return u, nil
+}
+
+func (m *mockUserRepository) GetByIDs(ids []uuid.UUID) ([]*participant.User, error) {
+	m.getByIDsCalls++
+	if m.getByIDErr != nil {
+		return nil, m.getByIDErr
+	}
+	out := []*participant.User{}
+	for _, id := range ids {
+		if u, ok := m.users[id.String()]; ok {
+			out = append(out, u)
+		}
+	}
+	return out, nil
 }
 
 // GetByEmail returns the exact error string "user not found" (no email

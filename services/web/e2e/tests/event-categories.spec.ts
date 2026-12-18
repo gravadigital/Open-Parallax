@@ -161,7 +161,7 @@ test('[EVE-02][EVE-05][EVE-E9][EXP-01][EXP-05][EXP-11][EXP-12][782-AC-02] the ev
     if (!b) throw new Error('not rendered');
     return { top: b.y, middle: b.y + b.height / 2, left: b.x, right: b.x + b.width };
   };
-  for (const width of [768, 820, 900, 960, 999, 1000, 1024, 1280, 1366, 1440]) {
+  for (const width of [768, 784, 820, 900, 960, 1000, 1024, 1040, 1099, 1100, 1180, 1280, 1366, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     const list = await box(page.getByRole('table'));
     const tabs = await box(page.getByRole('tablist', { name: 'Filtrar por etapa' }));
@@ -171,14 +171,41 @@ test('[EVE-02][EVE-05][EVE-E9][EXP-01][EXP-05][EXP-11][EXP-12][782-AC-02] the ev
     // The stage tabs never wrap: all of them on one line, whatever the counts.
     const tabTops = await page.getByRole('tab').evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
     expect(new Set(tabTops).size, `stage tabs on one line at ${width} px`).toBe(1);
+    // …and none of them is cut or scrolled out of its pill.
+    expect(
+      await page.getByRole('tablist', { name: 'Filtrar por etapa' }).evaluate((el) => el.scrollWidth <= el.clientWidth),
+      `every stage tab in view at ${width} px`
+    ).toBe(true);
+    // The placeholder of the search fits its field.
+    expect(
+      await page.getByRole('searchbox', { name: 'Buscar eventos' }).evaluate((el) => {
+        const input = el as HTMLInputElement;
+        const style = getComputedStyle(input);
+        const ctx = document.createElement('canvas').getContext('2d') as CanvasRenderingContext2D;
+        ctx.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+        return ctx.measureText(input.placeholder).width <= input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      }),
+      `the search placeholder fits at ${width} px`
+    ).toBe(true);
+    expect(
+      await page.getByRole('combobox', { name: 'Categoría' }).evaluate((el) => {
+        const select = el as HTMLSelectElement;
+        const style = getComputedStyle(select);
+        const ctx = document.createElement('canvas').getContext('2d') as CanvasRenderingContext2D;
+        ctx.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+        const text = select.options[select.selectedIndex].text;
+        return ctx.measureText(text).width <= select.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      }),
+      `the chosen category fits at ${width} px`
+    ).toBe(true);
     expect(Math.abs(search.middle - category.middle), `search and category on one row at ${width} px`).toBeLessThanOrEqual(4);
     expect(search.top, `the search row is below the stages at ${width} px`).toBeGreaterThan(tabs.top + 20);
     expect(Math.abs(toggle.right - list.right), `the view toggle ends with the list at ${width} px`).toBeLessThanOrEqual(6);
-    if (width >= 1000) {
+    if (width >= 1100) {
       expect(Math.abs(tabs.middle - toggle.middle), `stages and view on one row at ${width} px`).toBeLessThanOrEqual(4);
       expect(Math.abs(category.right - list.right), `the category ends with the list at ${width} px`).toBeLessThanOrEqual(6);
     } else {
-      // Between 768 and 999 px the stages take the first row and the view, with icons, joins the search row.
+      // Between 768 and 1099 px the stages take the first row and the view, with icons, joins the search row.
       expect(Math.abs(search.middle - toggle.middle), `search, category and view on one row at ${width} px`).toBeLessThanOrEqual(4);
       await expect(page.getByRole('button', { name: 'Lista' })).toBeVisible();
     }

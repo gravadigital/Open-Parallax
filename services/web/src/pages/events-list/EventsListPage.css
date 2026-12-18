@@ -167,7 +167,7 @@
 /* ---------- Filtros ----------
    Dos filas fijas del ancho del listado, que dependen solo del ancho de la pantalla: las etapas
    (nunca en dos líneas) con la vista en el borde derecho y, debajo, la búsqueda y la categoría.
-   Entre 768 y 999 px las etapas ocupan la primera fila y la vista, solo con íconos, pasa a la
+   Entre 768 y 1099 px las etapas ocupan la primera fila y la vista, solo con íconos, pasa a la
    segunda. En el teléfono no hay vista y todo se apila. */
 .evl-toolbar {
   display: grid;
@@ -244,12 +244,16 @@
   grid-area: category;
   min-width: 0;
 }
-@media (min-width: 768px) and (max-width: 999px) {
+@media (min-width: 768px) and (max-width: 1099px) {
   .evl-toolbar {
-    grid-template-columns: minmax(0, 1fr) 220px auto;
+    grid-template-columns: minmax(0, 1fr) 212px auto;
     grid-template-areas:
       'tabs tabs tabs'
       'search category view';
+    column-gap: 10px;
+  }
+  .evl-view .ui-view-toggle__option {
+    padding: 6px 9px;
   }
   /* La vista solo con íconos; cada botón conserva su nombre accesible. */
   .evl-view .ui-view-toggle__option span {

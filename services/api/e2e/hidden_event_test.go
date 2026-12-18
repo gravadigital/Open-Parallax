@@ -33,7 +33,7 @@ func (c eventCall) on(t *testing.T, eventID string, caller user) response {
 }
 
 // managementCalls is how many of everyEventCall's operations, the first ones, are management.
-const managementCalls = 13
+const managementCalls = 17
 
 // everyEventCall is every operation on an event of the contract that a user other than its
 // author can attempt, with the participant id of the caller where the path has one.
@@ -58,6 +58,10 @@ func everyEventCall(caller user) []eventCall {
 		{name: "generate assignments", method: http.MethodPost, path: "/generate-assignments"},
 		{name: "recalculate results", method: http.MethodPost, path: "/distributed-results/recalculate"},
 		{name: "voting progress", method: http.MethodGet, path: "/voting-statistics"},
+		{name: "regenerate the invitation link", method: http.MethodPost, path: "/invitation-code"},
+		{name: "list the invitees", method: http.MethodGet, path: "/invitations"},
+		{name: "invite", method: http.MethodPost, path: "/invitations", body: map[string]any{"emails": []string{"invitada@example.com"}}},
+		{name: "remove an invitee", method: http.MethodDelete, path: "/invitations/" + uuid.NewString()},
 		// Anyone with a session, or anyone at all.
 		{name: "detail", method: http.MethodGet, path: ""},
 		{name: "share", method: http.MethodGet, path: "/share"},

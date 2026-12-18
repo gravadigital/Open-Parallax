@@ -650,7 +650,6 @@ export const es = {
     meta: '{organizer} · creado el {date}',
     editData: 'Editar datos',
     changeColor: 'Cambiar color',
-    copyInvite: 'Copiar enlace de invitación',
     copied: '✓ Copiado',
     share: 'Compartir',
     loading: 'Cargando gestión…',

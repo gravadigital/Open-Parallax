@@ -650,7 +650,6 @@ export const en: Catalog = {
     meta: '{organizer} · created on {date}',
     editData: 'Edit details',
     changeColor: 'Change color',
-    copyInvite: 'Copy invitation link',
     copied: '✓ Copied',
     share: 'Share',
     loading: 'Loading management…',

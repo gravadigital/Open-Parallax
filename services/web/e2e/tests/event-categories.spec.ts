@@ -161,18 +161,27 @@ test('[EVE-02][EVE-05][EVE-E9][EXP-01][EXP-05][EXP-11][EXP-12][782-AC-02] the ev
     if (!b) throw new Error('not rendered');
     return { top: b.y, middle: b.y + b.height / 2, left: b.x, right: b.x + b.width };
   };
-  for (const width of [768, 1024, 1280, 1366, 1440]) {
+  for (const width of [768, 820, 900, 960, 999, 1000, 1024, 1280, 1366, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     const list = await box(page.getByRole('table'));
     const tabs = await box(page.getByRole('tablist', { name: 'Filtrar por etapa' }));
     const toggle = await box(page.getByRole('group', { name: 'Cómo ver los eventos' }));
     const search = await box(page.getByRole('searchbox', { name: 'Buscar eventos' }));
     const category = await box(page.getByRole('combobox', { name: 'Categoría' }));
-    expect(Math.abs(tabs.middle - toggle.middle), `stages and view on one row at ${width} px`).toBeLessThanOrEqual(4);
+    // The stage tabs never wrap: all of them on one line, whatever the counts.
+    const tabTops = await page.getByRole('tab').evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
+    expect(new Set(tabTops).size, `stage tabs on one line at ${width} px`).toBe(1);
     expect(Math.abs(search.middle - category.middle), `search and category on one row at ${width} px`).toBeLessThanOrEqual(4);
-    expect(search.top, `the search row is below at ${width} px`).toBeGreaterThan(toggle.top);
+    expect(search.top, `the search row is below the stages at ${width} px`).toBeGreaterThan(tabs.top + 20);
     expect(Math.abs(toggle.right - list.right), `the view toggle ends with the list at ${width} px`).toBeLessThanOrEqual(6);
-    expect(Math.abs(category.right - list.right), `the category ends with the list at ${width} px`).toBeLessThanOrEqual(6);
+    if (width >= 1000) {
+      expect(Math.abs(tabs.middle - toggle.middle), `stages and view on one row at ${width} px`).toBeLessThanOrEqual(4);
+      expect(Math.abs(category.right - list.right), `the category ends with the list at ${width} px`).toBeLessThanOrEqual(6);
+    } else {
+      // Between 768 and 999 px the stages take the first row and the view, with icons, joins the search row.
+      expect(Math.abs(search.middle - toggle.middle), `search, category and view on one row at ${width} px`).toBeLessThanOrEqual(4);
+      await expect(page.getByRole('button', { name: 'Lista' })).toBeVisible();
+    }
   }
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.screenshot({ path: `${screenshotsDir}/782/eventos-filtros-desktop.png` });

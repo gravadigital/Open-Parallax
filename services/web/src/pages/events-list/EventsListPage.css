@@ -165,19 +165,25 @@
 }
 
 /* ---------- Filtros ----------
-   Dos filas fijas del ancho del listado: las etapas y la vista; debajo, la búsqueda y la categoría. */
+   Dos filas fijas del ancho del listado, que dependen solo del ancho de la pantalla: las etapas
+   (nunca en dos líneas) con la vista en el borde derecho y, debajo, la búsqueda y la categoría.
+   Entre 768 y 999 px las etapas ocupan la primera fila y la vista, solo con íconos, pasa a la
+   segunda. En el teléfono no hay vista y todo se apila. */
 .evl-toolbar {
   display: grid;
+  grid-template-columns: minmax(0, 1fr) 260px;
+  grid-template-areas:
+    'tabs view'
+    'search category';
+  align-items: center;
   gap: var(--ref-space-ms);
 }
 .evl-toolbar__row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: var(--ref-space-ms);
-  min-width: 0;
+  display: contents;
 }
 .evl-filters {
+  grid-area: tabs;
+  justify-self: start;
   min-width: 0;
   max-width: 100%;
   padding: var(--ref-space-xs);
@@ -186,7 +192,8 @@
   border-radius: var(--radius-field);
 }
 .evl-filters .ui-filter-tabs {
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  overflow-x: auto;
   gap: var(--ref-space-xs);
 }
 .evl-filters .ui-filter-tabs__tab {
@@ -204,10 +211,11 @@
   font-weight: var(--ref-font-weight-semibold);
 }
 .evl-view {
-  flex: none;
+  grid-area: view;
+  justify-self: end;
 }
 .evl-search {
-  flex: 1 1 auto;
+  grid-area: search;
   min-width: 0;
 }
 .evl-search .ui-text-field {
@@ -233,18 +241,39 @@
   font-size: var(--ref-font-size-md);
 }
 .evl-category {
-  flex: 0 0 260px;
+  grid-area: category;
+  min-width: 0;
+}
+@media (min-width: 768px) and (max-width: 999px) {
+  .evl-toolbar {
+    grid-template-columns: minmax(0, 1fr) 220px auto;
+    grid-template-areas:
+      'tabs tabs tabs'
+      'search category view';
+  }
+  /* La vista solo con íconos; cada botón conserva su nombre accesible. */
+  .evl-view .ui-view-toggle__option span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+  }
 }
 @media (max-width: 767px) {
+  .evl-toolbar {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      'tabs'
+      'search'
+      'category';
+  }
+  .evl-filters .ui-filter-tabs {
+    flex-wrap: wrap;
+  }
   .evl-view {
     display: none;
-  }
-  .evl-toolbar__row--search {
-    flex-direction: column;
-    align-items: stretch;
-  }
-  .evl-category {
-    flex: none;
   }
 }
 

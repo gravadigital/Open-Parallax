@@ -376,6 +376,7 @@ func TestUpdateEventStage_OpensVotingInOneOperation(t *testing.T) {
 	assert.Equal(t, float64(3), voting["total_attachments"])
 	cfg := voting["configuration"].(map[string]interface{})
 	assert.Equal(t, float64(2), cfg["attachments_per_evaluator"])
+	assert.Equal(t, "balanced", cfg["quality_level"], "[VOT-02] without a level the configuration is balanced")
 	assert.Equal(t, 0.7, cfg["quality_good_threshold"], "[VOT-02]")
 	assert.Equal(t, 0.45, cfg["quality_bad_threshold"], "[VOT-02]")
 	assert.Equal(t, float64(1), cfg["adjustment_magnitude"], "[VOT-02]")
@@ -438,6 +439,26 @@ func TestUpdateEventStage_ThreeInscribedIsNoLongerTheRule(t *testing.T) {
 	assert.Equal(t, float64(3), voting["total_attachments"])
 }
 
+func TestUpdateEventStage_TheLevelTakesTheThresholdsOfTheDeploy(t *testing.T) {
+	t.Run("[VOT-02][779-AC-02] opening with a level stores the thresholds the deploy has for it", func(t *testing.T) {
+		s := newTestEventHandlerSet()
+		s.handler.config.Quality.Levels = vote.DefaultQualityLevels()
+		s.handler.config.Quality.Levels.Strict = vote.QualityThresholds{Good: 0.9, Bad: 0.5}
+		f := seedOpenVoting(s, 4, 3)
+
+		w := patchStage(t, s, f.event.ID, votingBody(dateStr(time.Now().AddDate(0, 0, 3)),
+			map[string]interface{}{"attachments_per_evaluator": 2, "quality_level": "strict"}))
+
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		saved := s.setupRepo.config
+		require.NotNil(t, saved)
+		require.NotNil(t, saved.QualityLevel)
+		assert.Equal(t, vote.QualityStrict, *saved.QualityLevel)
+		assert.Equal(t, 0.9, saved.QualityGoodThreshold)
+		assert.Equal(t, 0.5, saved.QualityBadThreshold)
+	})
+}
+
 func TestUpdateEventStage_RejectsVotingWithoutConfiguration(t *testing.T) {
 	s := newTestEventHandlerSet()
 	f := seedOpenVoting(s, 3, 3)
@@ -480,28 +501,70 @@ func TestUpdateEventStage_VotingConfigurationDefaultsAndRules(t *testing.T) {
 			cfg: map[string]interface{}{"attachments_per_evaluator": 1}, wantStatus: http.StatusBadRequest, wantCode: "MATH_CONSTRAINT_VIOLATION",
 		},
 		{
-			name: "equal thresholds", inscribed: 3,
-			cfg:        map[string]interface{}{"attachments_per_evaluator": 2, "quality_good_threshold": 0.5, "quality_bad_threshold": 0.5},
-			wantStatus: http.StatusBadRequest, wantCode: "INVALID_THRESHOLDS",
-		},
-		{
-			name: "gap below 0.1 against the default", inscribed: 3,
-			cfg:        map[string]interface{}{"attachments_per_evaluator": 2, "quality_good_threshold": 0.35},
-			wantStatus: http.StatusBadRequest, wantCode: "INVALID_THRESHOLDS",
-		},
-		{
-			name: "inverted thresholds", inscribed: 3,
-			cfg:        map[string]interface{}{"attachments_per_evaluator": 2, "quality_good_threshold": 0.3, "quality_bad_threshold": 0.6},
-			wantStatus: http.StatusBadRequest, wantCode: "INVALID_THRESHOLDS",
-		},
-		{
-			name: "gap of exactly 0.1", inscribed: 3,
-			cfg:        map[string]interface{}{"attachments_per_evaluator": 2, "quality_good_threshold": 0.7, "quality_bad_threshold": 0.6},
+			name: "[VOT-02] the strict level stores its thresholds", inscribed: 3,
+			cfg:        map[string]interface{}{"attachments_per_evaluator": 2, "quality_level": "strict"},
 			wantStatus: http.StatusOK,
 			check: func(t *testing.T, cfg map[string]interface{}, _ float64) {
-				assert.Equal(t, 0.7, cfg["quality_good_threshold"])
-				assert.Equal(t, 0.6, cfg["quality_bad_threshold"])
+				assert.Equal(t, "strict", cfg["quality_level"])
+				assert.Equal(t, 0.8, cfg["quality_good_threshold"])
+				assert.Equal(t, 0.55, cfg["quality_bad_threshold"])
 			},
+		},
+		{
+			name: "[VOT-02] the flexible level stores its thresholds", inscribed: 3,
+			cfg:        map[string]interface{}{"attachments_per_evaluator": 2, "quality_level": "flexible"},
+			wantStatus: http.StatusOK,
+			check: func(t *testing.T, cfg map[string]interface{}, _ float64) {
+				assert.Equal(t, "flexible", cfg["quality_level"])
+				assert.Equal(t, 0.6, cfg["quality_good_threshold"])
+				assert.Equal(t, 0.35, cfg["quality_bad_threshold"])
+			},
+		},
+		{
+			name: "[VOT-02] a null level is the balanced one", inscribed: 3,
+			cfg:        map[string]interface{}{"attachments_per_evaluator": 2, "quality_level": nil},
+			wantStatus: http.StatusOK,
+			check: func(t *testing.T, cfg map[string]interface{}, _ float64) {
+				assert.Equal(t, "balanced", cfg["quality_level"])
+			},
+		},
+		{
+			name: "[VOT-E3] a level that is not flexible, balanced or strict", inscribed: 3,
+			cfg:        map[string]interface{}{"attachments_per_evaluator": 2, "quality_level": "extreme"},
+			wantStatus: http.StatusBadRequest, wantCode: "INVALID_THRESHOLDS",
+		},
+		{
+			name: "[VOT-E3] a level that is not a string", inscribed: 3,
+			cfg:        map[string]interface{}{"attachments_per_evaluator": 2, "quality_level": 2},
+			wantStatus: http.StatusBadRequest, wantCode: "INVALID_THRESHOLDS",
+		},
+		{
+			name: "[VOT-E3] a request that brings the balanced thresholds", inscribed: 3,
+			cfg:        map[string]interface{}{"attachments_per_evaluator": 2, "quality_good_threshold": 0.7, "quality_bad_threshold": 0.45},
+			wantStatus: http.StatusBadRequest, wantCode: "INVALID_THRESHOLDS",
+		},
+		{
+			name: "[VOT-E3] a request that brings only the bad threshold, with a level", inscribed: 3,
+			cfg:        map[string]interface{}{"attachments_per_evaluator": 2, "quality_level": "balanced", "quality_bad_threshold": 0.45},
+			wantStatus: http.StatusBadRequest, wantCode: "INVALID_THRESHOLDS",
+		},
+		{
+			name: "[VOT-E3] a threshold outside 0 to 1 is rejected as a threshold", inscribed: 3,
+			cfg:        map[string]interface{}{"attachments_per_evaluator": 2, "quality_good_threshold": 5},
+			wantStatus: http.StatusBadRequest, wantCode: "INVALID_THRESHOLDS",
+		},
+		{
+			name: "[VOT-E3] a threshold that is not a number is rejected as a threshold", inscribed: 3,
+			cfg:        map[string]interface{}{"attachments_per_evaluator": 2, "quality_good_threshold": "alto"},
+			wantStatus: http.StatusBadRequest, wantCode: "INVALID_THRESHOLDS",
+		},
+		{
+			name: "[VOT-E21] n of 11", inscribed: 3,
+			cfg: map[string]interface{}{"attachments_per_evaluator": 2, "adjustment_magnitude": 11}, wantStatus: http.StatusBadRequest, wantCode: "INVALID_PAYLOAD",
+		},
+		{
+			name: "[VOT-E21] min evaluations of 21", inscribed: 3,
+			cfg: map[string]interface{}{"attachments_per_evaluator": 2, "min_evaluations_per_file": 21}, wantStatus: http.StatusBadRequest, wantCode: "INVALID_PAYLOAD",
 		},
 		{
 			name: "m of zero", inscribed: 3,

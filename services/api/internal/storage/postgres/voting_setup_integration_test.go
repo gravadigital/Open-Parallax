@@ -176,3 +176,45 @@ func TestVotingConfigurations_RejectInvalidSanctionAtTheDatabase(t *testing.T) {
 	require.NoError(t, tx.Raw(`SELECT non_evaluator_sanction FROM voting_configurations WHERE event_id = ?`, f.eventID).Scan(&sanction).Error)
 	assert.Equal(t, "exclusion", sanction, "a row without a sanction defaults to exclusion")
 }
+
+func TestOpenVoting_PersistsTheQualityLevel(t *testing.T) {
+	for name, replace := range map[string]bool{"created": false, "replacing a configuration from the separate step": true} {
+		t.Run("[VOT-02] the configuration keeps the level and its thresholds, "+name, func(t *testing.T) {
+			tx := migratedTx(t)
+			f := seedParticipation(t, tx)
+			repo := NewPostgresVotingSetupRepository(tx)
+			date := time.Date(2026, 10, 20, 0, 0, 0, 0, time.UTC)
+			if replace {
+				require.NoError(t, tx.Exec(
+					`INSERT INTO voting_configurations (event_id, attachments_per_evaluator, min_evaluations_per_file, adjustment_magnitude, non_evaluator_penalty, quality_level) VALUES (?, 2, 2, 1, 10, 'balanced')`,
+					f.eventID).Error)
+			}
+			cfg := f.config(2)
+			strict := vote.QualityStrict
+			cfg.QualityLevel = &strict
+			cfg.QualityGoodThreshold, cfg.QualityBadThreshold = 0.8, 0.55
+
+			require.NoError(t, repo.OpenVoting(f.eventID.String(), &date, cfg, f.validAssignments()))
+
+			stored, err := NewPostgresVotingConfigurationRepository(tx).GetByEventID(f.eventID.String())
+			require.NoError(t, err)
+			require.NotNil(t, stored.QualityLevel)
+			assert.Equal(t, vote.QualityStrict, *stored.QualityLevel)
+			assert.Equal(t, 0.8, stored.QualityGoodThreshold)
+			assert.Equal(t, 0.55, stored.QualityBadThreshold)
+		})
+	}
+
+	t.Run("[VOT-11] a configuration without a level reads back without one", func(t *testing.T) {
+		tx := migratedTx(t)
+		f := seedParticipation(t, tx)
+		require.NoError(t, tx.Exec(
+			`INSERT INTO voting_configurations (event_id, attachments_per_evaluator, min_evaluations_per_file, adjustment_magnitude, non_evaluator_penalty, quality_good_threshold, quality_bad_threshold) VALUES (?, 2, 2, 1, 10, 0.6, 0.3)`,
+			f.eventID).Error)
+
+		stored, err := NewPostgresVotingConfigurationRepository(tx).GetByEventID(f.eventID.String())
+		require.NoError(t, err)
+		assert.Nil(t, stored.QualityLevel)
+		assert.Equal(t, 0.6, stored.QualityGoodThreshold)
+	})
+}

@@ -869,7 +869,7 @@ func (h *EventHandler) prepareVoting(c *gin.Context, eventID string, eventUUID u
 	}
 
 	k := len(attachments)
-	config, err := vote.BuildVotingConfiguration(eventUUID, req.input(), k)
+	config, err := vote.BuildVotingConfiguration(eventUUID, req.input(), k, qualityLevels(h.config))
 	if err != nil {
 		h.log.Warn("invalid voting configuration", "event_id", eventID, "error", err)
 		respondVotingConfigError(c, err)
@@ -903,6 +903,7 @@ func votingConfigurationPayload(cfg *vote.VotingConfiguration) gin.H {
 		"id":                        cfg.ID.String(),
 		"event_id":                  cfg.EventID.String(),
 		"attachments_per_evaluator": cfg.AttachmentsPerEvaluator,
+		"quality_level":             cfg.QualityLevel,
 		"quality_good_threshold":    cfg.QualityGoodThreshold,
 		"quality_bad_threshold":     cfg.QualityBadThreshold,
 		"adjustment_magnitude":      cfg.AdjustmentMagnitude,

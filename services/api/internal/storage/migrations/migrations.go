@@ -256,6 +256,12 @@ func GetMigrations() []Migration {
 			Up:   migration038Up,
 			Down: migration038Down,
 		},
+		{
+			ID:   "039",
+			Name: "quality_level",
+			Up:   migration039Up,
+			Down: migration039Down,
+		},
 	}
 }
 

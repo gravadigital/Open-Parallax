@@ -227,6 +227,7 @@ func TestCreateVotingConfiguration_DefaultMinEvaluationsIsMinOfThreeAndM(t *test
 	data := jsonBody(t, w)["data"].(map[string]interface{})
 	assert.Equal(t, float64(2), data["attachments_per_evaluator"])
 	assert.Equal(t, float64(2), data["min_evaluations_per_file"])
+	assert.Equal(t, "balanced", data["quality_level"], "[VOT-02] without a level the configuration is balanced")
 	assert.Equal(t, 0.7, data["quality_good_threshold"], "[VOT-02]")
 	assert.Equal(t, 0.45, data["quality_bad_threshold"], "[VOT-02]")
 	assert.Equal(t, float64(1), data["adjustment_magnitude"], "[VOT-02] recommended n for k=3, m=2")
@@ -266,19 +267,41 @@ func TestCreateVotingConfiguration_RejectsAdjustmentAboveItsCap(t *testing.T) {
 	assert.Empty(t, s.configRepo.byEvent)
 }
 
-func TestCreateVotingConfiguration_RejectsCloseThresholdsWith400(t *testing.T) {
-	s := newTestHandlerSet()
-	e := newParticipationEvent()
-	s.eventRepo.addEvent(e)
-	users := addParticipants(s, e.ID, 3)
-	addAttachments(s, e.ID, users)
+func TestCreateVotingConfiguration_QualityLevel(t *testing.T) {
+	create := func(t *testing.T, s *testHandlerSet, body map[string]interface{}) (*httptest.ResponseRecorder, string) {
+		e := newParticipationEvent()
+		s.eventRepo.addEvent(e)
+		users := addParticipants(s, e.ID, 3)
+		addAttachments(s, e.ID, users)
+		return performRequest(t, http.MethodPost, s.handler.CreateVotingConfiguration,
+			gin.Params{{Key: "event_id", Value: e.ID.String()}}, "", body), e.ID.String()
+	}
 
-	w := performRequest(t, http.MethodPost, s.handler.CreateVotingConfiguration,
-		gin.Params{{Key: "event_id", Value: e.ID.String()}}, "",
-		map[string]interface{}{"attachments_per_evaluator": 2, "quality_good_threshold": 0.65, "quality_bad_threshold": 0.6})
+	t.Run("[VOT-02] the separate step stores the chosen level with its thresholds", func(t *testing.T) {
+		s := newTestHandlerSet()
+		w, eventID := create(t, s, map[string]interface{}{"attachments_per_evaluator": 2, "quality_level": "strict"})
+		require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+		data := jsonBody(t, w)["data"].(map[string]interface{})
+		assert.Equal(t, "strict", data["quality_level"])
+		saved := s.configRepo.byEvent[eventID]
+		require.NotNil(t, saved.QualityLevel)
+		assert.Equal(t, vote.QualityStrict, *saved.QualityLevel)
+		assert.Equal(t, 0.8, saved.QualityGoodThreshold)
+		assert.Equal(t, 0.55, saved.QualityBadThreshold)
+	})
 
-	assert.Equal(t, http.StatusBadRequest, w.Code)
-	assert.Equal(t, "INVALID_THRESHOLDS", jsonBody(t, w)["code"])
+	for name, body := range map[string]map[string]interface{}{
+		"[VOT-E3] a level that is not one of the three": {"attachments_per_evaluator": 2, "quality_level": "medium"},
+		"[VOT-E3] a request with thresholds":            {"attachments_per_evaluator": 2, "quality_good_threshold": 0.65, "quality_bad_threshold": 0.6},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newTestHandlerSet()
+			w, _ := create(t, s, body)
+			assert.Equal(t, http.StatusBadRequest, w.Code)
+			assert.Equal(t, "INVALID_THRESHOLDS", jsonBody(t, w)["code"])
+			assert.Empty(t, s.configRepo.byEvent)
+		})
+	}
 }
 
 func TestCreateVotingConfiguration_RejectsMExceedingConflictOfInterestBound(t *testing.T) {
@@ -702,6 +725,60 @@ func TestGetDistributedResults_SucceedsWithPartialVoting(t *testing.T) {
 	assert.NotEmpty(t, data["global_ranking"])
 }
 
+func TestGetDistributedResults_UsesTheStoredThresholds(t *testing.T) {
+	t.Run("[779-AC-02][RES-04] the recalculation uses the thresholds stored when the voting opened, not the deploy's current ones", func(t *testing.T) {
+		s := newTestHandlerSet()
+		// The deploy changed the strict level after the voting opened: with 0.9 and 0.4, an
+		// evaluator with Q = 0.5 would be neutral.
+		s.handler.config.Quality.Levels = vote.DefaultQualityLevels()
+		s.handler.config.Quality.Levels.Strict = vote.QualityThresholds{Good: 0.9, Bad: 0.4}
+		e := newResultsEvent()
+		s.eventRepo.addEvent(e)
+		users := addParticipants(s, e.ID, 4)
+		attachments := addAttachments(s, e.ID, users)
+		strict := vote.QualityStrict
+		s.configRepo.byEvent[e.ID.String()] = &vote.VotingConfiguration{
+			ID: uuid.New(), EventID: e.ID, AttachmentsPerEvaluator: 3, QualityLevel: &strict,
+			QualityGoodThreshold: 0.8, QualityBadThreshold: 0.55, AdjustmentMagnitude: 1, MinEvaluationsPerFile: 3,
+			NonEvaluatorSanction: vote.SanctionExclusion, NonEvaluatorPenalty: 10,
+		}
+		// The paper's main case: a ranks B, C, D; b ranks A, C, D; c ranks A, B, D; d ranks C, A, B.
+		// Without one's own votes, Q is 0.5 for a, 1 for b and c, and 0 for d (RES-03).
+		order := [][]int{{1, 2, 3}, {0, 2, 3}, {0, 1, 3}, {2, 0, 1}}
+		for i, ranked := range order {
+			ids := make([]uuid.UUID, len(ranked))
+			for pos, owner := range ranked {
+				ids[pos] = attachments[owner].ID
+			}
+			a := vote.NewAssignment(e.ID, users[i].ID, ids)
+			a.MarkCompleted()
+			s.voteRepo.assignments[a.ID.String()] = a
+			for pos, owner := range ranked {
+				s.voteRepo.votes = append(s.voteRepo.votes, &vote.Vote{
+					ID: uuid.New(), EventID: e.ID, AssignmentID: a.ID, VoterID: users[i].ID,
+					AttachmentID: attachments[owner].ID, RankPosition: pos + 1,
+				})
+			}
+		}
+
+		w := performRequest(t, http.MethodPost, s.handler.GetDistributedResults,
+			gin.Params{{Key: "event_id", Value: e.ID.String()}}, "", nil)
+
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		data := jsonBody(t, w)["data"].(map[string]interface{})
+		require.EqualValues(t, 0.5, data["participant_qualities"].(map[string]interface{})[users[0].ID.String()])
+		for _, row := range data["adjusted_ranking"].([]interface{}) {
+			r := row.(map[string]interface{})
+			if r["attachment_id"] == attachments[0].ID.String() {
+				assert.Equal(t, vote.AdjustmentBadEvaluator, r["adjustment_reason"],
+					"Q = 0.5 is at or below the stored bad threshold 0.55")
+				return
+			}
+		}
+		t.Fatalf("proposal A missing from %v", data["adjusted_ranking"])
+	})
+}
+
 func TestGetDistributedResults_RejectsWrongStage(t *testing.T) {
 	// Voting included: recalculating while people still rank would show them the consensus.
 	for name, e := range map[string]*event.Event{"participation": newParticipationEvent(), "voting": newVotingEvent()} {
@@ -1075,6 +1152,7 @@ func TestGetVotingConfiguration_ReturnsAppliedConfiguration(t *testing.T) {
 			assert.Equal(t, cfg.ID.String(), data["id"])
 			assert.Equal(t, e.ID.String(), data["event_id"])
 			assert.EqualValues(t, 2, data["attachments_per_evaluator"])
+			assert.Equal(t, "balanced", data["quality_level"], "[VOT-11]")
 			assert.EqualValues(t, 0.7, data["quality_good_threshold"])
 			assert.EqualValues(t, 0.45, data["quality_bad_threshold"])
 			assert.EqualValues(t, 1, data["adjustment_magnitude"])
@@ -1083,6 +1161,27 @@ func TestGetVotingConfiguration_ReturnsAppliedConfiguration(t *testing.T) {
 			assert.True(t, ok && createdAt != "")
 		})
 	}
+}
+
+func TestGetVotingConfiguration_WithoutLevel(t *testing.T) {
+	t.Run("[VOT-11] a configuration from before #779 without a level answers it empty, with its stored thresholds", func(t *testing.T) {
+		s := newTestHandlerSet()
+		e := newVotingEvent()
+		s.eventRepo.addEvent(e)
+		cfg := vote.NewVotingConfiguration(e.ID, 2)
+		cfg.QualityLevel = nil
+		cfg.QualityGoodThreshold, cfg.QualityBadThreshold = 0.6, 0.3
+		s.configRepo.byEvent[e.ID.String()] = cfg
+
+		w := getConfigRequest(t, s, e.ID.String())
+
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		data := jsonBody(t, w)["data"].(map[string]interface{})
+		assert.Contains(t, data, "quality_level")
+		assert.Nil(t, data["quality_level"])
+		assert.EqualValues(t, 0.6, data["quality_good_threshold"])
+		assert.EqualValues(t, 0.3, data["quality_bad_threshold"])
+	})
 }
 
 func TestGetVotingConfiguration_OmitsUpdatedAt(t *testing.T) {
@@ -1095,7 +1194,7 @@ func TestGetVotingConfiguration_OmitsUpdatedAt(t *testing.T) {
 
 	require.Equal(t, http.StatusOK, w.Code)
 	data := jsonBody(t, w)["data"].(map[string]interface{})
-	assert.Len(t, data, 11)
+	assert.Len(t, data, 12)
 	assert.NotContains(t, data, "updated_at")
 	assert.Equal(t, "exclusion", data["non_evaluator_sanction"])
 	assert.EqualValues(t, 10, data["non_evaluator_penalty"])
@@ -1269,9 +1368,9 @@ func TestPreviewVotingConfiguration_Success(t *testing.T) {
 	assert.Equal(t, float64(2), data["recommended_m"])
 	assert.Equal(t, float64(1), data["max_adjustment_magnitude"], "[VOT-01]")
 	assert.Equal(t, map[string]interface{}{"2": float64(1)}, data["recommended_adjustment_by_m"], "[VOT-01]")
+	assert.Equal(t, []interface{}{"flexible", "balanced", "strict"}, data["quality_levels"], "[VOT-01] the levels the author can choose")
 	assert.Equal(t, map[string]interface{}{
-		"quality_good_threshold": 0.7,
-		"quality_bad_threshold":  0.45,
+		"quality_level":          "balanced",
 		"adjustment_magnitude":   float64(1),
 		"non_evaluator_sanction": "exclusion",
 		"non_evaluator_penalty":  float64(10),

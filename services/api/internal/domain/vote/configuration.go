@@ -9,8 +9,9 @@ import (
 )
 
 const (
-	// The default quality thresholds (DEC-37): with m = 8, an evaluator who ranks at random
-	// falls at or below 0.45 most of the time, and an honest one with noise almost never does.
+	// The thresholds of the balanced quality level, the default one (DEC-37): with m = 8, an
+	// evaluator who ranks at random falls at or below 0.45 most of the time, and an honest one
+	// with noise almost never does.
 	DefaultQualityGoodThreshold  = 0.7
 	DefaultQualityBadThreshold   = 0.45
 	DefaultMinEvaluationsPerFile = 3
@@ -47,12 +48,15 @@ var (
 // ConfigInput carries the organizer's choices; nil fields take the default.
 type ConfigInput struct {
 	AttachmentsPerEvaluator int
-	QualityGoodThreshold    *float64
-	QualityBadThreshold     *float64
-	AdjustmentMagnitude     *int
-	MinEvaluationsPerFile   *int
-	NonEvaluatorSanction    *string
-	NonEvaluatorPenalty     *int
+	// QualityLevel is flexible, balanced or strict; nil takes balanced (VOT-02, DEC-61).
+	QualityLevel *string
+	// QualityThresholdsSent is true when the request brought quality thresholds, which are no
+	// longer chosen one by one: it is rejected (VOT-E3, DEC-61).
+	QualityThresholdsSent bool
+	AdjustmentMagnitude   *int
+	MinEvaluationsPerFile *int
+	NonEvaluatorSanction  *string
+	NonEvaluatorPenalty   *int
 }
 
 // VotingBounds returns the accepted range for m given k proposals, where evaluators are exactly
@@ -90,25 +94,34 @@ func DefaultNonEvaluatorPenaltyFor(n int) int {
 	return min(max(minDefaultNonEvaluatorPenalty, 2*n), MaxNonEvaluatorPenalty)
 }
 
-// BuildVotingConfiguration applies defaults and validates the result against
-// k proposals, with n = k evaluators.
-func BuildVotingConfiguration(eventID uuid.UUID, in ConfigInput, k int) (*VotingConfiguration, error) {
+// BuildVotingConfiguration applies defaults and validates the result against k proposals, with
+// n = k evaluators. The quality level takes its thresholds from levels, the ones the deploy has
+// now: the configuration keeps them until the end of the event (DEC-63).
+func BuildVotingConfiguration(eventID uuid.UUID, in ConfigInput, k int, levels QualityLevels) (*VotingConfiguration, error) {
+	if in.QualityThresholdsSent {
+		return nil, fmt.Errorf("%w: quality thresholds are not accepted, send quality_level (flexible, balanced or strict)",
+			ErrInvalidThresholds)
+	}
+	level := QualityBalanced
+	if in.QualityLevel != nil {
+		level = QualityLevel(*in.QualityLevel)
+	}
+	thresholds, ok := levels.For(level)
+	if !ok {
+		return nil, fmt.Errorf("%w: quality_level %q is not flexible, balanced or strict", ErrInvalidThresholds, level)
+	}
+
 	m := in.AttachmentsPerEvaluator
 	cfg := &VotingConfiguration{
 		ID:                      uuid.New(),
 		EventID:                 eventID,
 		AttachmentsPerEvaluator: m,
-		QualityGoodThreshold:    DefaultQualityGoodThreshold,
-		QualityBadThreshold:     DefaultQualityBadThreshold,
+		QualityLevel:            &level,
+		QualityGoodThreshold:    thresholds.Good,
+		QualityBadThreshold:     thresholds.Bad,
 		AdjustmentMagnitude:     RecommendedAdjustmentMagnitude(k, m),
 		MinEvaluationsPerFile:   min(DefaultMinEvaluationsPerFile, m),
 		NonEvaluatorSanction:    SanctionExclusion,
-	}
-	if in.QualityGoodThreshold != nil {
-		cfg.QualityGoodThreshold = *in.QualityGoodThreshold
-	}
-	if in.QualityBadThreshold != nil {
-		cfg.QualityBadThreshold = *in.QualityBadThreshold
 	}
 	if in.AdjustmentMagnitude != nil {
 		cfg.AdjustmentMagnitude = *in.AdjustmentMagnitude

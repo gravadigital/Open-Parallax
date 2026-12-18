@@ -206,7 +206,7 @@ func (ev *simEvent) run(t testing.TB, behaviors []simBehavior, cfg *VotingConfig
 // simConfig is the configuration an author gets by default for k and m (VOT-02, DEC-36 to DEC-38).
 func simConfig(t testing.TB, k, m int, sanction string) *VotingConfiguration {
 	t.Helper()
-	cfg, err := BuildVotingConfiguration(uuid.New(), ConfigInput{AttachmentsPerEvaluator: m, NonEvaluatorSanction: &sanction}, k)
+	cfg, err := BuildVotingConfiguration(uuid.New(), ConfigInput{AttachmentsPerEvaluator: m, NonEvaluatorSanction: &sanction}, k, DefaultQualityLevels())
 	require.NoError(t, err)
 	return cfg
 }

@@ -1,0 +1,62 @@
+/*
+ * Ícono «?» con su explicación debajo (VOT-20). La explicación se ubica respecto del ancestro
+ * posicionado más cercano (el campo que la contiene, con `position: relative`), a todo su ancho y
+ * debajo de la línea del ícono: así no se sale del diálogo en ningún ancho.
+ */
+.ui-help-tip {
+  display: inline-flex;
+  vertical-align: middle;
+}
+
+.ui-help-tip__button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  /* El área táctil es de 32 px aunque el ícono mida 16. */
+  min-width: 32px;
+  min-height: 32px;
+  margin: -6px 0;
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-pill);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.ui-help-tip__button:hover,
+.ui-help-tip__button[aria-expanded='true'] {
+  color: var(--text-action);
+}
+
+.ui-help-tip__button:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.ui-help-tip__live:empty {
+  display: none;
+}
+
+.ui-help-tip__bubble {
+  position: absolute;
+  right: 0;
+  left: 0;
+  z-index: 2;
+  display: grid;
+  gap: var(--ref-space-xs);
+  margin-top: var(--ref-space-lx);
+  padding: var(--ref-space-ms);
+  background: var(--ref-color-ink-900);
+  color: var(--ref-color-white);
+  border-radius: var(--radius-field);
+  box-shadow: var(--shadow-popover);
+  font: var(--type-caption);
+  font-weight: var(--ref-font-weight-regular);
+  text-align: left;
+  white-space: normal;
+}
+
+.ui-help-tip__bubble p {
+  margin: 0;
+}

@@ -12,6 +12,8 @@ export interface NumberStepperProps {
   recommendedLabel?: string;
   unit?: string;
   label: string;
+  /** Se muestra junto a la etiqueta, por ejemplo un ícono de ayuda. */
+  labelAddon?: React.ReactNode;
   help?: string;
   error?: string;
   /** Texto cuando se tipea un valor fuera de rango. */
@@ -33,6 +35,7 @@ const NumberStepper: React.FC<NumberStepperProps> = ({
   recommendedLabel,
   unit,
   label,
+  labelAddon,
   help,
   error,
   rangeError,
@@ -102,9 +105,18 @@ const NumberStepper: React.FC<NumberStepperProps> = ({
         invalid ? ' ui-number-stepper--error' : ''
       }`}
     >
-      <label htmlFor={inputId} className="ui-number-stepper__label">
-        {label}
-      </label>
+      {labelAddon ? (
+        <span className="ui-number-stepper__label-row">
+          <label htmlFor={inputId} className="ui-number-stepper__label">
+            {label}
+          </label>
+          {labelAddon}
+        </span>
+      ) : (
+        <label htmlFor={inputId} className="ui-number-stepper__label">
+          {label}
+        </label>
+      )}
       <div className="ui-number-stepper__row">
         {variant === 'stepper' && (
           <Button

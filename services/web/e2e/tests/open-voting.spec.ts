@@ -54,7 +54,7 @@ async function eventWithFiveProposals(request: APIRequestContext, organizerToken
   return eventId;
 }
 
-test('[VOT-14][VOT-04][VOT-01] the organizer is warned, not blocked, below the recommended m, and cannot choose an adjustment above its cap', async ({ page, request }) => {
+test('[VOT-14][VOT-04][VOT-01][VOT-19][VOT-20][VOT-02][VOT-11] the organizer is warned, not blocked, below the recommended m, cannot choose an adjustment above its cap, chooses the level with its explanations and sees it by name', async ({ page, request }) => {
   const errors = failOnConsoleErrors(page);
 
   await page.goto('/register');
@@ -92,6 +92,49 @@ test('[VOT-14][VOT-04][VOT-01] the organizer is warned, not blocked, below the r
   await expect(dialog.getByText('Elige un valor entre 1 y 1.')).toBeVisible();
   await adjustment.blur();
   await expect(adjustment).toHaveValue('1');
+
+  // [VOT-19] The level: three options, balanced recommended and chosen, and no threshold to type.
+  const levels = dialog.getByRole('radiogroup', { name: /Exigencia con los evaluadores/ });
+  await expect(levels.getByRole('radio')).toHaveCount(3);
+  await expect(levels.getByRole('radio', { name: /Equilibrada/ })).toBeChecked();
+  await expect(levels.getByText('Recomendada')).toBeVisible();
+  await expect(dialog.getByText(/[Uu]mbral/)).toHaveCount(0);
+
+  // [VOT-19][VOT-20] The "?" by the level opens with a click and closes with Escape, leaving the
+  // dialog open; the one by the weight opens with the keyboard and closes with a click outside.
+  const levelHelp = dialog.getByRole('button', { name: 'Qué logra cada exigencia' });
+  const levelText = dialog.getByText('Estricta: premia solo a los que coinciden mucho con el consenso y castiga a más.');
+  await levelHelp.click();
+  await expect(levelText).toBeVisible();
+  await expect(dialog.getByText('Equilibrada: la recomendada para la mayoría de los eventos.')).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await levelText.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${screenshotsDir}/779/open-voting-level-help-desktop.png` });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await levelText.scrollIntoViewIfNeeded();
+  await expect(levelText).toBeVisible();
+  await page.screenshot({ path: `${screenshotsDir}/779/open-voting-level-help-phone.png` });
+  await page.keyboard.press('Escape');
+  await expect(levelText).toHaveCount(0);
+  await expect(dialog).toBeVisible();
+
+  const weightHelp = dialog.getByRole('button', { name: 'Qué es el peso del ajuste por calidad' });
+  const weightText = dialog.getByText(/sube esta cantidad de posiciones en el ranking final/);
+  await weightHelp.focus();
+  await page.keyboard.press('Enter');
+  await expect(weightText).toBeVisible();
+  await weightText.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${screenshotsDir}/779/open-voting-weight-help-phone.png` });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await weightText.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${screenshotsDir}/779/open-voting-weight-help-desktop.png` });
+  await dialog.getByText(/Se cierra la inscripción/).click();
+  await expect(weightText).toHaveCount(0);
+  await expect(dialog).toBeVisible();
+
+  // [VOT-19] The author chooses the strict level.
+  await levels.getByText('Estricta').click();
+  await expect(levels.getByRole('radio', { name: 'Estricta' })).toBeChecked();
   await dialog.getByText('Ajustes avanzados de calidad').click();
 
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -106,7 +149,8 @@ test('[VOT-14][VOT-04][VOT-01] the organizer is warned, not blocked, below the r
   await dialog.getByRole('button', { name: 'Abrir votación y asignar' }).click();
   await expect(dialog).toHaveCount(0);
 
-  // [VOT-04] The api accepted m = 3 with the recommended adjustment and the default penalty.
+  // [VOT-04][VOT-02] The api accepted m = 3 with the recommended adjustment, the default penalty
+  // and the strict level with its thresholds.
   const config = await request.get(`${apiURL}/api/v1/events/${eventId}/voting-config`, {
     headers: { Authorization: `Bearer ${token}` },
   });
@@ -115,11 +159,21 @@ test('[VOT-14][VOT-04][VOT-01] the organizer is warned, not blocked, below the r
   expect(data).toMatchObject({
     attachments_per_evaluator: 3,
     adjustment_magnitude: 1,
-    quality_good_threshold: 0.7,
-    quality_bad_threshold: 0.45,
+    quality_level: 'strict',
+    quality_good_threshold: 0.8,
+    quality_bad_threshold: 0.55,
     non_evaluator_penalty: 10,
   });
-  await expect(page.getByText(/ajustes de calidad recomendados/)).toBeVisible();
+
+  // [VOT-11] The management shows the level by its name.
+  const level = page.getByText('Exigencia con los evaluadores: estricta.');
+  await expect(level).toBeVisible();
+  await expect(page.getByText(/ajustes de calidad personalizados/)).toBeVisible();
+  await level.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${screenshotsDir}/779/manage-applied-level-desktop.png` });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await level.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${screenshotsDir}/779/manage-applied-level-phone.png` });
 
   expect(errors).toEqual([]);
 });

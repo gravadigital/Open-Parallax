@@ -532,13 +532,12 @@ describe("S-016 · servicios de gestión (Task 2)", () => {
     expect(result).toEqual({ stage: "participation" });
   });
 
-  it("TS-16 abrir votación en una sola llamada con voting_config", async () => {
+  it("TS-16 [VOT-02] abrir votación en una sola llamada con voting_config y la exigencia", async () => {
     const input = {
       attachments_per_evaluator: 2,
       min_evaluations_per_file: 2,
       adjustment_magnitude: 3,
-      quality_good_threshold: 0.6,
-      quality_bad_threshold: 0.3,
+      quality_level: "strict" as const,
     };
     mockedApiRequest.mockResolvedValueOnce({
       data: { stage: "voting" },
@@ -601,7 +600,8 @@ describe("S-016 · servicios de gestión (Task 2)", () => {
       recommended_m: 2,
       max_adjustment_magnitude: 1,
       recommended_adjustment_by_m: { "2": 1 },
-      defaults: { quality_good_threshold: 0.7, quality_bad_threshold: 0.45, adjustment_magnitude: 1 },
+      quality_levels: ["flexible", "balanced", "strict"],
+      defaults: { quality_level: "balanced", adjustment_magnitude: 1 },
     };
     mockedApiRequest.mockResolvedValueOnce({ data: preview });
 

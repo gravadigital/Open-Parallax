@@ -41,7 +41,7 @@ check the official documentation for the stable version and its recommended prac
 
 - `src/App.tsx`: providers and the route table; `src/index.tsx`: entry.
 - `src/pages/{page}/`: one folder per screen, with its CSS and tests.
-- `src/components/{ui,layout,auth,events,voting,notifications}/`: the design system and the shared pieces.
+- `src/components/{ui,layout,auth,events,voting,notifications}/`: the design system and the shared pieces. `ui/help-tip/HelpTip` is the «?» that opens a short explanation (click, touch or keyboard; Escape, a click outside or the icon again close it, and its Escape never reaches the dialog around it); its bubble spans the nearest positioned ancestor, so the field that holds it sets `position: relative`.
 - `src/domain/`: pure rules of the front (stages, forms, dates, ranking, notifications).
 - `src/services/api.ts`, `src/config/api.ts`: the HTTP client and the mapping of the api's JSON.
 - `src/context/`: session (`AuthContext`) and unread notifications.

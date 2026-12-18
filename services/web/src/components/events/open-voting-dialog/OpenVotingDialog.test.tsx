@@ -20,9 +20,9 @@ const preview: VotingConfigPreview = {
   recommended_m: 2,
   max_adjustment_magnitude: 1,
   recommended_adjustment_by_m: { '2': 1 },
+  quality_levels: ['flexible', 'balanced', 'strict'],
   defaults: {
-    quality_good_threshold: 0.7,
-    quality_bad_threshold: 0.45,
+    quality_level: 'balanced',
     adjustment_magnitude: 1,
     non_evaluator_sanction: 'exclusion',
     non_evaluator_penalty: 10,
@@ -114,7 +114,7 @@ describe('OpenVotingDialog', () => {
       'aria-expanded',
       'false'
     );
-    expect(screen.queryByText('Umbral de evaluador confiable')).not.toBeInTheDocument();
+    expect(screen.queryByText('Exigencia con los evaluadores')).not.toBeInTheDocument();
     expect(screen.getByText('No se puede volver a Participación.')).toBeInTheDocument();
     expect(confirmButton()).toBeEnabled();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
@@ -313,35 +313,78 @@ describe('OpenVotingDialog', () => {
     );
   });
 
-  it('TS-39: umbrales inválidos marcan los dos campos y bloquean', async () => {
+  it('[VOT-19][VOT-14] the level is chosen among flexible, balanced and strict, with balanced recommended and chosen; no threshold can be typed', async () => {
+    updateEventStage.mockResolvedValue({ stage: 'voting' });
     setup();
     await screen.findByText('Propuestas');
     openAdvanced();
-    const good = () => screen.getByRole('spinbutton', { name: 'Umbral de evaluador confiable' });
-    const bad = () => screen.getByRole('spinbutton', { name: 'Umbral de evaluador poco confiable' });
-    expect(good()).toHaveValue(0.7);
-    expect(bad()).toHaveValue(0.45);
-    expect(screen.getByRole('spinbutton', { name: 'Peso del ajuste por calidad' })).toHaveValue(1);
-    fireEvent.change(good(), { target: { value: '0.3' } });
-    fireEvent.change(bad(), { target: { value: '0.6' } });
-    expect(good()).toHaveValue(0.3);
-    expect(bad()).toHaveValue(0.6);
-    const message = 'El umbral confiable tiene que superar al poco confiable por al menos 0,1.';
-    expect(screen.getAllByText(message)).toHaveLength(2);
-    expect(good()).toHaveAttribute('aria-invalid', 'true');
-    expect(bad()).toHaveAttribute('aria-invalid', 'true');
-    expect(confirmButton()).toBeDisabled();
+    const group = screen.getByRole('radiogroup', { name: /Exigencia con los evaluadores/ });
+    const options = within(group).getAllByRole('radio');
+    expect(options.map((o) => o.closest('label')?.textContent)).toEqual([
+      'Flexible',
+      'EquilibradaRecomendada',
+      'Estricta',
+    ]);
+    expect(within(group).getByRole('radio', { name: /Equilibrada/ })).toBeChecked();
+    expect(screen.queryByText(/[Uu]mbral/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('spinbutton', { name: /[Uu]mbral/ })).not.toBeInTheDocument();
+    expect(screen.getAllByRole('spinbutton').map((el) => el.getAttribute('id'))).toHaveLength(2);
 
-    fireEvent.change(good(), { target: { value: '0.6' } });
-    fireEvent.change(bad(), { target: { value: '0.55' } });
-    expect(good()).toHaveValue(0.6);
-    expect(bad()).toHaveValue(0.55);
-    expect(screen.getAllByText(message)).toHaveLength(2);
-    expect(confirmButton()).toBeDisabled();
+    userEvent.click(within(group).getByRole('radio', { name: 'Estricta' }));
+    expect(within(group).getByRole('radio', { name: 'Estricta' })).toBeChecked();
+    userEvent.click(confirmButton());
+    expect(updateEventStage).toHaveBeenCalledWith(
+      'e-1',
+      'voting',
+      '2026-10-12',
+      expect.objectContaining({ quality_level: 'strict' })
+    );
+    const sent = updateEventStage.mock.calls[0][3];
+    expect(sent).not.toHaveProperty('quality_good_threshold');
+    expect(sent).not.toHaveProperty('quality_bad_threshold');
+  });
 
-    fireEvent.change(bad(), { target: { value: '0.5' } });
-    expect(screen.queryByText(message)).not.toBeInTheDocument();
-    expect(confirmButton()).toBeEnabled();
+  it('[VOT-19] the "?" by the level explains what each option achieves, without the thresholds', async () => {
+    setup();
+    await screen.findByText('Propuestas');
+    openAdvanced();
+    userEvent.click(screen.getByRole('button', { name: 'Qué logra cada exigencia' }));
+    const help = screen.getByText(/La exigencia define a quiénes se premia/).closest('.ui-help-tip__bubble') as HTMLElement;
+    expect(help).toHaveTextContent(
+      'Flexible: premia a más evaluadores y castiga solo a los que se alejan mucho del consenso.'
+    );
+    expect(help).toHaveTextContent('Equilibrada: la recomendada para la mayoría de los eventos.');
+    expect(help).toHaveTextContent(
+      'Estricta: premia solo a los que coinciden mucho con el consenso y castiga a más.'
+    );
+    expect(help.textContent).not.toMatch(/0[.,]\d/);
+  });
+
+  it('[VOT-20] the weight is presented as the places a reliable reviewer moves up and an unreliable one down, with its "?"', async () => {
+    const { onClose } = setup();
+    await screen.findByText('Propuestas');
+    openAdvanced();
+    const weight = screen.getByRole('spinbutton', { name: 'Peso del ajuste por calidad' });
+    expect(weight).toHaveAccessibleDescription(
+      'Posiciones que sube la propuesta de un evaluador confiable y que baja la de uno poco confiable.'
+    );
+    const icon = screen.getByRole('button', { name: 'Qué es el peso del ajuste por calidad' });
+    userEvent.click(icon);
+    expect(screen.getByText(/sube esta cantidad de posiciones en el ranking final/)).toBeInTheDocument();
+
+    // Escape closes the explanation, not the dialog.
+    fireEvent.keyDown(icon, { key: 'Escape' });
+    expect(screen.queryByText(/sube esta cantidad de posiciones/)).not.toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog', { name: 'Abrir votación' })).toBeInTheDocument();
+
+    // A click outside closes it, and so does the same icon.
+    userEvent.click(icon);
+    fireEvent.mouseDown(screen.getByText('Ajustes avanzados de calidad'));
+    expect(screen.queryByText(/sube esta cantidad de posiciones/)).not.toBeInTheDocument();
+    userEvent.click(icon);
+    userEvent.click(icon);
+    expect(screen.queryByText(/sube esta cantidad de posiciones/)).not.toBeInTheDocument();
   });
 
   it('TS-40: confirma en una sola llamada con la configuración', async () => {
@@ -355,8 +398,7 @@ describe('OpenVotingDialog', () => {
       attachments_per_evaluator: 2,
       min_evaluations_per_file: 2,
       adjustment_magnitude: 1,
-      quality_good_threshold: 0.7,
-      quality_bad_threshold: 0.45,
+      quality_level: 'balanced',
       non_evaluator_sanction: 'exclusion',
       non_evaluator_penalty: 10,
     });
@@ -365,6 +407,16 @@ describe('OpenVotingDialog', () => {
     resolve({ stage: 'voting' });
     await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
     expect(getVotingConfigPreview).toHaveBeenCalledTimes(1);
+  });
+
+  it('[VOT-E3] a refused level is explained', async () => {
+    updateEventStage.mockRejectedValueOnce(
+      new ApiError({ status: 400, body: { error: 'x', code: 'INVALID_THRESHOLDS' } })
+    );
+    setup();
+    await screen.findByText('Propuestas');
+    userEvent.click(confirmButton());
+    expect(await screen.findByRole('alert')).toHaveTextContent('La exigencia con los evaluadores no es válida.');
   });
 
   it('TS-41: errores de apertura por code, con los valores conservados', async () => {

@@ -1,17 +1,17 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Button, Callout, Dialog, NumberStepper, StatTile } from '../../ui';
+import { Button, Callout, Dialog, HelpTip, NumberStepper, StatTile } from '../../ui';
 import { CalendarIcon } from '../../ui/icons/Icons';
 import {
   ADJUSTMENT_MIN,
   DEFAULT_DURATION_DAYS,
   PENALTY_MAX,
   PENALTY_MIN,
-  THRESHOLD_STEP,
   addDays,
   defaultPenaltyFor,
   formatDateCompact,
   initialVotingDraft,
   isBelowRecommendedM,
+  qualityLevelOptions,
   recommendedAdjustmentFor,
   recommendedMinEvaluations,
   todayISO,
@@ -19,7 +19,7 @@ import {
   validateVotingDraft,
 } from '../../../domain';
 import type { VotingConfigDraft, VotingConfigPreview } from '../../../domain';
-import type { NonEvaluatorSanction } from '../../../types';
+import type { NonEvaluatorSanction, QualityLevel } from '../../../types';
 import { scopedMessageKeyForError, useT } from '../../../i18n';
 import type { TranslationKey } from '../../../i18n';
 import { DistributedVotingService, EventService } from '../../../services/api';
@@ -50,6 +50,18 @@ const ERROR_CODES = [
   'VOTING_SETUP_ERROR',
   'RETRIEVAL_ERROR',
 ] as const;
+
+const QUALITY_LEVEL_TITLE: Record<QualityLevel, TranslationKey> = {
+  flexible: 'manage.openVoting.qualityLevelFlexible',
+  balanced: 'manage.openVoting.qualityLevelBalanced',
+  strict: 'manage.openVoting.qualityLevelStrict',
+};
+
+const QUALITY_LEVEL_HELP: Record<QualityLevel, TranslationKey> = {
+  flexible: 'manage.openVoting.qualityLevelHelpFlexible',
+  balanced: 'manage.openVoting.qualityLevelHelpBalanced',
+  strict: 'manage.openVoting.qualityLevelHelpStrict',
+};
 
 type PreviewState =
   | { status: 'loading' }
@@ -101,14 +113,12 @@ const OpenVotingContent: React.FC<ContentProps> = ({ eventId, today, onClose, on
   const dateErrorId = `${dateId}-error`;
   const advancedId = React.useId();
   const sanctionName = React.useId();
+  const levelName = React.useId();
 
   const dateIssue = validateNewDeadline(date, base);
   const maxAdjustment = data?.max_adjustment_magnitude ?? ADJUSTMENT_MIN;
+  const levels = data ? qualityLevelOptions(data) : [];
   const draftIssue = draft ? validateVotingDraft(draft, maxAdjustment) : null;
-  const thresholdError =
-    draftIssue === 'not_greater' || draftIssue === 'gap_too_small'
-      ? t('manage.openVoting.thresholdError')
-      : undefined;
   const adjustmentError =
     draftIssue === 'adjustment_out_of_range'
       ? t('manage.openVoting.adjustmentRange', { max: maxAdjustment })
@@ -157,8 +167,7 @@ const OpenVotingContent: React.FC<ContentProps> = ({ eventId, today, onClose, on
         attachments_per_evaluator: draft.attachments_per_evaluator,
         min_evaluations_per_file: draft.min_evaluations_per_file,
         adjustment_magnitude: draft.adjustment_magnitude,
-        quality_good_threshold: draft.quality_good_threshold,
-        quality_bad_threshold: draft.quality_bad_threshold,
+        quality_level: draft.quality_level,
         non_evaluator_sanction: draft.non_evaluator_sanction,
         non_evaluator_penalty: draft.non_evaluator_penalty,
       });
@@ -361,42 +370,60 @@ const OpenVotingContent: React.FC<ContentProps> = ({ eventId, today, onClose, on
             </button>
             {advancedOpen && (
               <div id={advancedId} className="ev-open-voting__advanced-grid">
-                <NumberStepper
-                  variant="field"
-                  {...stepperLabels(t('manage.openVoting.adjustment'))}
-                  value={draft.adjustment_magnitude}
-                  min={ADJUSTMENT_MIN}
-                  max={maxAdjustment}
-                  unit={t('manage.openVoting.adjustmentUnit')}
-                  error={adjustmentError}
-                  rangeError={t('manage.openVoting.adjustmentRange', { max: maxAdjustment })}
+                <fieldset
+                  className="ev-open-voting__level"
+                  role="radiogroup"
                   disabled={submitting}
-                  onChange={changeAdjustment}
-                />
-                <NumberStepper
-                  variant="field"
-                  {...stepperLabels(t('manage.openVoting.goodThreshold'))}
-                  value={draft.quality_good_threshold}
-                  min={0}
-                  max={1}
-                  step={THRESHOLD_STEP}
-                  help={t('manage.openVoting.goodThresholdHelp')}
-                  error={thresholdError}
-                  disabled={submitting}
-                  onChange={(value) => updateDraft({ quality_good_threshold: value })}
-                />
-                <NumberStepper
-                  variant="field"
-                  {...stepperLabels(t('manage.openVoting.badThreshold'))}
-                  value={draft.quality_bad_threshold}
-                  min={0}
-                  max={1}
-                  step={THRESHOLD_STEP}
-                  help={t('manage.openVoting.badThresholdHelp')}
-                  error={thresholdError}
-                  disabled={submitting}
-                  onChange={(value) => updateDraft({ quality_bad_threshold: value })}
-                />
+                >
+                  <legend className="ev-open-voting__label ev-open-voting__legend">
+                    {t('manage.openVoting.qualityLevel')}
+                    <HelpTip label={t('manage.openVoting.qualityLevelHelpLabel')}>
+                      <p>{t('manage.openVoting.qualityLevelHelpIntro')}</p>
+                      {levels.map((level) => (
+                        <p key={level}>{t(QUALITY_LEVEL_HELP[level])}</p>
+                      ))}
+                    </HelpTip>
+                  </legend>
+                  <div className="ev-open-voting__level-options">
+                    {levels.map((level) => (
+                      <label key={level} className="ev-open-voting__level-option">
+                        <input
+                          type="radio"
+                          name={levelName}
+                          value={level}
+                          checked={draft.quality_level === level}
+                          onChange={() => updateDraft({ quality_level: level })}
+                        />
+                        <span className="ev-open-voting__level-title">{t(QUALITY_LEVEL_TITLE[level])}</span>
+                        {level === 'balanced' && (
+                          <span className="ev-open-voting__level-badge">
+                            {t('manage.openVoting.qualityLevelRecommended')}
+                          </span>
+                        )}
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+                <div className="ev-open-voting__weight">
+                  <NumberStepper
+                    variant="field"
+                    {...stepperLabels(t('manage.openVoting.adjustment'))}
+                    labelAddon={
+                      <HelpTip label={t('manage.openVoting.adjustmentHelpLabel')}>
+                        <p>{t('manage.openVoting.adjustmentHelpText')}</p>
+                      </HelpTip>
+                    }
+                    value={draft.adjustment_magnitude}
+                    min={ADJUSTMENT_MIN}
+                    max={maxAdjustment}
+                    unit={t('manage.openVoting.adjustmentUnit')}
+                    help={t('manage.openVoting.adjustmentHelp')}
+                    error={adjustmentError}
+                    rangeError={t('manage.openVoting.adjustmentRange', { max: maxAdjustment })}
+                    disabled={submitting}
+                    onChange={changeAdjustment}
+                  />
+                </div>
                 <fieldset className="ev-open-voting__sanction" disabled={submitting}>
                   <legend className="ev-open-voting__label">{t('manage.openVoting.sanctionLegend')}</legend>
                   {(['exclusion', 'penalty'] as NonEvaluatorSanction[]).map((option) => (

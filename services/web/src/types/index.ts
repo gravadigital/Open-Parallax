@@ -185,10 +185,15 @@ export interface AuthProviderProps {
 // Sistema de Votación Distribuida (MBC)
 // ========================================
 
+/** Exigencia con los evaluadores (#779): reemplaza a los umbrales elegidos a mano. */
+export type QualityLevel = 'flexible' | 'balanced' | 'strict';
+
 export interface VotingConfiguration {
   id: string;
   event_id: string;
   attachments_per_evaluator: number;        // m parameter
+  /** Vacía solo en configuraciones anteriores a #779 sin 0,7 y 0,45 (VOT-11). */
+  quality_level?: QualityLevel | null;
   quality_good_threshold: number;            // Q_good (0-1)
   quality_bad_threshold: number;             // Q_bad (0-1)
   adjustment_magnitude: number;              // n parameter
@@ -206,8 +211,8 @@ export interface VotingConfiguration {
 /** Parámetros de reparto enviados al abrir la votación (`voting_config`). */
 export interface VotingConfigInput {
   attachments_per_evaluator: number;
-  quality_good_threshold?: number;
-  quality_bad_threshold?: number;
+  /** La api rechaza umbrales: solo se elige la exigencia (VOT-E3). */
+  quality_level?: QualityLevel;
   adjustment_magnitude?: number;
   min_evaluations_per_file?: number;
   non_evaluator_sanction?: NonEvaluatorSanction;

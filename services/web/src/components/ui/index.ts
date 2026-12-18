@@ -30,3 +30,5 @@ export { default as Menu } from './menu/Menu';
 export type { MenuProps, MenuItem } from './menu/Menu';
 export { default as ColorSwatchPicker } from './color-swatch-picker/ColorSwatchPicker';
 export type { ColorSwatchPickerProps } from './color-swatch-picker/ColorSwatchPicker';
+export { default as HelpTip } from './help-tip/HelpTip';
+export type { HelpTipProps } from './help-tip/HelpTip';

@@ -2,9 +2,12 @@ import React from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import Callout from '../../components/ui/callout/Callout';
 import EmptyState from '../../components/ui/empty-state/EmptyState';
-import EventsTable from '../../components/events/events-table/EventsTable';
+import { PlusIcon } from '../../components/ui/icons/Icons';
+import EventCollection from '../../components/events/event-collection/EventCollection';
+import PendingList from '../../components/events/pending-list/PendingList';
 import { useAuth } from '../../context/AuthContext';
 import { useT } from '../../i18n';
+import { pendingTasks } from '../../domain/events';
 import { UserService } from '../../services/api';
 import type { MyEvent } from '../../types';
 import '../../components/ui/visually-hidden.css';
@@ -15,6 +18,11 @@ type LoadState = { status: 'loading' | 'ready' | 'error'; items: MyEvent[] };
 const byCreatedDesc = (a: MyEvent, b: MyEvent): number =>
   b.created_at.localeCompare(a.created_at);
 
+/**
+ * Mis eventos (EXP-12), con la disposición de «Mi espacio» de la propuesta visual: arriba lo
+ * pendiente y debajo, una sección bajo la otra, donde participa y lo que organiza, con la misma
+ * fila del listado de Eventos.
+ */
 const MyEventsPage: React.FC = () => {
   const { t } = useT();
   const { user } = useAuth();
@@ -51,113 +59,107 @@ const MyEventsPage: React.FC = () => {
     () => state.items.filter((e) => e.role === 'participant').sort(byCreatedDesc),
     [state.items]
   );
+  const tasks = React.useMemo(() => pendingTasks(state.items), [state.items]);
 
   if (!user) return null;
 
   const loading = state.status === 'loading';
-  const organizingTitle = t('myEvents.organizingTitle', { count: organizing.length });
-  const participatingTitle = t('myEvents.participatingTitle', { count: participating.length });
+  const participatingTitle = t('myEvents.participatingTitle');
+  const organizingTitle = t('myEvents.organizingTitle');
 
   return (
     <div className="mye-page">
-      <div className="mye-header">
-        <div className="mye-header__copy">
+      <section className="mye-band">
+        <div className="mye-wrap mye-band__inner">
           <h1 className="mye-title">{t('myEvents.title')}</h1>
-          <p className="mye-subtitle">{t('myEvents.subtitle')}</p>
+          <Link to="/events/create" className="ui-button ui-button--md mye-band__cta">
+            <PlusIcon width={18} height={18} />
+            {t('myEvents.create')}
+          </Link>
         </div>
-        <Link
-          to="/events/create"
-          className="ui-button ui-button--md ui-button--primary mye-header__cta"
-        >
-          {t('myEvents.create')}
-        </Link>
-      </div>
+      </section>
 
-      {state.status === 'error' && (
-        <Callout tone="error" action={{ label: t('common.retry'), onClick: load }}>
-          {t('myEvents.error')}
-        </Callout>
-      )}
+      <div className="mye-wrap mye-content">
+        {state.status === 'error' && (
+          <Callout tone="error" action={{ label: t('common.retry'), onClick: load }}>
+            {t('myEvents.error')}
+          </Callout>
+        )}
 
-      {loading && (
-        <>
+        {loading && (
           <p role="status" className="ui-visually-hidden">
             {t('myEvents.loading')}
           </p>
-          <section className="mye-section">
-            <EventsTable
-              variant="organizer"
-              caption={t('myEvents.organizingTitle', { count: '…' })}
-              captionHidden
-              rows={[]}
-              userId={userId}
-              loading
-              skeletonRows={3}
-            />
-          </section>
-          <section className="mye-section">
-            <EventsTable
-              variant="participant"
-              caption={t('myEvents.participatingTitle', { count: '…' })}
-              captionHidden
-              rows={[]}
-              userId={userId}
-              loading
-              skeletonRows={3}
-            />
-          </section>
-        </>
-      )}
+        )}
 
-      {state.status === 'ready' && (
-        <>
+        {state.status === 'ready' && tasks.length > 0 && (
           <section className="mye-section">
-            <h2 className="mye-section__title">{organizingTitle}</h2>
-            {organizing.length > 0 ? (
-              <EventsTable
-                variant="organizer"
-                caption={organizingTitle}
-                captionHidden
-                rows={organizing}
-                userId={userId}
-              />
-            ) : (
-              <EmptyState
-                variant="inline"
-                headingLevel={3}
-                title={t('myEvents.organizingEmpty')}
-                action={{
-                  label: t('myEvents.organizingEmptyAction'),
-                  onClick: () => navigate('/events/create'),
-                }}
-              />
-            )}
+            <h2 className="mye-section__title">{t('events.pending.title')}</h2>
+            <PendingList tasks={tasks} label={t('events.pending.title')} />
           </section>
+        )}
 
-          <section className="mye-section">
-            <h2 className="mye-section__title">{participatingTitle}</h2>
-            {participating.length > 0 ? (
-              <EventsTable
-                variant="participant"
-                caption={participatingTitle}
-                captionHidden
-                rows={participating}
-                userId={userId}
-              />
-            ) : (
-              <EmptyState
-                variant="inline"
-                headingLevel={3}
-                title={t('myEvents.participatingEmpty')}
-                action={{
-                  label: t('myEvents.participatingEmptyAction'),
-                  onClick: () => navigate('/events'),
-                }}
-              />
-            )}
-          </section>
-        </>
-      )}
+        {state.status !== 'error' && (
+          <>
+            <section className="mye-section">
+              <h2 className="mye-section__title">{participatingTitle}</h2>
+              {loading || participating.length > 0 ? (
+                <EventCollection
+                  variant="participant"
+                  caption={participatingTitle}
+                  captionHidden
+                  rows={participating}
+                  userId={userId}
+                  loading={loading}
+                  skeletonRows={3}
+                />
+              ) : (
+                <EmptyState
+                  variant="inline"
+                  headingLevel={3}
+                  title={t('myEvents.participatingEmpty')}
+                  action={{
+                    label: t('myEvents.participatingEmptyAction'),
+                    onClick: () => navigate('/events'),
+                  }}
+                />
+              )}
+            </section>
+
+            <section className="mye-section">
+              <h2 className="mye-section__title">{organizingTitle}</h2>
+              {loading || organizing.length > 0 ? (
+                <>
+                  <EventCollection
+                    variant="organizer"
+                    caption={organizingTitle}
+                    captionHidden
+                    rows={organizing}
+                    userId={userId}
+                    loading={loading}
+                    skeletonRows={3}
+                  />
+                  {!loading && (
+                    <Link to="/events/create" className="mye-section__link">
+                      {t('myEvents.organizingCreate')}
+                    </Link>
+                  )}
+                </>
+              ) : (
+                <EmptyState
+                  variant="inline"
+                  headingLevel={3}
+                  title={t('myEvents.organizingEmpty')}
+                  action={{
+                    label: t('myEvents.organizingEmptyAction'),
+                    onClick: () => navigate('/events/create'),
+                  }}
+                />
+              )}
+            </section>
+          </>
+        )}
+      </div>
     </div>
   );
 };

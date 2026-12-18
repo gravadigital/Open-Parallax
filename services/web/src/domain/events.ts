@@ -3,7 +3,6 @@ import type { Params, TranslationKey } from '../i18n/types';
 
 /** Reglas puras de los listados de eventos. Solo interpretan lo que calcula el backend. */
 export const SEARCH_DEBOUNCE_MS = 300;
-export const PENDING_LIMIT = 4;
 export const EVENTS_PAGE_SIZE = 10;
 
 type PillTone = 'success' | 'warning' | 'action' | 'neutral';
@@ -80,7 +79,6 @@ export type RowAction = {
   kind: RowActionKind;
   variant: 'primary' | 'secondary';
   to: string;
-  hint?: 'requiresAccount' | 'public';
 };
 
 export interface RowActionInput {
@@ -99,12 +97,7 @@ export const rowAction = ({ event, userId, myEvent }: RowActionInput): RowAction
     return { kind: 'manage', variant: 'secondary', to: `${detail}/manage` };
   }
   if (event.stage === 'results') {
-    return {
-      kind: 'results',
-      variant: 'secondary',
-      to: detail,
-      ...(userId ? {} : { hint: 'public' as const }),
-    };
+    return { kind: 'results', variant: 'secondary', to: detail };
   }
   if (event.is_paused || event.is_cancelled) return view;
 
@@ -114,12 +107,7 @@ export const rowAction = ({ event, userId, myEvent }: RowActionInput): RowAction
 
   if (event.stage === 'participation') {
     if (!registered) {
-      return {
-        kind: 'participate',
-        variant: 'primary',
-        to: detail,
-        ...(userId ? {} : { hint: 'requiresAccount' as const }),
-      };
+      return { kind: 'participate', variant: 'primary', to: detail };
     }
     if (myStatus?.has_attachment === false) {
       return { kind: 'upload', variant: 'primary', to: detail };

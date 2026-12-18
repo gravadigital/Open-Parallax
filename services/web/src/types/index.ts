@@ -1,4 +1,5 @@
 import type { CoverColorId } from '../domain/coverColors';
+import type { CategoryId } from '../domain/categories';
 
 export interface User {
   id: string;
@@ -41,7 +42,9 @@ export interface Event {
   creator_id?: string;
   /** Color de portada del evento (REQ-004). `toEvent` lo normaliza al default si falta. */
   cover_color: CoverColorId;
-  
+  /** Categoría del evento (#782). `toEvent` la normaliza a `other` si falta. */
+  category: CategoryId;
+
   // Fechas estimativas de cierre de etapas (S-003)
   participation_estimated_end_date?: string | null;
   voting_estimated_end_date?: string | null;
@@ -139,6 +142,9 @@ export interface EventListItem {
   description: string;
   stage: EventStage;
   author_id: string;
+  /** El organizador indicado o, si no se indicó, el nombre del autor (EXP-02). */
+  organizer: string;
+  category: CategoryId;
   max_participants: number | null;
   participants_count: number;
   participant_ids: string[];
@@ -366,6 +372,7 @@ export interface EventCreateInput {
   organizer: string;
   max_participants: number;
   cover_color: CoverColorId;
+  category: CategoryId;
   /** Public when omitted (EVE-01). */
   visibility?: EventVisibility;
 }

@@ -1,0 +1,15 @@
+.ev-collection__grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--ref-space-ms);
+}
+@media (min-width: 768px) {
+  .ev-collection__grid {
+    gap: 20px;
+  }
+}
+@media (min-width: 1001px) {
+  .ev-collection__grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}

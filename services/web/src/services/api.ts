@@ -27,6 +27,8 @@ import {
   NotificationPage
 } from "../types";
 import { DEFAULT_COVER_COLOR, isCoverColor } from "../domain/coverColors";
+import { toCategory } from "../domain/categories";
+import type { CategoryId } from "../domain/categories";
 import { automaticEventDates } from "../domain/eventForm";
 import { VotingConfigPreview } from "../domain/voting";
 
@@ -103,6 +105,7 @@ const toEvent = (raw: any): Event => ({
   is_paused: raw.is_paused || false,
   is_cancelled: raw.is_cancelled || false,
   cover_color: isCoverColor(raw.cover_color) ? raw.cover_color : DEFAULT_COVER_COLOR,
+  category: toCategory(raw.category),
   visibility: toVisibility(raw.visibility),
   ...(typeof raw.invitation_code === "string" && raw.invitation_code
     ? { invitation_code: raw.invitation_code }
@@ -127,6 +130,7 @@ export const EventService = {
   async listEvents(params: {
     q?: string;
     stage?: EventStage;
+    category?: CategoryId;
     page?: number;
     limit?: number;
   }): Promise<EventListPage> {
@@ -134,6 +138,7 @@ export const EventService = {
     const q = params.q?.trim();
     if (q) query.append("q", q);
     if (params.stage) query.append("stage", params.stage);
+    if (params.category) query.append("category", params.category);
     if (params.page !== undefined) query.append("page", String(params.page));
     if (params.limit !== undefined) query.append("limit", String(params.limit));
     const qs = query.toString();
@@ -151,6 +156,8 @@ export const EventService = {
           description: e.description,
           stage: e.stage,
           author_id: e.author_id,
+          organizer: e.organizer ?? "",
+          category: toCategory(e.category),
           max_participants: e.max_participants ?? null,
           participants_count: e.participants_count ?? participantIds.length,
           participant_ids: participantIds,
@@ -517,6 +524,8 @@ export const UserService = {
         description: e.description,
         stage: e.stage,
         author_id: e.author_id,
+        organizer: e.organizer ?? "",
+        category: toCategory(e.category),
         max_participants: e.max_participants ?? null,
         participants_count: e.participants_count ?? 0,
         participation_estimated_end_date: e.participation_estimated_end_date ?? null,

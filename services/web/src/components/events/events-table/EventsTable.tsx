@@ -3,16 +3,22 @@ import { useNavigate } from 'react-router-dom';
 import DataTable from '../../ui/data-table/DataTable';
 import type { DataTableColumn } from '../../ui/data-table/DataTable';
 import StatusPill from '../../ui/status-pill/StatusPill';
-import ProgressBar from '../../ui/progress-bar/ProgressBar';
+import CategoryIcon from '../category-icon/CategoryIcon';
+import EventStagePill from '../event-stage-pill/EventStagePill';
 import { useT } from '../../../i18n';
-import { currentDeadline, myStatusLabel, rowAction, stagePill } from '../../../domain/events';
+import { useCategoryNames } from '../../../hooks/useCategoryNames';
+import { categoryColorVars } from '../../../domain/categories';
+import { myStatusLabel, rowAction } from '../../../domain/events';
 import { isPrivateEvent } from '../../../domain/invitations';
 import type { EventListItem, MyEvent } from '../../../types';
+import EventCapacity from './EventCapacity';
+import EventDeadline from './EventDeadline';
 import './EventsTable.css';
 
 type Row = EventListItem | MyEvent;
 
 export interface EventsTableProps {
+  /** `participant` suma el estado del participante bajo la etapa (EXP-12). */
   variant: 'public' | 'organizer' | 'participant';
   caption: string;
   captionHidden?: boolean;
@@ -26,6 +32,10 @@ export interface EventsTableProps {
 
 const isMyEvent = (row: Row): row is MyEvent => 'role' in row;
 
+/**
+ * La fila de los listados de eventos (EXP-11): la misma en Eventos y en Mis eventos (EXP-12).
+ * En un teléfono cada fila es una tarjeta.
+ */
 const EventsTable: React.FC<EventsTableProps> = ({
   variant,
   caption,
@@ -36,132 +46,86 @@ const EventsTable: React.FC<EventsTableProps> = ({
   loading,
   skeletonRows,
 }) => {
-  const { t, fmt } = useT();
+  const { t } = useT();
   const navigate = useNavigate();
+  const categoryNames = useCategoryNames();
 
   const eventCell = (row: Row): React.ReactNode => (
     <div className="ev-events-table__event">
-      <span className="ev-events-table__name">{row.name}</span>
-      {isPrivateEvent(row) && (
-        <span className="ev-events-table__private">
-          <StatusPill tone="neutral" size="sm">
-            {t('events.private')}
-          </StatusPill>
+      <CategoryIcon category={row.category} size="sm" />
+      <div className="ev-events-table__text">
+        <span className="ev-events-table__name">{row.name}</span>
+        {isPrivateEvent(row) && (
+          <span className="ev-events-table__private">
+            <StatusPill tone="neutral" size="sm">
+              {t('events.private')}
+            </StatusPill>
+          </span>
+        )}
+        <span className="ev-events-table__meta">
+          {row.organizer && <span className="ev-events-table__org">{row.organizer} · </span>}
+          <span
+            className="ev-events-table__category"
+            style={{ color: categoryColorVars(row.category).fg }}
+          >
+            {categoryNames[row.category]}
+          </span>
         </span>
-      )}
-      {row.description && <span className="ev-events-table__desc">{row.description}</span>}
+      </div>
     </div>
   );
 
   const stageCell = (row: Row): React.ReactNode => {
-    const pill = stagePill(row);
+    const status = variant === 'participant' && isMyEvent(row) ? myStatusLabel(row) : null;
     return (
-      <StatusPill tone={pill.tone} icon={pill.icon} size="sm">
-        {t(pill.key)}
-      </StatusPill>
+      <div className="ev-events-table__stage">
+        <EventStagePill event={row} />
+        {status && (
+          <span className="ev-events-table__status">{t(status.key, status.params)}</span>
+        )}
+      </div>
     );
   };
 
-  const capacityCell = (row: Row): React.ReactNode => {
-    const count = row.participants_count;
-    if (row.max_participants === null) {
-      return <span>{t('events.table.registered', { count })}</span>;
-    }
-    const max = row.max_participants;
-    return (
-      <ProgressBar
-        size="sm"
-        value={count}
-        max={max}
-        label={t('events.table.participantsCount', { count })}
-        valueText={t('events.table.capacityText', { count, max })}
-      />
-    );
-  };
-
-  const dateOrDash = (date: string | null): string => (date ? fmt.date(date) : '—');
-
-  const eventColumn: DataTableColumn<Row> = {
-    key: 'event',
-    header: t('events.table.event'),
-    render: eventCell,
-  };
-  const stageColumn: DataTableColumn<Row> = {
-    key: 'stage',
-    header: t('events.table.stage'),
-    render: stageCell,
-  };
-  const capacityColumn: DataTableColumn<Row> = {
-    key: 'participants',
-    header: t('events.table.participants'),
-    render: capacityCell,
-  };
-  const closeColumn: DataTableColumn<Row> = {
-    key: 'close',
-    header: t('events.table.close'),
-    render: (row) => dateOrDash(currentDeadline(row)),
-  };
-
-  let columns: DataTableColumn<Row>[];
-  if (variant === 'public') {
-    columns = [
-      eventColumn,
-      stageColumn,
-      capacityColumn,
-      {
-        key: 'created',
-        header: t('events.table.created'),
-        render: (row) => (
-          <span className="ev-events-table__created">
-            <span className="ev-events-table__created-label">
-              {t('events.table.created')}{' '}
-            </span>
-            {dateOrDash(row.created_at)}
-          </span>
-        ),
-      },
-    ];
-  } else if (variant === 'organizer') {
-    columns = [eventColumn, stageColumn, capacityColumn, closeColumn];
-  } else {
-    columns = [
-      eventColumn,
-      stageColumn,
-      {
-        key: 'myStatus',
-        header: t('events.table.myStatus'),
-        render: (row) => {
-          const label = isMyEvent(row) ? myStatusLabel(row) : null;
-          return label ? t(label.key, label.params) : '—';
-        },
-      },
-      closeColumn,
-    ];
-  }
+  const columns: DataTableColumn<Row>[] = [
+    { key: 'event', header: t('events.table.event'), render: eventCell },
+    { key: 'stage', header: t('events.table.stage'), render: stageCell },
+    {
+      key: 'participants',
+      header: t('events.table.participants'),
+      render: (row) => <EventCapacity event={row} />,
+    },
+    {
+      key: 'date',
+      header: t('events.table.date'),
+      render: (row) => <EventDeadline event={row} />,
+    },
+  ];
 
   return (
-    <DataTable<Row>
-      caption={caption}
-      captionHidden={captionHidden}
-      columns={columns}
-      rows={rows as Row[]}
-      rowKey={(row) => row.id}
-      actionHeader={t('events.table.action')}
-      loading={loading}
-      skeletonRows={skeletonRows}
-      rowAction={(row) => {
-        const myEvent = isMyEvent(row) ? row : myEventsById?.[row.id];
-        const action = rowAction({ event: row, userId, myEvent });
-        const label = t(`events.actions.${action.kind}` as const);
-        return {
-          label,
-          accessibleLabel: t('events.actions.accessibleName', { action: label, name: row.name }),
-          hint: action.hint ? t(`events.actions.${action.hint}` as const) : undefined,
-          variant: action.variant,
-          onClick: () => navigate(action.to),
-        };
-      }}
-    />
+    <div className="ev-events-table">
+      <DataTable<Row>
+        caption={caption}
+        captionHidden={captionHidden}
+        columns={columns}
+        rows={rows as Row[]}
+        rowKey={(row) => row.id}
+        actionHeader={t('events.table.action')}
+        loading={loading}
+        skeletonRows={skeletonRows}
+        rowAction={(row) => {
+          const myEvent = isMyEvent(row) ? row : myEventsById?.[row.id];
+          const action = rowAction({ event: row, userId, myEvent });
+          const label = t(`events.actions.${action.kind}` as const);
+          return {
+            label,
+            accessibleLabel: t('events.actions.accessibleName', { action: label, name: row.name }),
+            variant: action.variant,
+            onClick: () => navigate(action.to),
+          };
+        }}
+      />
+    </div>
   );
 };
 

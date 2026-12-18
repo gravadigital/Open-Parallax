@@ -18,6 +18,7 @@ const valid: EventFormValues = {
   organizer: '',
   maxParticipants: 20,
   coverColor: 'lavender',
+  category: 'other',
 };
 
 describe('validateEventForm', () => {
@@ -74,7 +75,7 @@ describe('validateEventForm', () => {
   it('valida solo los campos pedidos (TS-7)', () => {
     expect(
       validateEventForm(
-        { name: 'a', description: '', organizer: '', maxParticipants: 0, coverColor: 'lavender' },
+        { name: 'a', description: '', organizer: '', maxParticipants: 0, coverColor: 'lavender', category: 'other' },
         { fields: ['maxParticipants'] }
       )
     ).toEqual({ maxParticipants: 'eventForm.validation.capacityRange' });
@@ -88,6 +89,7 @@ describe('changedEventFields / hasEventFormData', () => {
     organizer: 'Club',
     maxParticipants: 20,
     coverColor: 'lavender',
+    category: 'other',
   };
 
   it('devuelve solo lo cambiado, recortado (TS-8)', () => {
@@ -98,6 +100,7 @@ describe('changedEventFields / hasEventFormData', () => {
         organizer: 'Club de Diseño',
         maxParticipants: 15,
         coverColor: 'lavender',
+        category: 'other',
       })
     ).toEqual({ organizer: 'Club de Diseño', max_participants: 15 });
   });
@@ -122,7 +125,7 @@ describe('changedEventFields / hasEventFormData', () => {
 
   it('TS-15 (S-021): el color por defecto no cuenta como dato cargado', () => {
     expect(EMPTY_EVENT_FORM.coverColor).toBe('lavender');
-    expect(hasEventFormData({ ...EMPTY_EVENT_FORM, coverColor: 'lavender' })).toBe(false);
+    expect(hasEventFormData({ ...EMPTY_EVENT_FORM, coverColor: 'lavender', category: 'other' })).toBe(false);
     expect(hasEventFormData({ ...EMPTY_EVENT_FORM, coverColor: 'mint' })).toBe(true);
   });
 });
@@ -130,8 +133,8 @@ describe('changedEventFields / hasEventFormData', () => {
 describe('toEventInput / automaticEventDates / etapas', () => {
   it('arma la entrada para crear (TS-11)', () => {
     expect(
-      toEventInput({ name: ' Afiches ', description: ' Diseña el afiche ', organizer: '  ', maxParticipants: 30, coverColor: 'lavender' })
-    ).toEqual({ name: 'Afiches', description: 'Diseña el afiche', organizer: '', max_participants: 30, cover_color: 'lavender' });
+      toEventInput({ name: ' Afiches ', description: ' Diseña el afiche ', organizer: '  ', maxParticipants: 30, coverColor: 'lavender', category: 'other' })
+    ).toEqual({ name: 'Afiches', description: 'Diseña el afiche', organizer: '', max_participants: 30, cover_color: 'lavender', category: 'other' });
   });
 
   it('TS-14 (S-021): la entrada para crear lleva el color elegido', () => {

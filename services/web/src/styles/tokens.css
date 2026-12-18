@@ -59,6 +59,32 @@
   --ref-color-cover-lilac: #EECEF5;
   --ref-color-cover-sand: #E2D7CA;
   --ref-color-cover-mist: #D2D9E4;
+  /* Categoría del evento (#782, DEC-64): color del ícono y del nombre, y fondo del ícono. */
+  --ref-color-category-science: #1f5fbf;
+  --ref-color-category-science-subtle: #d6e4f9;
+  --ref-color-category-technology: #0e7490;
+  --ref-color-category-technology-subtle: #cdebf2;
+  --ref-color-category-health: #c2364b;
+  --ref-color-category-health-subtle: #f8d5da;
+  --ref-color-category-education: #9a6414;
+  --ref-color-category-education-subtle: #f7e3bd;
+  --ref-color-category-arts: #c2482a;
+  --ref-color-category-arts-subtle: #f8d6ca;
+  --ref-color-category-environment: #2f7d3a;
+  --ref-color-category-environment-subtle: #d3ebd0;
+  --ref-color-category-business: #2b3a55;
+  --ref-color-category-business-subtle: #d9dee8;
+  --ref-color-category-society: #b8397a;
+  --ref-color-category-society-subtle: #f4d1e3;
+  --ref-color-category-engineering: #525a68;
+  --ref-color-category-engineering-subtle: #dde1e7;
+  --ref-color-category-other: #4b3fa8;
+  --ref-color-category-other-subtle: #dcd7f6;
+  /* Propuesta visual de #726 (#782): más contraste entre el fondo y las tarjetas. */
+  --ref-color-gray-250: #e4e7ef;
+  --ref-color-violet-150: #ddd7fb;
+  --ref-color-violet-250: #d3ccf7;
+  --ref-color-green-150: #d3ecdd;
   --ref-color-blue-50: #eff6ff;
   --ref-color-blue-300: #93c5fd;
   --ref-color-green-50: #f0fdf4;
@@ -168,6 +194,26 @@
   --bg-cover-sand: var(--ref-color-cover-sand);
   --bg-cover-mist: var(--ref-color-cover-mist);
   --bg-cover-default: var(--bg-cover-lavender);
+  --category-science-fg: var(--ref-color-category-science);
+  --category-science-bg: var(--ref-color-category-science-subtle);
+  --category-technology-fg: var(--ref-color-category-technology);
+  --category-technology-bg: var(--ref-color-category-technology-subtle);
+  --category-health-fg: var(--ref-color-category-health);
+  --category-health-bg: var(--ref-color-category-health-subtle);
+  --category-education-fg: var(--ref-color-category-education);
+  --category-education-bg: var(--ref-color-category-education-subtle);
+  --category-arts-fg: var(--ref-color-category-arts);
+  --category-arts-bg: var(--ref-color-category-arts-subtle);
+  --category-environment-fg: var(--ref-color-category-environment);
+  --category-environment-bg: var(--ref-color-category-environment-subtle);
+  --category-business-fg: var(--ref-color-category-business);
+  --category-business-bg: var(--ref-color-category-business-subtle);
+  --category-society-fg: var(--ref-color-category-society);
+  --category-society-bg: var(--ref-color-category-society-subtle);
+  --category-engineering-fg: var(--ref-color-category-engineering);
+  --category-engineering-bg: var(--ref-color-category-engineering-subtle);
+  --category-other-fg: var(--ref-color-category-other);
+  --category-other-bg: var(--ref-color-category-other-subtle);
   --bg-backdrop: rgba(11, 16, 32, 0.55);
   --countdown-box-bg: #ffffff14;
   --countdown-box-border: #ffffff29;
@@ -309,6 +355,19 @@
   --status-pill-on-band-fg: var(--text-inverse);
   --status-pill-radius: var(--radius-pill);
 
+  /* Listados de eventos (#782): Eventos y Mis eventos, según la propuesta visual */
+  --event-list-canvas: var(--ref-color-gray-250);
+  --event-list-card-border: var(--ref-color-violet-250);
+  --event-list-card-border-hover: var(--ref-color-violet-300);
+  --event-list-divider: var(--border-subtle);
+  --event-list-cta-bg: var(--ref-color-cyan-400);
+  --event-list-cta-fg: var(--text-primary);
+  --event-stage-participation-bg: var(--ref-color-green-150);
+  --event-stage-participation-fg: var(--text-success);
+  --event-stage-voting-bg: var(--ref-color-violet-150);
+  --event-stage-voting-fg: var(--text-action);
+  --event-stage-results-bg: var(--ref-color-gray-200);
+  --event-stage-results-fg: var(--text-secondary);
   /* DataTable */
   --data-table-bg: var(--bg-surface);
   --data-table-border: var(--border-default);

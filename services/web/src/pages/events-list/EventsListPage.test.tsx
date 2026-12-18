@@ -49,65 +49,75 @@ beforeEach(() => {
 });
 
 describe('EventsListPage', () => {
-  it('TS-34: con sesión, pendientes y tabla', async () => {
+  it('[EXP-05] with a session the list shows no pending items and resolves the action of each row with the user events', async () => {
     renderWithProviders(<EventsListPage />, { route: '/events', auth: signedIn });
     await settle();
 
     expect(getMyEvents).toHaveBeenCalledWith('u-1');
     expect(listEvents).toHaveBeenCalledWith({ page: 1, limit: 10 });
     expect(screen.getByRole('heading', { level: 1, name: 'Eventos' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { level: 2, name: 'Tus pendientes · 3' })).toBeInTheDocument();
-    expect(screen.getByText('Cierra el 10 oct 2026')).toBeInTheDocument();
-    expect(screen.getByText('Cierra el 12 oct 2026')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Resultados publicados' })).toBeInTheDocument();
-    expect(screen.getByText('Quedaste en el puesto 2 de 9')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Ver ranking' })).toBeInTheDocument();
-
+    expect(screen.queryByText('Tienes pendiente')).toBeNull();
+    expect(screen.queryByText('Resultados publicados')).toBeNull();
     const tabs = screen.getAllByRole('tab');
     expect(tabs.map((t) => t.textContent)).toEqual([
       'Todos · 8', 'Inscripción abierta · 4', 'En votación · 2', 'Finalizados · 2',
     ]);
     expect(screen.getByRole('button', { name: 'Subir archivo Concurso de afiches' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: '+ Crear evento' })).toHaveAttribute('href', '/events/create');
-    expect(screen.queryByRole('button', { name: /refresh/i })).toBeNull();
-    expect(screen.queryByText('Cómo participar')).toBeNull();
+    expect(screen.getByRole('link', { name: 'Crear un evento' })).toHaveAttribute('href', '/events/create');
   });
 
-  it('[EXP-05] the pending items of the user include their private events; the table only the public list', async () => {
-    getMyEvents.mockResolvedValue([
-      myEvent({ id: 'e-7', name: 'Concurso privado', visibility: 'private', my_status: st({ has_attachment: false }) }),
+  it('[EXP-11] above the list are the four steps with the link to how it works, for everyone', async () => {
+    renderWithProviders(<EventsListPage />, { route: '/events', auth: signedIn });
+    await settle();
+    const how = screen.getByRole('navigation', { name: 'Cómo participar' });
+    expect(within(how).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      '1Elige un evento', '2Sube tu propuesta', '3Ordena las que te toquen', '4Mira el ranking',
     ]);
-    renderWithProviders(<EventsListPage />, { route: '/events', auth: signedIn });
-    await settle();
-    expect(screen.getByRole('heading', { level: 2, name: 'Tus pendientes · 1' })).toBeInTheDocument();
-    expect(screen.getAllByText('Concurso privado').length).toBeGreaterThan(0);
-    expect(listEvents).toHaveBeenCalledWith({ page: 1, limit: 10 });
-    expect(screen.queryByRole('row', { name: /Concurso privado/ })).toBeNull();
+    expect(within(how).getByRole('link', { name: 'Cómo funciona →' })).toHaveAttribute('href', '/#como-funciona');
   });
 
-  it('TS-35: tope de pendientes', async () => {
-    const up = (id: string, d: string) => myEvent({ id, name: id, participation_estimated_end_date: d });
-    getMyEvents.mockResolvedValue([
-      up('u3', '2026-10-30'), up('u1', '2026-10-10'), up('u2', '2026-10-20'),
-      myEvent({ id: 'v1', name: 'v1', stage: 'voting', voting_estimated_end_date: '2026-10-09', my_status: st() }),
-      myEvent({ id: 'v2', name: 'v2', stage: 'voting', voting_estimated_end_date: '2026-10-11', my_status: st() }),
-      myEvent({ id: 'r1', name: 'r1', stage: 'results', my_status: st({ result_position: 1, result_total: 3 }) }),
-    ]);
-    renderWithProviders(<EventsListPage />, { route: '/events', auth: signedIn });
+  it('[EXP-11] the list view is the default; the grid is chosen with the toggle and remembered in the browser', async () => {
+    localStorage.removeItem('openparallax_events_view');
+    const { unmount } = renderWithProviders(<EventsListPage />, { route: '/events', auth: guest });
     await settle();
-    expect(screen.getByRole('heading', { level: 2, name: 'Tus pendientes · 6' })).toBeInTheDocument();
-    const cards = screen.getAllByRole('article');
-    expect(cards).toHaveLength(4);
-    expect(cards.map((c) => within(c).getByText(/^[uvr]\d$/).textContent)).toEqual(['u1', 'u2', 'u3', 'v1']);
-    expect(screen.getByRole('link', { name: 'Ver todos en Mis eventos' })).toHaveAttribute('href', '/my-events');
-  });
-
-  it('TS-36: sin pendientes', async () => {
-    getMyEvents.mockResolvedValue([myEvent({ role: 'creator', my_status: null })]);
-    renderWithProviders(<EventsListPage />, { route: '/events', auth: signedIn });
-    await settle();
-    expect(screen.queryByRole('heading', { name: /Tus pendientes/ })).toBeNull();
+    const toggle = screen.getByRole('group', { name: 'Cómo ver los eventos' });
+    expect(within(toggle).getByRole('button', { name: 'Lista' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('table')).toBeInTheDocument();
+
+    userEvent.click(within(toggle).getByRole('button', { name: 'Cuadrícula' }));
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.getByRole('article', { name: 'Concurso de afiches' })).toBeInTheDocument();
+    expect(localStorage.getItem('openparallax_events_view')).toBe('grid');
+    unmount();
+
+    renderWithProviders(<EventsListPage />, { route: '/events', auth: guest });
+    await settle();
+    expect(screen.getByRole('button', { name: 'Cuadrícula' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('article', { name: 'Concurso de afiches' })).toBeInTheDocument();
+    localStorage.removeItem('openparallax_events_view');
+  });
+
+  it('[EXP-01][EXP-11] the category filter («Todas» by default) asks the api for that category and goes back to the first page', async () => {
+    renderWithProviders(<EventsListPage />, { route: '/events?stage=voting&page=3', auth: guest });
+    await settle();
+    const select = screen.getByRole('combobox', { name: 'Categoría' });
+    expect(select).toHaveValue('all');
+    expect(within(select).getAllByRole('option')).toHaveLength(11);
+    expect(within(select).getByRole('option', { name: 'Todas las categorías' })).toBeInTheDocument();
+    userEvent.selectOptions(select, 'science');
+    await settle();
+    expect(screen.getByTestId('location')).toHaveTextContent('/events?stage=voting&category=science');
+    expect(listEvents).toHaveBeenLastCalledWith({ stage: 'voting', category: 'science', page: 1, limit: 10 });
+    userEvent.selectOptions(screen.getByRole('combobox', { name: 'Categoría' }), 'all');
+    await settle();
+    expect(screen.getByTestId('location')).toHaveTextContent(/^\/events\?stage=voting$/);
+  });
+
+  it('[EXP-01] an unknown category in the address is ignored', async () => {
+    renderWithProviders(<EventsListPage />, { route: '/events?category=sports', auth: guest });
+    await settle();
+    expect(listEvents).toHaveBeenCalledWith({ page: 1, limit: 10 });
+    expect(screen.getByRole('combobox', { name: 'Categoría' })).toHaveValue('all');
   });
 
   it('ordena Todos por etapa y conserva el orden de cada etapa', async () => {
@@ -123,12 +133,8 @@ describe('EventsListPage', () => {
 
     const table = screen.getByRole('table');
     const eventRows = within(table).getAllByRole('row').slice(1);
-    expect(eventRows.map((row) => within(row).getAllByRole('cell')[0].textContent)).toEqual([
-      'Inscripción 1Diseña el afiche del festival',
-      'Inscripción 2Diseña el afiche del festival',
-      'Votación 1Diseña el afiche del festival',
-      'Resultado 1Diseña el afiche del festival',
-      'Resultado 2Diseña el afiche del festival',
+    expect(eventRows.map((row) => within(row).getAllByText(/^(Inscripción|Votación|Resultado) \d$/)[0].textContent)).toEqual([
+      'Inscripción 1', 'Inscripción 2', 'Votación 1', 'Resultado 1', 'Resultado 2',
     ]);
   });
 
@@ -217,37 +223,17 @@ describe('EventsListPage', () => {
     expect(screen.getByText('Concurso de afiches')).toBeInTheDocument();
   });
 
-  it('TS-45: error solo en pendientes', async () => {
-    getMyEvents.mockReset();
-    getMyEvents.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValueOnce([myEvent()]);
-    renderWithProviders(<EventsListPage />, { route: '/events', auth: signedIn });
-    await settle();
-    expect(screen.getByRole('alert')).toHaveTextContent('No pudimos cargar tus pendientes.');
-    expect(screen.getByText('Concurso de afiches')).toBeInTheDocument();
-    userEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
-    await settle();
-    expect(getMyEvents).toHaveBeenCalledTimes(2);
-    expect(screen.getByRole('heading', { name: 'Falta subir tu archivo' })).toBeInTheDocument();
-  });
-
   it('TS-46: visitante', async () => {
     renderWithProviders(<EventsListPage />, { route: '/events', auth: guest });
     await settle();
     expect(getMyEvents).not.toHaveBeenCalled();
     expect(screen.getByText('Explorar · 8 eventos públicos')).toBeInTheDocument();
     expect(screen.getByText(/^Mira qué se está evaluando/)).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: /Tus pendientes/ })).toBeNull();
-    expect(screen.getByRole('heading', { level: 2, name: 'Cómo participar' })).toBeInTheDocument();
-    expect(screen.getByText('Elige un evento con inscripción abierta')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Ver demo' })).toHaveAttribute('href', '/');
     const create = screen.getByRole('link', { name: 'Crear un evento' });
-    expect(create).toHaveClass('ui-button--secondary');
     expect(create).toHaveAttribute('href', '/login?next=%2Fevents%2Fcreate');
-    expect(create).not.toHaveClass('ui-button--primary');
-    expect(screen.getByRole('link', { name: 'Crear cuenta gratis' })).toHaveAttribute('href', '/register');
+    expect(screen.queryByRole('link', { name: 'Crear cuenta gratis' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Participar Concurso de afiches' })).toBeInTheDocument();
-    expect(screen.getByText('Requiere cuenta')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /refresh|actualizar/i })).toBeNull();
+    expect(screen.queryByText('Requiere cuenta')).toBeNull();
   });
 
   it('TS-47 y TS-48: paginación', async () => {
@@ -300,48 +286,19 @@ describe('EventsListPage', () => {
     renderWithProviders(<EventsListPage />, { route: '/events', auth: signedIn, locale: 'en' });
     await settle();
     expect(screen.getByRole('heading', { level: 1, name: 'Events' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { level: 2, name: 'Your to-dos · 3' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Grid' })).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Category' })).toHaveValue('all');
     expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual([
       'All · 8', 'Registration open · 4', 'Voting · 2', 'Finished · 2',
     ]);
     expect(screen.getByPlaceholderText('Search by name or organizer')).toBeInTheDocument();
   });
 
-  it('TS-52: CSS mobile-first', () => {
+  it('[EXP-11] on a phone the view toggle is hidden and the filters take the whole width (CSS)', () => {
     const css = fs.readFileSync(path.join(__dirname, 'EventsListPage.css'), 'utf8');
-    const mobileAt = css.indexOf('@media (max-width: 767px)');
-    const at = css.indexOf('@media (min-width: 768px)');
-    expect(mobileAt).toBeGreaterThan(-1);
-    expect(mobileAt).toBeLessThan(at);
-    const base = css.slice(0, at);
-    const mobile = css.slice(mobileAt, at);
-    const media = css.slice(at);
-    expect(base).toMatch(/\.evl-toolbar\s*\{[^}]*flex-direction:\s*column/);
-    expect(base).toMatch(/\.evl-pending__list\s*\{[^}]*grid-template-columns:\s*1fr/);
-    expect(media).toMatch(/\.evl-toolbar\s*\{[^}]*flex-direction:\s*row/);
-    expect(media).toMatch(/\.evl-pending__list\s*\{[^}]*repeat\(2, 1fr\)/);
-    expect(media).toMatch(/\.evl-header\s*\{[^}]*9fr 3fr/);
-    expect(media).toMatch(/\.evl-banner[^{]*\{[^}]*9fr 3fr/);
-    expect(css).toMatch(/\.evl-banner\.ui-card\s*\{[^}]*background:\s*var\(--bg-accent\)/);
-    expect(base).toMatch(/\.evl-results \.ui-data-table tbody\s*\{[^}]*display:\s*grid/);
-    expect(base).toMatch(/\.evl-results \.ui-data-table__row\s*\{[^}]*border-radius:/);
-    expect(mobile).toMatch(/\.evl-results\s*\{[^}]*margin-inline:/);
-    expect(mobile).toMatch(/\.evl-results \.ui-data-table__row\s*\{[^}]*padding:\s*var\(--ref-space-sm\)/);
-    expect(media).toMatch(/\.evl-results \.ui-data-table tbody\s*\{[^}]*display:\s*table-row-group/);
+    const phone = css.slice(css.lastIndexOf('@media (max-width: 760px)'));
+    expect(phone).toMatch(/\.evl-view\s*\{[^}]*display:\s*none/);
+    expect(css).toMatch(/\.evl-page\s*\{[^}]*background:\s*var\(--event-list-canvas\)/);
     expect(css).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgba\(/);
-  });
-
-  it('mobile result cards use available width without changing desktop', () => {
-    const css = fs.readFileSync(path.join(__dirname, 'EventsListPage.css'), 'utf8');
-    const mobileAt = css.indexOf('@media (max-width: 767px)');
-    const desktopAt = css.indexOf('@media (min-width: 768px)');
-    const mobile = css.slice(mobileAt, desktopAt);
-    const desktop = css.slice(desktopAt);
-    expect(mobileAt).toBeGreaterThan(-1);
-    expect(desktopAt).toBeGreaterThan(mobileAt);
-    expect(mobile).toMatch(/\.evl-results\s*\{[^}]*margin-inline:/);
-    expect(mobile).toMatch(/\.evl-results \.ui-data-table__row\s*\{[^}]*padding:\s*var\(--ref-space-sm\)/);
-    expect(desktop).not.toMatch(/\.evl-results\s*\{[^}]*margin-inline:/);
-    expect(desktop).not.toMatch(/\.evl-results \.ui-data-table__row\s*\{[^}]*padding:\s*var\(--ref-space-sm\)/);
   });
 });

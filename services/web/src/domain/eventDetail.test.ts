@@ -18,6 +18,7 @@ const now = new Date(2026, 9, 5, 10, 0);
 
 const ev: Event = {
   cover_color: 'lavender',
+  category: 'other',
   id: 'e-1',
   title: 'Concurso de afiches',
   description: 'Diseña el afiche del festival de primavera.',

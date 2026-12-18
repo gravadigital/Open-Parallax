@@ -4,6 +4,8 @@ import type { FieldErrors } from './auth';
 import { addDays, todayISO } from './dates';
 import { DEFAULT_COVER_COLOR } from './coverColors';
 import type { CoverColorId } from './coverColors';
+import { DEFAULT_CATEGORY } from './categories';
+import type { CategoryId } from './categories';
 
 export const EVENT_NAME_MIN = 3;
 export const EVENT_NAME_MAX = 200;
@@ -20,6 +22,7 @@ export interface EventFormValues {
   organizer: string;
   maxParticipants: number;
   coverColor: CoverColorId;
+  category: CategoryId;
 }
 
 export type EventFormField = keyof EventFormValues;
@@ -30,6 +33,7 @@ export const EVENT_FORM_FIELDS: readonly EventFormField[] = [
   'organizer',
   'maxParticipants',
   'coverColor',
+  'category',
 ];
 
 export const EMPTY_EVENT_FORM: EventFormValues = {
@@ -38,6 +42,7 @@ export const EMPTY_EVENT_FORM: EventFormValues = {
   organizer: '',
   maxParticipants: EVENT_CAPACITY_DEFAULT,
   coverColor: DEFAULT_COVER_COLOR,
+  category: DEFAULT_CATEGORY,
 };
 
 /** El backend cuenta runas: se cuentan code points, no unidades UTF-16. */
@@ -110,6 +115,7 @@ export const toEventInput = (values: EventFormValues): EventCreateInput => ({
   organizer: values.organizer.trim(),
   max_participants: values.maxParticipants,
   cover_color: values.coverColor,
+  category: values.category,
 });
 
 export const changedEventFields = (
@@ -128,6 +134,7 @@ export const changedEventFields = (
     changes.max_participants = values.maxParticipants;
   }
   if (values.coverColor !== initial.coverColor) changes.cover_color = values.coverColor;
+  if (values.category !== initial.category) changes.category = values.category;
   return changes;
 };
 
@@ -136,7 +143,8 @@ export const hasEventFormData = (values: EventFormValues): boolean =>
   values.description.trim() !== '' ||
   values.organizer.trim() !== '' ||
   values.maxParticipants !== EVENT_CAPACITY_DEFAULT ||
-  values.coverColor !== DEFAULT_COVER_COLOR;
+  values.coverColor !== DEFAULT_COVER_COLOR ||
+  values.category !== DEFAULT_CATEGORY;
 
 /** Fecha automática: inicio mañana y cierre pasado mañana, en calendario local. */
 export const automaticEventDates = (

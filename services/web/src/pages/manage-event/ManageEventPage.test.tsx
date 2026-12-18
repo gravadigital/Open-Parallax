@@ -43,6 +43,7 @@ const organizer: User = { ...sampleUser, id: 'u-9', name: 'Club de Diseño' };
 
 const base: Event = {
   cover_color: 'lavender',
+  category: 'other',
   id: 'e-1',
   title: 'Concurso de logos',
   description: 'Diseña el logo del club.',

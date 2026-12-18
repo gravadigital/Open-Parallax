@@ -1,5 +1,5 @@
 import {
-  pendingTasks, PENDING_LIMIT, rowAction, stagePill, myStatusLabel, currentDeadline,
+  pendingTasks, rowAction, stagePill, myStatusLabel, currentDeadline,
   openEvents, parseStageFilter,
 } from './events';
 import { listItem, myEvent } from '../test-utils/eventFixtures';
@@ -51,7 +51,6 @@ describe('pendingTasks', () => {
       v('v2', '2026-10-20'), u('u2', '2026-10-15'), v('v1', '2026-10-09'), u('u3', null), u('u1', '2026-10-08'),
     ]);
     expect(r.map((t) => t.event.id)).toEqual(['u1', 'u2', 'u3', 'v1', 'v2', 'r']);
-    expect(PENDING_LIMIT).toBe(4);
   });
 });
 
@@ -60,14 +59,14 @@ describe('rowAction', () => {
     expect(rowAction({ event: listItem({ author_id: 'u-1' }), userId: 'u-1' }))
       .toEqual({ kind: 'manage', variant: 'secondary', to: '/events/e-1/manage' });
     expect(rowAction({ event: listItem({ stage: 'results' }), userId: null }))
-      .toEqual({ kind: 'results', variant: 'secondary', to: '/events/e-1', hint: 'public' });
+      .toEqual({ kind: 'results', variant: 'secondary', to: '/events/e-1' });
     expect(rowAction({ event: listItem({ stage: 'results' }), userId: 'u-1' }))
       .toEqual({ kind: 'results', variant: 'secondary', to: '/events/e-1' });
   });
 
   it('participación (TS-10)', () => {
     expect(rowAction({ event: listItem(), userId: null }))
-      .toEqual({ kind: 'participate', variant: 'primary', to: '/events/e-1', hint: 'requiresAccount' });
+      .toEqual({ kind: 'participate', variant: 'primary', to: '/events/e-1' });
     expect(rowAction({ event: listItem(), userId: 'u-1' }))
       .toEqual({ kind: 'participate', variant: 'primary', to: '/events/e-1' });
     const reg = listItem({ participant_ids: ['u-1'] });

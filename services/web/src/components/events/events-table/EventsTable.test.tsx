@@ -3,115 +3,150 @@ import path from 'path';
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import EventsTable from './EventsTable';
+import EventCollection from '../event-collection/EventCollection';
 import { renderWithProviders } from '../../../test-utils/renderWithProviders';
 import { listItem, myEvent } from '../../../test-utils/eventFixtures';
 
-const publicRows = [
-  listItem({ id: 'e-1', name: 'Concurso de afiches', participant_ids: ['u-1'] }),
-  listItem({ id: 'e-2', name: 'Taller de cerámica', author_id: 'u-1', max_participants: 10, participants_count: 5 }),
-];
+const rowOf = (name: string): HTMLElement => screen.getByText(name).closest('tr') as HTMLElement;
 
 describe('EventsTable', () => {
-  it('TS-20: variante public con sesión', () => {
+  it('[EXP-11] the row shows the category icon and name, the organizer, the stage, the participants with their bar, the close of the stage and the action', () => {
     renderWithProviders(
       <EventsTable
         variant="public"
         caption="Eventos"
-        rows={publicRows}
         userId="u-1"
+        rows={[
+          listItem({ id: 'e-1', name: 'Concurso de afiches', category: 'science', organizer: 'Observatorio Cerro Azul' }),
+          listItem({ id: 'e-2', name: 'Taller de cerámica', author_id: 'u-1', max_participants: 10, participants_count: 5 }),
+        ]}
         myEventsById={{ 'e-1': myEvent({ id: 'e-1' }) }}
       />
     );
-    ['Evento', 'Etapa', 'Participantes', 'Creado'].forEach((h) =>
+    ['Evento', 'Etapa', 'Participantes', 'Fecha'].forEach((h) =>
       expect(screen.getByRole('columnheader', { name: h })).toBeInTheDocument()
     );
-    const row1 = screen.getByText('Concurso de afiches').closest('tr') as HTMLElement;
-    expect(within(row1).getByText('Diseña el afiche del festival')).toBeInTheDocument();
-    expect(within(row1).getByText('Inscripción abierta')).toBeInTheDocument();
-    const bar = within(row1).getByRole('progressbar');
+    expect(screen.queryByRole('columnheader', { name: 'Creado' })).not.toBeInTheDocument();
+    const row = rowOf('Concurso de afiches');
+    expect(row.querySelector('[data-category="science"]')).not.toBeNull();
+    expect(within(row).getByText(/Observatorio Cerro Azul/)).toBeInTheDocument();
+    expect(within(row).getByText('Ciencia e investigación')).toBeInTheDocument();
+    expect(within(row).getByText('Inscripción abierta')).toBeInTheDocument();
+    expect(within(row).queryByText('Diseña el afiche del festival')).not.toBeInTheDocument();
+    const bar = within(row).getByRole('progressbar');
     expect(bar).toHaveAttribute('aria-valuenow', '12');
     expect(bar).toHaveAttribute('aria-valuemax', '20');
-    expect(within(row1).getByText('12 participantes')).toBeInTheDocument();
-    expect(within(row1).getByText('28 sept 2026')).toBeInTheDocument();
-    expect(within(row1).getAllByRole('button')).toHaveLength(1);
-    expect(within(row1).getByRole('button', { name: 'Subir archivo Concurso de afiches' })).toHaveTextContent('Subir archivo');
-    const row2 = screen.getByText('Taller de cerámica').closest('tr') as HTMLElement;
-    expect(within(row2).getByRole('button', { name: 'Gestionar Taller de cerámica' })).toHaveTextContent('Gestionar');
+    expect(within(row).getByText('12')).toBeInTheDocument();
+    expect(within(row).getByText('/ 20', { exact: false })).toBeInTheDocument();
+    expect(within(row).getByText('Cierra la inscripción')).toBeInTheDocument();
+    expect(within(row).getByText('10 oct')).toBeInTheDocument();
+    expect(within(row).getByRole('button', { name: 'Subir archivo Concurso de afiches' })).toBeInTheDocument();
+    expect(within(rowOf('Taller de cerámica')).getByRole('button', { name: 'Gestionar Taller de cerámica' })).toBeInTheDocument();
   });
 
-  it('TS-21: sin sesión', () => {
+  it('[EXP-11] in voting the row says when voting closes, and in results it shows no date', () => {
     renderWithProviders(
       <EventsTable
         variant="public"
         caption="Eventos"
         userId={null}
         rows={[
-          listItem({ id: 'e-1' }),
-          listItem({ id: 'e-4', name: 'Fotografía urbana', stage: 'results', max_participants: null, participants_count: 9 }),
+          listItem({ id: 'e-1', name: 'Fondo abierto', stage: 'voting', voting_estimated_end_date: '2026-12-14' }),
+          listItem({ id: 'e-2', name: 'Terminado', stage: 'results', max_participants: null, participants_count: 9 }),
         ]}
       />
     );
-    const row1 = screen.getByText('Concurso de afiches').closest('tr') as HTMLElement;
-    expect(within(row1).getByRole('button', { name: 'Participar Concurso de afiches' })).toBeInTheDocument();
-    expect(within(row1).getByText('Requiere cuenta')).toBeInTheDocument();
-    const row2 = screen.getByText('Fotografía urbana').closest('tr') as HTMLElement;
-    expect(within(row2).getByText('Finalizado')).toBeInTheDocument();
-    expect(within(row2).getByText('9 inscritos')).toBeInTheDocument();
-    expect(within(row2).queryByRole('progressbar')).toBeNull();
-    expect(within(row2).getByRole('button', { name: 'Ver resultados Fotografía urbana' })).toBeInTheDocument();
-    expect(within(row2).getByText('Público')).toBeInTheDocument();
+    expect(within(rowOf('Fondo abierto')).getByText('Cierra la votación')).toBeInTheDocument();
+    expect(within(rowOf('Fondo abierto')).getByText('14 dic')).toBeInTheDocument();
+    const done = rowOf('Terminado');
+    expect(within(done).queryByText(/Cierra/)).not.toBeInTheDocument();
+    expect(within(done).getByText('9 inscritos')).toBeInTheDocument();
+    expect(within(done).queryByRole('progressbar')).not.toBeInTheDocument();
   });
 
-  it('TS-22: la acción navega', () => {
-    const { unmount } = renderWithProviders(
-      <EventsTable variant="public" caption="Eventos" rows={publicRows} userId="u-1" myEventsById={{ 'e-1': myEvent({ id: 'e-1' }) }} />
-    );
-    userEvent.click(screen.getByRole('button', { name: 'Gestionar Taller de cerámica' }));
-    expect(screen.getByTestId('location')).toHaveTextContent('/events/e-2/manage');
-    unmount();
+  it('[EXP-11] without a session the action carries no «Requiere cuenta» or «Público» notice', () => {
     renderWithProviders(
-      <EventsTable variant="public" caption="Eventos" rows={publicRows} userId="u-1" myEventsById={{ 'e-1': myEvent({ id: 'e-1' }) }} />
+      <EventsTable
+        variant="public"
+        caption="Eventos"
+        userId={null}
+        rows={[listItem({ id: 'e-1' }), listItem({ id: 'e-4', name: 'Fotografía urbana', stage: 'results' })]}
+      />
     );
-    userEvent.click(screen.getByRole('button', { name: 'Subir archivo Concurso de afiches' }));
+    expect(screen.getByRole('button', { name: 'Participar Concurso de afiches' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Ver resultados Fotografía urbana' })).toBeInTheDocument();
+    expect(screen.queryByText('Requiere cuenta')).not.toBeInTheDocument();
+    expect(screen.queryByText('Público')).not.toBeInTheDocument();
+  });
+
+  it('[EXP-12] the participant variant adds the participant status under the stage; the organizer variant does not', () => {
+    renderWithProviders(
+      <>
+        <EventsTable
+          variant="participant"
+          caption="Donde participo"
+          userId="u-1"
+          rows={[myEvent({ id: 'p-1', name: 'Donde subo' })]}
+        />
+        <EventsTable
+          variant="organizer"
+          caption="Lo que organizo"
+          userId="u-1"
+          rows={[myEvent({ id: 'o-1', name: 'Lo mío', role: 'creator', author_id: 'u-1', my_status: null })]}
+        />
+      </>
+    );
+    expect(within(rowOf('Donde subo')).getByText('Falta tu archivo')).toBeInTheDocument();
+    expect(within(rowOf('Lo mío')).queryByText('Falta tu archivo')).not.toBeInTheDocument();
+    expect(within(rowOf('Lo mío')).getByRole('button', { name: 'Gestionar Lo mío' })).toBeInTheDocument();
+  });
+
+  it('[EXP-09] a private event is marked «Privado» in its row', () => {
+    renderWithProviders(
+      <EventsTable variant="organizer" caption="x" userId="u-1" rows={[myEvent({ name: 'Secreto', visibility: 'private' })]} />
+    );
+    expect(within(rowOf('Secreto')).getByText('Privado')).toBeInTheDocument();
+  });
+
+  it('the action navigates to its destination', () => {
+    renderWithProviders(
+      <EventsTable variant="public" caption="x" userId={null} rows={[listItem({ id: 'e-1' })]} />,
+      { route: '/events' }
+    );
+    userEvent.click(screen.getByRole('button', { name: 'Participar Concurso de afiches' }));
     expect(screen.getByTestId('location')).toHaveTextContent('/events/e-1');
   });
 
-  it('TS-23: variantes organizer y participant', () => {
-    const { unmount } = renderWithProviders(
-      <EventsTable
-        variant="organizer"
-        caption="Organizo"
-        userId="u-1"
-        rows={[myEvent({ id: 'e-5', name: 'Feria de ciencias', role: 'creator', stage: 'creation', my_status: null, participants_count: 0, max_participants: 30, participation_estimated_end_date: null, author_id: 'u-1' })]}
-      />
-    );
-    ['Evento', 'Etapa', 'Participantes', 'Cierre'].forEach((h) =>
-      expect(screen.getByRole('columnheader', { name: h })).toBeInTheDocument()
-    );
-    expect(screen.getByText('Borrador · no visible')).toBeInTheDocument();
-    expect(screen.getByText('0 participantes')).toBeInTheDocument();
-    expect(screen.getByText('—')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Gestionar Feria de ciencias' })).toBeInTheDocument();
-    unmount();
+  it('[EXP-11] on a phone each row is a card of its own (CSS)', () => {
+    const css = fs.readFileSync(path.join(__dirname, 'EventsTable.css'), 'utf8');
+    const phone = css.slice(css.indexOf('@media (max-width: 767px)'));
+    expect(phone).toMatch(/\.ev-events-table \.ui-data-table__row \{[^}]*border-radius: var\(--radius-surface\)/);
+  });
+});
 
-    renderWithProviders(
-      <EventsTable
-        variant="participant"
-        caption="Participo"
-        userId="u-1"
-        rows={[myEvent({ id: 'e-6', stage: 'voting', voting_estimated_end_date: '2026-10-12', my_status: { has_attachment: true, has_assignment: true, ranking_submitted: false, result_position: null, result_total: null } })]}
-      />
-    );
-    ['Evento', 'Etapa', 'Mi estado', 'Cierre'].forEach((h) =>
-      expect(screen.getByRole('columnheader', { name: h })).toBeInTheDocument()
-    );
-    expect(screen.getByText('Te toca votar')).toBeInTheDocument();
-    expect(screen.getByText('12 oct 2026')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /^Votar/ })).toBeInTheDocument();
+describe('EventCollection', () => {
+  const rows = [
+    listItem({ id: 'e-1', name: 'Concurso de afiches', category: 'health' }),
+    listItem({ id: 'e-2', name: 'Feria de ciencia', category: 'science', visibility: 'private' }),
+  ];
+
+  it('[EXP-11] the list view is the table', () => {
+    renderWithProviders(<EventCollection variant="public" caption="Eventos" userId={null} rows={rows} />);
+    expect(screen.getByRole('table')).toBeInTheDocument();
   });
 
-  it('TS-24: CSS sin max-width en @media', () => {
-    const css = fs.readFileSync(path.join(__dirname, 'EventsTable.css'), 'utf8');
-    expect(css).not.toMatch(/@media[^{]*max-width/);
+  it('[EXP-11] the grid view shows one card per event with the same data and action', () => {
+    renderWithProviders(<EventCollection view="grid" variant="public" caption="Eventos" userId={null} rows={rows} />);
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    const card = screen.getByRole('article', { name: 'Concurso de afiches' });
+    expect(card.querySelector('[data-category="health"]')).not.toBeNull();
+    expect(within(card).getByText('Salud')).toBeInTheDocument();
+    expect(within(card).getByText('Club de Diseño')).toBeInTheDocument();
+    expect(within(card).getByText('Inscripción abierta')).toBeInTheDocument();
+    expect(within(card).getByText('Participantes')).toBeInTheDocument();
+    expect(within(card).getByRole('progressbar')).toHaveAttribute('aria-valuenow', '12');
+    expect(within(card).getByText('Cierra la inscripción')).toBeInTheDocument();
+    expect(within(card).getByRole('link', { name: 'Participar Concurso de afiches' })).toHaveAttribute('href', '/events/e-1');
+    expect(within(screen.getByRole('article', { name: 'Feria de ciencia' })).getByText('Privado')).toBeInTheDocument();
   });
 });

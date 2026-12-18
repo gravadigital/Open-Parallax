@@ -8,6 +8,7 @@ export * from './auth';
 export * from './events';
 export * from './eventForm';
 export * from './coverColors';
+export * from './categories';
 export * from './eventDetail';
 export * from './manage';
 export * from './ranking';

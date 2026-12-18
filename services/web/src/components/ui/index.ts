@@ -32,3 +32,7 @@ export { default as ColorSwatchPicker } from './color-swatch-picker/ColorSwatchP
 export type { ColorSwatchPickerProps } from './color-swatch-picker/ColorSwatchPicker';
 export { default as HelpTip } from './help-tip/HelpTip';
 export type { HelpTipProps } from './help-tip/HelpTip';
+export { default as ViewToggle } from './view-toggle/ViewToggle';
+export type { ViewToggleProps, ViewToggleOption } from './view-toggle/ViewToggle';
+export { default as SelectField } from './select-field/SelectField';
+export type { SelectFieldProps, SelectFieldOption } from './select-field/SelectField';

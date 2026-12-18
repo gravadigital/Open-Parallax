@@ -79,6 +79,14 @@ test('[EVE-02][EVE-19][EXP-09][EXP-10][INS-02] a private event is reached only t
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(inviteLink);
   await capture(page, 'manage-invitations');
 
+  // «Compartir» of the author shares the invitation link (EXP-09, DEC-58).
+  await page.locator('header.ev-hero').getByRole('button', { name: 'Compartir' }).click();
+  const share = page.getByRole('dialog');
+  await expect(share.getByLabel('Enlace de invitación')).toHaveValue(inviteLink);
+  await capture(page, 'share-dialog-private');
+  await page.keyboard.press('Escape');
+  await expect(share).toHaveCount(0);
+
   // Without a session the common link finds nothing and offers to sign in (EXP-10).
   const guestContext = await browser.newContext();
   const guest = await guestContext.newPage();
@@ -113,6 +121,7 @@ test('[EVE-02][EVE-19][EXP-09][EXP-10][INS-02] a private event is reached only t
   await invitations.getByLabel('Agregar emails').fill(invitee.email);
   await invitations.getByRole('button', { name: 'Agregar', exact: true }).click();
   await expect(invitations.getByRole('list', { name: 'Invitados' }).getByText(invitee.email)).toBeVisible();
+  await expect(invitations.getByRole('list', { name: 'Invitados' }).getByText('Aviso enviado')).toBeVisible();
   await capture(page, 'manage-invitations-with-invitee');
 
   const inviteeContext = await browser.newContext();
@@ -129,6 +138,8 @@ test('[EVE-02][EVE-19][EXP-09][EXP-10][INS-02] a private event is reached only t
   // Regenerating the link asks first; afterwards the previous link finds nothing.
   await invitations.getByRole('button', { name: 'Regenerar enlace' }).click();
   const confirm = page.getByRole('alertdialog', { name: '¿Regenerar el enlace de invitación?' });
+  await expect(confirm).toBeVisible();
+  await capture(page, 'regenerate-link-confirmation');
   await confirm.getByRole('button', { name: 'Regenerar enlace' }).click();
   await expect(page.getByText('Enlace regenerado. El anterior ya no funciona.')).toBeVisible();
   await expect(linkField).not.toHaveValue(inviteLink);
@@ -140,6 +151,12 @@ test('[EVE-02][EVE-19][EXP-09][EXP-10][INS-02] a private event is reached only t
   await expect(late.getByRole('heading', { level: 1, name: 'No encontramos esta página' })).toBeVisible();
   expect(lateErrors, 'console errors with the old link').toEqual([]);
   await lateContext.close();
+
+  // «Mis eventos» marks the card of the private event (EXP-09).
+  await page.goto('/my-events');
+  const card = page.getByRole('row').filter({ hasText: name });
+  await expect(card.getByText('Privado', { exact: true })).toBeVisible();
+  await capture(page, 'my-events-private');
 
   expect(errors, 'console errors of the author').toEqual([]);
 });

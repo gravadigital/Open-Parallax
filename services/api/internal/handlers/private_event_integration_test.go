@@ -22,6 +22,7 @@ import (
 	"github.com/gravadigital/openparallax/api/internal/config"
 	"github.com/gravadigital/openparallax/api/internal/domain/event"
 	"github.com/gravadigital/openparallax/api/internal/domain/participant"
+	"github.com/gravadigital/openparallax/api/internal/email"
 	"github.com/gravadigital/openparallax/api/internal/middleware/auth"
 	"github.com/gravadigital/openparallax/api/internal/storage/postgres"
 )
@@ -245,6 +246,23 @@ func TestPrivateEventAccess(t *testing.T) {
 		require.Equal(t, http.StatusCreated, registerAs(h, id, admin, participant.RoleAdmin, code).Code)
 	})
 
+	t.Run("[INS-E24] an admin already registered who registers again without an invitation gets 403 NOT_INVITED before the previous registration; anyone else, 409 ALREADY_REGISTERED", func(t *testing.T) {
+		id, _, code := seedPrivateEvent(t, db, event.StageParticipation)
+		admin := verifiedAccount(t, db)
+		require.NoError(t, db.Exec(`UPDATE users SET role = 'admin' WHERE id = ?`, admin).Error)
+		participantAccount := verifiedAccount(t, db)
+		require.Equal(t, http.StatusCreated, registerAs(h, id, admin, participant.RoleAdmin, code).Code)
+		require.Equal(t, http.StatusCreated, registerAs(h, id, participantAccount, none, code).Code)
+
+		w := registerAs(h, id, admin, participant.RoleAdmin, "")
+		require.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
+		assert.Equal(t, "NOT_INVITED", jsonBody(t, w)["code"])
+
+		w = registerAs(h, id, participantAccount, none, "")
+		require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+		assert.Equal(t, "ALREADY_REGISTERED", jsonBody(t, w)["code"])
+	})
+
 	t.Run("[EXP-01] the public list does not show a private event, not even to its author", func(t *testing.T) {
 		id, author, _ := seedPrivateEvent(t, db, event.StageParticipation)
 		w := httptest.NewRecorder()
@@ -441,6 +459,26 @@ func TestPrivateEventInvitationNotice(t *testing.T) {
 		removed, err := repo.ClaimPendingInvitations(id, time.Now())
 		require.NoError(t, err)
 		assert.Empty(t, removed, "a removed email is not notified")
+	})
+
+	t.Run("[EVE-19][NOT-13] in participation the list answered after adding already shows the new invitee as notified; a send that fails leaves it pending", func(t *testing.T) {
+		h := privateHandler(db, nil, 200)
+		cfg := &config.Config{}
+		cfg.Email.Enabled = true
+		cfg.Email.SMTPHost, cfg.Email.SMTPPort, cfg.Email.TimeoutSeconds = "127.0.0.1", "1", 1
+		h.emailService = email.NewEmailService(cfg)
+		id, author, _ := seedPrivateEvent(t, db, event.StageParticipation)
+
+		w := addInvitees(h, id, author, "sent."+uuid.NewString()[:8]+"@example.com")
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		items := jsonBody(t, w)["data"].([]interface{})
+		require.Len(t, items, 1)
+		assert.Equal(t, true, items[0].(map[string]interface{})["notified"])
+
+		h.waitInvitations()
+		list := activeInvitations(t, db, id)
+		require.Len(t, list, 1)
+		assert.Nil(t, list[0].NotifiedAt, "the SMTP server does not answer: the notice stays pending")
 	})
 
 	t.Run("[NOT-13] an email that could not be sent stays pending", func(t *testing.T) {

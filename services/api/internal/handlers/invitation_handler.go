@@ -200,12 +200,12 @@ func (h *EventHandler) AddInvitations(c *gin.Context) {
 		h.respondInvitationError(c, evt.ID.String(), err)
 		return
 	}
-	if !h.invitationsPayload(c, evt) {
-		return
-	}
+	// The invitations are claimed before answering, so the list already shows them as sent
+	// (EVE-19); the emails go in the background (NOT-11).
 	if current, err := h.eventRepo.GetByID(evt.ID.String()); err == nil {
 		h.sendPendingInvitations(current)
 	}
+	h.invitationsPayload(c, evt)
 }
 
 // normalizeInvitationEmails trims and lower-cases each email and drops the repeated ones. It
@@ -255,8 +255,8 @@ func (h *EventHandler) RemoveInvitation(c *gin.Context) {
 
 // sendPendingInvitations sends, in the background, the invitation email to every invitee of the list
 // that never got it, when the event is private, in participation and not cancelled, and emails are
-// enabled: otherwise they stay pending (NOT-11, NOT-13). Each email is claimed before it is sent, so
-// it goes at most once; one that cannot be sent is left pending again.
+// enabled: otherwise they stay pending (NOT-11, NOT-13). Each email is claimed, within the request,
+// before it is sent, so it goes at most once; one that cannot be sent is left pending again.
 func (h *EventHandler) sendPendingInvitations(evt *event.Event) {
 	if h.invitations == nil || !evt.IsPrivate() || evt.IsCancelled || evt.Stage != event.StageParticipation {
 		return
@@ -276,17 +276,17 @@ func (h *EventHandler) sendPendingInvitations(evt *event.Event) {
 	}
 	eventURL := h.config.Server.FrontendURL + evt.ShareableLink
 
+	claimed, err := h.invitations.ClaimPendingInvitations(evt.ID, time.Now())
+	if err != nil {
+		h.log.Warn("failed to claim the pending invitations", "event_id", evt.ID, "error", err)
+		return
+	}
+	if len(claimed) == 0 {
+		return
+	}
 	h.sends.wg.Add(1)
 	go func() {
 		defer h.sends.wg.Done()
-		claimed, err := h.invitations.ClaimPendingInvitations(evt.ID, time.Now())
-		if err != nil {
-			h.log.Warn("failed to claim the pending invitations", "event_id", evt.ID, "error", err)
-			return
-		}
-		if len(claimed) == 0 {
-			return
-		}
 		ids := make(map[string]uuid.UUID, len(claimed))
 		emails := make([]string, 0, len(claimed))
 		for _, inv := range claimed {

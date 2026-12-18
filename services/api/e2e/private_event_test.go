@@ -161,6 +161,9 @@ func testPrivateEventCycle(t *testing.T) {
 	expect(t, do(t, http.MethodGet, path, listed.Token, nil), http.StatusNotFound, "before being invited")
 	r = invite(t, eventID, author, strings.ToUpper(listed.Email))
 	expect(t, r, http.StatusOK, "invite by email")
+	if added, _ := field(r.Body, "data").([]any); len(added) != 1 || field(added[0], "notified") != true {
+		t.Fatalf("in participation the answer already shows the invitee as notified (EVE-19): %s", r.Raw)
+	}
 	text := mailTo(t, listed.Email, invitationSubject(name))
 	if !strings.Contains(text, "/events/"+eventID) || strings.Contains(text, code) {
 		t.Fatalf("the invitation carries the common link and never the code: %q", text)

@@ -52,6 +52,14 @@ type PrivateAccess struct {
 	Invited    bool
 }
 
+// RegistrationAccess is what a registration brings to reach a private event: the invitation code of
+// the request, and whether the caller is an admin, who registers only with an invitation of their
+// own (INS-E24, INV-17).
+type RegistrationAccess struct {
+	InvitationCode string
+	Admin          bool
+}
+
 // Any reports whether the account reaches the event by itself.
 func (a PrivateAccess) Any() bool { return a.Registered || a.Invited }
 

@@ -271,6 +271,7 @@ const InvitationsSection: React.FC<InvitationsSectionProps> = ({
           <div className="ev-invitations__field">
             <TextField
               ref={linkRef}
+              variant="multiline"
               label={t('manage.invitations.linkLabel')}
               value={link}
               onChange={() => undefined}

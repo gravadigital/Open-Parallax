@@ -1206,9 +1206,14 @@ func (h *EventHandler) RegisterParticipant(c *gin.Context) {
 	}
 
 	// An admin sees every private event but registers only as anyone else: with the current
-	// invitation code or with their verified email in the list (INS-E24, INV-17, DEC-60). Anyone
-	// else who got this far already reaches the event by themselves (EVE-E22).
-	if eventObj.IsPrivate() {
+	// invitation code or with their verified email in the list, checked after the author and before
+	// the previous registration (INS-E24, INV-17, DEC-60). Anyone else who got this far already
+	// reaches the event by themselves (EVE-E22).
+	isAdmin := false
+	if role, err := auth.GetUserRoleFromContext(c); err == nil && role == participant.RoleAdmin {
+		isAdmin = true
+	}
+	if eventObj.IsPrivate() && isAdmin {
 		if invited, err := h.ownPrivateAccess(c, eventObj, existingUser.ID); err != nil {
 			h.log.Error("failed to read the access to a private event", "event_id", eventID, "error", err)
 			c.JSON(http.StatusInternalServerError, gin.H{
@@ -1272,7 +1277,8 @@ func (h *EventHandler) RegisterParticipant(c *gin.Context) {
 	// registration and the capacity checked again there, in the same order: a registration, a
 	// capacity edit, a pause or a stage change committed since the checks above is taken into
 	// account (GAR-12, GAR-25).
-	err = h.eventRepo.RegisterParticipant(eventID, existingUser.ID.String(), auth.InvitationCodeOf(c))
+	err = h.eventRepo.RegisterParticipant(eventID, existingUser.ID.String(),
+		postgres.RegistrationAccess{InvitationCode: auth.InvitationCodeOf(c), Admin: isAdmin})
 	var full *postgres.CapacityReachedError
 	var moved *postgres.RegistrationStageError
 	switch {
@@ -1339,8 +1345,9 @@ func (h *EventHandler) RegisterParticipant(c *gin.Context) {
 	})
 }
 
-// ownPrivateAccess reports whether the account reaches the private event by itself, not as an admin:
-// it brings the current invitation code, is registered or has its verified email in the list.
+// ownPrivateAccess reports whether an admin brings an invitation of their own to the private event:
+// its current invitation code, or their verified email in the list. Being registered does not count
+// (INS-E24).
 func (h *EventHandler) ownPrivateAccess(c *gin.Context, evt *event.Event, userID uuid.UUID) (bool, error) {
 	if evt.InvitationCodeMatches(auth.InvitationCodeOf(c)) {
 		return true, nil
@@ -1349,7 +1356,7 @@ func (h *EventHandler) ownPrivateAccess(c *gin.Context, evt *event.Event, userID
 		return false, nil
 	}
 	access, err := h.invitations.PrivateEventAccess(evt.ID, userID)
-	return access.Any(), err
+	return access.Invited, err
 }
 
 // respondNoPrivateAccess answers a registration in a private event without access of one's own: an

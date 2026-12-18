@@ -123,7 +123,7 @@ Table event_invitations {
   notified_at timestamptz [note: 'fecha de envío del aviso']
   removed_at timestamptz [note: 'fecha en que se quitó']
   indexes {
-    (event_id, email) [unique]
+    (event_id, email) [unique, name: 'uq_event_invitations_event_email']
   }
   Note: 'Entidad: Invitación'
 }

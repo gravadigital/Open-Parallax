@@ -33,7 +33,7 @@ type EventRepository interface {
 	// if it is paused, ErrAlreadyRegistered if the account already is registered, *CapacityReachedError
 	// if the event is full; in a private event, ErrNoPrivateAccess if the account neither brings the
 	// current invitation code nor has its verified email in the list (INV-17, GAR-30).
-	RegisterParticipant(eventID, userID, invitationCode string) error
+	RegisterParticipant(eventID, userID string, access RegistrationAccess) error
 	UpdateStage(eventID string, stage event.Stage) error
 	UpdateStageWithEstimatedDate(eventID string, stage event.Stage, estimatedDate *time.Time) error
 	UpdateEstimatedEndDate(eventID string, stage event.Stage, newDate time.Time) error

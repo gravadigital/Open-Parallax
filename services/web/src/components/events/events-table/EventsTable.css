@@ -212,6 +212,7 @@
 /* ---------- Escritorio: la tabla en una tarjeta ---------- */
 @media (min-width: 768px) {
   .ev-events-table {
+    position: relative;
     overflow-x: auto;
     background: var(--bg-surface);
     border: 1px solid var(--event-list-card-border);
@@ -243,5 +244,64 @@
   }
   .ev-events-table .ui-data-table__cell:first-child {
     min-width: 300px;
+  }
+}
+
+/* ---------- Tableta: la fila en dos líneas, para que entre en la tarjeta ----------
+   Arriba el evento; abajo la etapa, los participantes, el cierre y la acción. */
+@media (min-width: 768px) and (max-width: 1099px) {
+  .ev-events-table .ui-data-table,
+  .ev-events-table .ui-data-table tbody {
+    display: block;
+  }
+  .ev-events-table .ui-data-table__head {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+  }
+  .ev-events-table .ui-data-table__row {
+    display: grid;
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1fr) auto;
+    grid-template-areas:
+      'event event event event'
+      'stage participants date action';
+    align-items: center;
+    column-gap: var(--ref-space-md);
+    row-gap: 14px;
+    padding: 18px 20px;
+    border-bottom: 1px solid var(--event-list-divider);
+  }
+  .ev-events-table .ui-data-table__row:last-child {
+    border-bottom: 0;
+  }
+  .ev-events-table .ui-data-table__cell,
+  .ev-events-table .ui-data-table__cell:first-child {
+    display: block;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+  }
+  .ev-events-table .ui-data-table__cell:nth-child(1) {
+    grid-area: event;
+  }
+  .ev-events-table .ui-data-table__cell:nth-child(2) {
+    grid-area: stage;
+  }
+  .ev-events-table .ui-data-table__cell:nth-child(3) {
+    grid-area: participants;
+  }
+  .ev-events-table .ui-data-table__cell:nth-child(4) {
+    grid-area: date;
+  }
+  .ev-events-table .ui-data-table__cell--action {
+    grid-area: action;
+  }
+  .ev-events-table .ev-capacity--stacked .ev-capacity__label--phone {
+    display: inline;
+    margin-right: var(--ref-space-xs);
+    font-size: var(--ref-font-size-xs);
+    color: var(--text-muted);
   }
 }

@@ -134,6 +134,16 @@ test('[EVE-02][EVE-05][EVE-E9][EXP-01][EXP-05][EXP-11][EXP-12][782-AC-02] the ev
   await page.setViewportSize({ width: 768, height: 900 });
   await expect(page.getByRole('button', { name: 'Lista' })).toBeVisible();
   await expect(page.getByRole('table')).toHaveCount(1);
+  // On a tablet the list fits its card: every action is in view and the page does not scroll sideways.
+  for (const width of [768, 820, 1024, 1100]) {
+    await page.setViewportSize({ width, height: 1180 });
+    const action = page.getByRole('button', { name: `Participar Tiempo de telescopio ${tag}` });
+    await action.scrollIntoViewIfNeeded();
+    await expect(action).toBeInViewport({ ratio: 1 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  }
+  await page.setViewportSize({ width: 820, height: 1180 });
+  await page.screenshot({ path: `${screenshotsDir}/782/eventos-lista-tablet.png`, fullPage: true });
   await page.setViewportSize({ width: 1440, height: 900 });
 
   // --- The grid, remembered after reloading (EXP-11) ---

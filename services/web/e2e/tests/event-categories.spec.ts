@@ -1,0 +1,176 @@
+import { expect, test, type APIRequestContext, type Page } from './fixtures';
+import { apiAccount, apiURL, type Account } from './accounts';
+
+const screenshotsDir = process.env.SCREENSHOTS_DIR ?? '../../../reports/screenshots';
+const PASSWORD = 'e2e-password-123';
+const VIEW_KEY = 'openparallax_events_view';
+
+// A console error is a failure.
+function failOnConsoleErrors(page: Page): string[] {
+  const errors: string[] = [];
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') errors.push(msg.text());
+  });
+  page.on('pageerror', (err) => errors.push(err.message));
+  return errors;
+}
+
+/** The screens of the visual reference of #782, at the width of the reference and on a phone. */
+async function capture(page: Page, name: string, sizes: Array<'desktop' | 'phone'> = ['desktop', 'phone']): Promise<void> {
+  for (const size of sizes) {
+    await page.setViewportSize(size === 'desktop' ? { width: 1440, height: 900 } : { width: 390, height: 844 });
+    await page.screenshot({ path: `${screenshotsDir}/782/${name}-${size}.png`, fullPage: true });
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+}
+
+const day = (n: number): string => {
+  const d = new Date();
+  d.setDate(d.getDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+
+/** An event of the author through the api, open for registration. */
+async function openEvent(
+  request: APIRequestContext,
+  author: Account,
+  data: { name: string; category: string; organizer: string; max?: number }
+): Promise<string> {
+  const headers = { Authorization: `Bearer ${author.token}` };
+  const created = await request.post(`${apiURL}/api/v1/events`, {
+    headers,
+    data: {
+      name: data.name,
+      description: 'Evento del test end to end de las categorías.',
+      organizer: data.organizer,
+      category: data.category,
+      start_date: day(1),
+      end_date: day(2),
+      max_participants: data.max ?? 60,
+    },
+  });
+  expect(created.status()).toBe(201);
+  const id = (await created.json()).event.id as string;
+  const opened = await request.patch(`${apiURL}/api/v1/events/${id}/stage`, {
+    headers,
+    data: { stage: 'participation', estimated_end_date: day(9) },
+  });
+  expect(opened.status()).toBe(200);
+  return id;
+}
+
+async function register(request: APIRequestContext, eventId: string, who: Account, upload: boolean): Promise<void> {
+  const headers = { Authorization: `Bearer ${who.token}` };
+  expect((await request.post(`${apiURL}/api/v1/events/${eventId}/register`, { headers })).status()).toBe(201);
+  if (!upload) return;
+  const uploaded = await request.post(`${apiURL}/api/v1/events/${eventId}/participant/${who.id}/attachment`, {
+    headers,
+    multipart: { file: { name: `propuesta-${who.id}.txt`, mimeType: 'text/plain', buffer: Buffer.from(`Propuesta de ${who.id}`) } },
+  });
+  expect(uploaded.status()).toBe(201);
+}
+
+async function signIn(page: Page, email: string): Promise<void> {
+  await page.goto('/login');
+  await page.getByLabel('Email').fill(email);
+  await page.getByLabel('Contraseña').fill(PASSWORD);
+  await page.getByRole('button', { name: 'Iniciar sesión' }).click();
+  await expect(page).not.toHaveURL(/\/login$/);
+}
+
+// Events of several categories and stages, a participant with pending tasks in two of them who also
+// organizes one: the events list in list and grid, the category filter and «Mis eventos» (#782).
+test('[EVE-02][EXP-01][EXP-05][EXP-11][EXP-12] the events list in list and grid with the category of each event, its filter, and «Mis eventos» with the pending items and the same rows', async ({ page, request }) => {
+  test.setTimeout(180_000);
+  const errors = failOnConsoleErrors(page);
+  const tag = `Categorías ${Date.now()}`;
+  const author = await apiAccount(request, 'Autora Categorias', false);
+  const dana = await apiAccount(request, 'Dana Categorias');
+  const others = [await apiAccount(request, 'Evaluador Uno'), await apiAccount(request, 'Evaluador Dos'), await apiAccount(request, 'Evaluador Tres')];
+
+  const telescope = await openEvent(request, author, { name: `Tiempo de telescopio ${tag}`, category: 'science', organizer: `Observatorio ${tag}` });
+  const grants = await openEvent(request, author, { name: `Fondos de código abierto ${tag}`, category: 'technology', organizer: `Colectivo ${tag}` });
+  await openEvent(request, author, { name: `Hackatón cielo abierto ${tag}`, category: 'environment', organizer: `Red ciudadana ${tag}` });
+  await openEvent(request, author, { name: `Becas de instrumentación ${tag}`, category: 'engineering', organizer: `Instituto ${tag}` });
+
+  // Dana is registered without a proposal in one event and evaluates in the other, now in voting.
+  await register(request, telescope, dana, false);
+  for (const who of [dana, ...others]) await register(request, grants, who, true);
+  const voting = await request.patch(`${apiURL}/api/v1/events/${grants}/stage`, {
+    headers: { Authorization: `Bearer ${author.token}` },
+    data: { stage: 'voting', estimated_end_date: day(14), voting_config: { attachments_per_evaluator: 3 } },
+  });
+  expect(voting.status()).toBe(200);
+
+  // --- Eventos, without a session: the list is the default view (EXP-11) ---
+  await page.goto('/events');
+  await page.evaluate((key) => localStorage.removeItem(key), VIEW_KEY);
+  await page.goto(`/events?q=${encodeURIComponent(tag)}`);
+  const table = page.getByRole('table');
+  await expect(table.getByText(`Tiempo de telescopio ${tag}`)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Lista' })).toHaveAttribute('aria-pressed', 'true');
+  const telescopeRow = table.getByRole('row').filter({ hasText: `Tiempo de telescopio ${tag}` });
+  await expect(telescopeRow.getByText('Ciencia e investigación')).toBeVisible();
+  await expect(telescopeRow.getByText(`Observatorio ${tag}`, { exact: false })).toBeVisible();
+  await expect(telescopeRow.getByText('Cierra la inscripción')).toBeVisible();
+  const grantsRow = table.getByRole('row').filter({ hasText: `Fondos de código abierto ${tag}` });
+  await expect(grantsRow.getByText('En votación')).toBeVisible();
+  await expect(grantsRow.getByText('Cierra la votación')).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Cómo participar' })).toBeVisible();
+  await capture(page, 'eventos-lista', ['desktop']);
+
+  // --- The grid, remembered after reloading (EXP-11) ---
+  await page.getByRole('button', { name: 'Cuadrícula' }).click();
+  await expect(page.getByRole('table')).toHaveCount(0);
+  const card = page.getByRole('article', { name: `Hackatón cielo abierto ${tag}` });
+  await expect(card.getByText('Ambiente y agro')).toBeVisible();
+  await expect(card.getByRole('link', { name: `Participar Hackatón cielo abierto ${tag}` })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Cuadrícula' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('article', { name: `Hackatón cielo abierto ${tag}` })).toBeVisible();
+  await capture(page, 'eventos-cuadricula', ['desktop']);
+  // On a phone the toggle is hidden and the chosen view stays: the cards of the grid, in one column.
+  await capture(page, 'eventos-telefono', ['phone']);
+
+  // --- The category filter (EXP-01, EXP-11) ---
+  await page.getByRole('combobox', { name: 'Categoría' }).selectOption('technology');
+  await expect(page).toHaveURL(/category=technology/);
+  await expect(page.getByRole('article')).toHaveCount(1);
+  await expect(page.getByRole('article', { name: `Fondos de código abierto ${tag}` })).toBeVisible();
+  await expect(page.getByRole('tab', { name: /En votación/ })).toContainText('1');
+  await page.getByRole('button', { name: 'Lista' }).click();
+
+  // --- Dana creates an event choosing its category in the first step (EVE-02) ---
+  await signIn(page, dana.email);
+  await page.goto('/events');
+  await expect(page.getByText('Tienes pendiente')).toHaveCount(0);
+  await page.goto('/events/create');
+  const ownName = `Muestra de afiches ${tag}`;
+  await page.getByLabel('Nombre del evento').fill(ownName);
+  await page.getByLabel('Descripción').fill('Evento creado por el test end to end de las categorías.');
+  const picker = page.getByRole('group', { name: 'Categoría' });
+  await expect(picker.getByRole('button', { name: 'Otra' })).toHaveAttribute('aria-pressed', 'true');
+  await picker.getByRole('button', { name: 'Arte, cultura y diseño' }).click();
+  await page.getByRole('button', { name: 'Siguiente: Fechas y cupo →' }).click();
+  await page.getByRole('button', { name: 'Siguiente: Revisar →' }).click();
+  await expect(page.locator('.cev-summary__item').filter({ hasText: 'Categoría' }).getByText('Arte, cultura y diseño')).toBeVisible();
+  await page.getByRole('button', { name: 'Crear evento', exact: true }).click();
+  await expect(page).toHaveURL(/\/events\/[0-9a-f-]+\/manage$/);
+
+  // --- Mis eventos: pending items, then where she takes part and what she organizes (EXP-05, EXP-12) ---
+  await page.goto('/my-events');
+  await expect(page.getByRole('heading', { level: 2 })).toHaveText(['Tienes pendiente', 'Donde participo', 'Lo que organizo']);
+  const pending = page.getByRole('list', { name: 'Tienes pendiente' });
+  await expect(pending.getByText('Falta subir tu archivo')).toBeVisible();
+  await expect(pending.getByText('Te toca votar')).toBeVisible();
+  const part = page.getByRole('table', { name: 'Donde participo' });
+  await expect(part.getByText(`Tiempo de telescopio ${tag}`)).toBeVisible();
+  await expect(part.getByText('Falta tu archivo')).toBeVisible();
+  const org = page.getByRole('table', { name: 'Lo que organizo' });
+  const ownRow = org.getByRole('row').filter({ hasText: ownName });
+  await expect(ownRow.getByText('Arte, cultura y diseño')).toBeVisible();
+  await expect(ownRow.getByRole('button', { name: `Gestionar ${ownName}` })).toBeVisible();
+  await capture(page, 'mis-eventos');
+
+  expect(errors).toEqual([]);
+});

@@ -28,6 +28,8 @@ export interface EventsTableProps {
   myEventsById?: Record<string, MyEvent>;
   loading?: boolean;
   skeletonRows?: number;
+  /** Una última fila de la tarjeta, fuera de la tabla (p. ej. «+ Crear un evento nuevo»). */
+  footer?: React.ReactNode;
 }
 
 const isMyEvent = (row: Row): row is MyEvent => 'role' in row;
@@ -45,6 +47,7 @@ const EventsTable: React.FC<EventsTableProps> = ({
   myEventsById,
   loading,
   skeletonRows,
+  footer,
 }) => {
   const { t } = useT();
   const navigate = useNavigate();
@@ -125,6 +128,7 @@ const EventsTable: React.FC<EventsTableProps> = ({
           };
         }}
       />
+      {footer && <div className="ev-events-table__footer">{footer}</div>}
     </div>
   );
 };

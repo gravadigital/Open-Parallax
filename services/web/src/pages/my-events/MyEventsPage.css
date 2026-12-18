@@ -64,7 +64,6 @@
   color: var(--text-primary);
 }
 .mye-section__link {
-  justify-self: start;
   font-size: var(--ref-font-size-md);
   font-weight: var(--ref-font-weight-bold);
   color: var(--text-action);

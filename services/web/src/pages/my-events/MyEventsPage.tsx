@@ -129,22 +129,22 @@ const MyEventsPage: React.FC = () => {
             <section className="mye-section">
               <h2 className="mye-section__title">{organizingTitle}</h2>
               {loading || organizing.length > 0 ? (
-                <>
-                  <EventCollection
-                    variant="organizer"
-                    caption={organizingTitle}
-                    captionHidden
-                    rows={organizing}
-                    userId={userId}
-                    loading={loading}
-                    skeletonRows={3}
-                  />
-                  {!loading && (
-                    <Link to="/events/create" className="mye-section__link">
-                      {t('myEvents.organizingCreate')}
-                    </Link>
-                  )}
-                </>
+                <EventCollection
+                  variant="organizer"
+                  caption={organizingTitle}
+                  captionHidden
+                  rows={organizing}
+                  userId={userId}
+                  loading={loading}
+                  skeletonRows={3}
+                  footer={
+                    loading ? undefined : (
+                      <Link to="/events/create" className="mye-section__link">
+                        {t('myEvents.organizingCreate')}
+                      </Link>
+                    )
+                  }
+                />
               ) : (
                 <EmptyState
                   variant="inline"

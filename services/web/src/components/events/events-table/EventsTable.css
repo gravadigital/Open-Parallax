@@ -135,6 +135,18 @@
   border-color: var(--event-list-card-border-hover);
 }
 
+/* ---------- Última fila de la tarjeta ---------- */
+.ev-events-table__footer {
+  padding: 18px 22px;
+  border-top: 1px solid var(--event-list-divider);
+}
+@media (max-width: 767px) {
+  .ev-events-table__footer {
+    padding: var(--ref-space-ms) 0 0;
+    border-top: 0;
+  }
+}
+
 /* ---------- Teléfono: una tarjeta por fila ---------- */
 @media (max-width: 767px) {
   .ev-events-table .ui-data-table tbody {

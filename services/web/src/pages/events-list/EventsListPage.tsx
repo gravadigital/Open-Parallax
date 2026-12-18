@@ -275,8 +275,8 @@ const EventsListPage: React.FC = () => {
                   value={view}
                   onChange={changeView}
                   options={[
-                    { value: 'list', label: t('events.list.viewList'), icon: <ListIcon /> },
                     { value: 'grid', label: t('events.list.viewGrid'), icon: <GridIcon /> },
+                    { value: 'list', label: t('events.list.viewList'), icon: <ListIcon /> },
                   ]}
                 />
               </div>

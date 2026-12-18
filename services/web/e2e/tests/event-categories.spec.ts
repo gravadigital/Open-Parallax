@@ -80,7 +80,7 @@ async function signIn(page: Page, email: string): Promise<void> {
 
 // Events of several categories and stages, a participant with pending tasks in two of them who also
 // organizes one: the events list in list and grid, the category filter and «Mis eventos» (#782).
-test('[EVE-02][EXP-01][EXP-05][EXP-11][EXP-12] the events list in list and grid with the category of each event, its filter, and «Mis eventos» with the pending items and the same rows', async ({ page, request }) => {
+test('[EVE-02][EXP-01][EXP-05][EXP-11][EXP-12][782-AC-02] the events list in list and grid with the category of each event, its filter, and «Mis eventos» with the pending items and the same rows', async ({ page, request }) => {
   test.setTimeout(180_000);
   const errors = failOnConsoleErrors(page);
   const tag = `Categorías ${Date.now()}`;

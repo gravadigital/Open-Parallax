@@ -88,6 +88,7 @@ services:
       PORT: 8080
       GIN_MODE: ${GIN_MODE:-release}
       MAX_FILE_SIZE: ${MAX_FILE_SIZE:-10485760}
+      MAX_EVENT_INVITATIONS: ${MAX_EVENT_INVITATIONS:-200}
       # Default fijo a propósito: este compose es sólo local y los tokens que firma
       # sólo valen contra esta misma base. En un servidor, JWT_SECRET se define siempre.
       JWT_SECRET: ${JWT_SECRET:-openparallax-local-dev-secret-no-usar-en-produccion}

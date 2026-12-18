@@ -298,7 +298,7 @@ describe('EventDetailPage', () => {
       await act(async () => {
         resolve();
       });
-      expect(register).toHaveBeenCalledWith('e-1');
+      expect(register).toHaveBeenCalledWith('e-1', null);
       expect(auth.joinEvent).toHaveBeenCalledWith('e-1');
       expect(await screen.findByRole('heading', { level: 2, name: 'Sube tu propuesta' })).toBeInTheDocument();
       expect(screen.getByText('Inscrito · falta tu archivo')).toBeInTheDocument();
@@ -1237,6 +1237,160 @@ describe('EventDetailPage', () => {
       getEvent.mockResolvedValue({ ...ev, stage: 'voting', is_cancelled: true });
       renderPage(signedIn());
       expect(await screen.findByRole('heading', { level: 2, name: 'Este evento fue cancelado' })).toBeInTheDocument();
+    });
+  });
+  describe('private events', () => {
+    const privateEv: Event = { ...ev, visibility: 'private' };
+    const renderAt = (route: string, auth: Record<string, unknown> = guest) =>
+      renderWithProviders(
+        <Routes>
+          <Route path="/events/:eventId" element={<EventDetailPage />} />
+          <Route path="/events/:eventId/manage" element={<p>gestion</p>} />
+          <Route path="/login" element={<p>login</p>} />
+          <Route path="/events" element={<p>lista</p>} />
+        </Routes>,
+        { route, auth }
+      );
+    const notFound = (code = 'EVENT_NOT_FOUND') => new ApiError({ status: 404, body: { error: 'x', code } });
+    const STORED = 'openparallax.invitation.e-1';
+
+    beforeEach(() => sessionStorage.clear());
+
+    it('[EXP-09] the page of a private event marks it «Privado» and hides «Compartir» from whoever is not its author or an admin', async () => {
+      getEvent.mockResolvedValue(privateEv);
+      renderAt('/events/e-1#invite=Ab_9-x');
+      await loaded();
+      const hero = document.querySelector('header.ev-hero') as HTMLElement;
+      expect(within(hero).getByText('Privado')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Compartir' })).toBeNull();
+    });
+
+    it('[EXP-09] a public event is not marked «Privado» and keeps «Compartir»', async () => {
+      renderPage();
+      await loaded();
+      expect(screen.queryByText('Privado')).toBeNull();
+      expect(screen.getByRole('button', { name: 'Compartir' })).toBeInTheDocument();
+    });
+
+    it('[EXP-09] an admin shares the invitation link of a private event', async () => {
+      getEvent.mockResolvedValue({ ...privateEv, invitation_code: 'Ab_9-x' });
+      renderAt('/events/e-1', { ...signedIn(), user: { ...sampleUser, role: 'admin' } });
+      await loaded();
+      userEvent.click(screen.getByRole('button', { name: 'Compartir' }));
+      const share = await screen.findByRole('dialog', { name: 'Concurso de afiches' });
+      expect(within(share).getByLabelText('Enlace de invitación')).toHaveValue(
+        `${window.location.origin}/events/e-1#invite=Ab_9-x`
+      );
+      expect(
+        within(share).getByText('Es el enlace de invitación: quien lo abra verá el evento aunque no esté en la lista de invitados.')
+      ).toBeInTheDocument();
+    });
+
+    it('[EXP-09] the page opened through the invitation link asks the event and its results with the code', async () => {
+      getEvent.mockResolvedValue({ ...resultsEv, visibility: 'private' });
+      renderAt('/events/e-1#invite=Ab_9-x');
+      await loaded();
+      expect(getEvent).toHaveBeenCalledWith('e-1', 'Ab_9-x');
+      await waitFor(() => expect(getResults).toHaveBeenCalledWith('e-1', 'Ab_9-x'));
+    });
+
+    it('[EXP-09] without an invitation link the event is asked without a code', async () => {
+      renderPage();
+      await loaded();
+      expect(getEvent).toHaveBeenCalledWith('e-1', null);
+    });
+
+    it('[EXP-10] without a session, the not-found page of an event offers «Iniciar sesión», back to the event with its invitation kept in the tab, never in the query', async () => {
+      getEvent.mockRejectedValue(notFound());
+      renderAt('/events/e-1#invite=Ab_9-x');
+      expect(await screen.findByRole('heading', { level: 1, name: 'No encontramos esta página' })).toBeInTheDocument();
+      expect(
+        screen.getByText('Puede que el enlace esté mal escrito, que el evento ya no esté disponible o que sea privado. Si te invitaron, inicia sesión para verlo.')
+      ).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Ir a Eventos' })).toBeInTheDocument();
+      userEvent.click(screen.getByRole('button', { name: 'Iniciar sesión' }));
+      expect(screen.getByTestId('location')).toHaveTextContent(/^\/login\?next=%2Fevents%2Fe-1$/);
+      expect(sessionStorage.getItem(STORED)).toBe('Ab_9-x');
+    });
+
+    it('[EXP-10] without a session and without an invitation, «Iniciar sesión» comes back to the common link', async () => {
+      getEvent.mockRejectedValue(notFound());
+      renderAt('/events/e-1');
+      await screen.findByRole('heading', { level: 1, name: 'No encontramos esta página' });
+      userEvent.click(screen.getByRole('button', { name: 'Iniciar sesión' }));
+      expect(screen.getByTestId('location')).toHaveTextContent(/^\/login\?next=%2Fevents%2Fe-1$/);
+      expect(sessionStorage.getItem(STORED)).toBeNull();
+    });
+
+    it('[EXP-10] with a session, the not-found page stays as it was', async () => {
+      getEvent.mockRejectedValue(notFound());
+      renderAt('/events/e-1#invite=Ab_9-x', signedIn());
+      await screen.findByRole('heading', { level: 1, name: 'No encontramos esta página' });
+      expect(screen.queryByRole('button', { name: 'Iniciar sesión' })).toBeNull();
+      expect(screen.getByText('Puede que el enlace esté mal escrito o que el evento ya no esté disponible.')).toBeInTheDocument();
+    });
+
+    it('[INS-02] without a session, registering goes to sign in with the common link as next and the code kept in the tab', async () => {
+      getEvent.mockResolvedValue(privateEv);
+      renderAt('/events/e-1#invite=Ab_9-x');
+      await loaded();
+      userEvent.click(screen.getByRole('button', { name: 'Inscribirme al evento' }));
+      expect(screen.getByTestId('location')).toHaveTextContent(/^\/login\?next=%2Fevents%2Fe-1$/);
+      expect(sessionStorage.getItem(STORED)).toBe('Ab_9-x');
+      expect(register).not.toHaveBeenCalled();
+    });
+
+    it('[INS-02][EXP-10] back from signing in, the page without fragment sends the code kept for the event', async () => {
+      sessionStorage.setItem(STORED, 'Ab_9-x');
+      sessionStorage.setItem('openparallax.invitation.e-2', 'Otro_1');
+      getEvent.mockResolvedValueOnce(privateEv).mockResolvedValueOnce({ ...privateEv, participant_ids: [...(ev.participant_ids ?? []), 'u-1'] });
+      register.mockResolvedValue(undefined);
+      renderAt('/events/e-1', signedIn());
+      await loaded();
+      expect(getEvent).toHaveBeenCalledWith('e-1', 'Ab_9-x');
+      userEvent.click(screen.getByRole('button', { name: 'Inscribirme al evento' }));
+      await waitFor(() => expect(register).toHaveBeenCalledWith('e-1', 'Ab_9-x'));
+    });
+
+    it('[INS-02] a link opened with its fragment replaces the code kept for the event', async () => {
+      sessionStorage.setItem(STORED, 'Viejo_1');
+      getEvent.mockResolvedValue(privateEv);
+      renderAt('/events/e-1#invite=Nuevo_1');
+      await loaded();
+      expect(getEvent).toHaveBeenCalledWith('e-1', 'Nuevo_1');
+      await waitFor(() => expect(sessionStorage.getItem(STORED)).toBe('Nuevo_1'));
+    });
+
+    it('[INS-02] registering through the invitation link sends its code', async () => {
+      getEvent.mockResolvedValueOnce(privateEv).mockResolvedValueOnce({ ...privateEv, participant_ids: [...(ev.participant_ids ?? []), 'u-1'] });
+      register.mockResolvedValue(undefined);
+      renderAt('/events/e-1#invite=Ab_9-x', signedIn());
+      await loaded();
+      userEvent.click(screen.getByRole('button', { name: 'Inscribirme al evento' }));
+      await waitFor(() => expect(register).toHaveBeenCalledWith('e-1', 'Ab_9-x'));
+      expect(await screen.findByRole('heading', { level: 2, name: 'Sube tu propuesta' })).toBeInTheDocument();
+    });
+
+    it('[INS-02] an account without invitation reads why it cannot register (NOT_INVITED)', async () => {
+      getEvent.mockResolvedValue(privateEv);
+      register.mockRejectedValue(new ApiError({ status: 403, body: { error: 'x', code: 'NOT_INVITED' } }));
+      renderAt('/events/e-1', { ...signedIn(), user: { ...sampleUser, role: 'admin' } });
+      await loaded();
+      userEvent.click(screen.getByRole('button', { name: 'Inscribirme al evento' }));
+      expect(
+        await screen.findByText(
+          'Tu cuenta no está invitada a este evento privado: para inscribirte necesitas el enlace de invitación o que tu email esté en la lista de invitados.'
+        )
+      ).toBeInTheDocument();
+    });
+
+    it('[INS-02] when the link was regenerated meanwhile, registering shows that the event is not found', async () => {
+      getEvent.mockResolvedValue(privateEv);
+      register.mockRejectedValue(notFound());
+      renderAt('/events/e-1#invite=old', signedIn());
+      await loaded();
+      userEvent.click(screen.getByRole('button', { name: 'Inscribirme al evento' }));
+      expect(await screen.findByRole('heading', { level: 1, name: 'No encontramos esta página' })).toBeInTheDocument();
     });
   });
 });

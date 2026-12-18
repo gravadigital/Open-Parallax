@@ -34,6 +34,12 @@ type Config struct {
 		MaxFileSize int64
 	}
 
+	// Invitations of private events (#156).
+	Invitations struct {
+		// MaxPerEvent is the maximum of invitees per event (MAX_EVENT_INVITATIONS, INV-18).
+		MaxPerEvent int
+	}
+
 	Storage struct {
 		Provider  string // "local" or "s3"
 		LocalPath string
@@ -114,6 +120,7 @@ func Load() *Config {
 
 	config.Upload.Dir = getEnv("UPLOADS_DIR", "./uploads")
 	config.Upload.MaxFileSize = getEnvAsInt64("MAX_FILE_SIZE", 10485760)
+	config.Invitations.MaxPerEvent = int(getEnvAsInt64("MAX_EVENT_INVITATIONS", 200))
 
 	// Storage configuration
 	config.Storage.Provider = getEnv("STORAGE_PROVIDER", "local") // "local" or "s3"
@@ -127,7 +134,7 @@ func Load() *Config {
 
 	config.CORS.AllowOrigins = getEnv("CORS_ALLOW_ORIGINS", "*")
 	config.CORS.AllowMethods = getEnv("CORS_ALLOW_METHODS", "GET,POST,PUT,PATCH,DELETE,HEAD,OPTIONS")
-	config.CORS.AllowHeaders = getEnv("CORS_ALLOW_HEADERS", "Origin,Content-Length,Content-Type,Authorization")
+	config.CORS.AllowHeaders = getEnv("CORS_ALLOW_HEADERS", "Origin,Content-Length,Content-Type,Authorization,X-Invitation-Code")
 
 	config.Email.Enabled = getEnvAsBool("EMAIL_ENABLED", false)
 	config.Email.SMTPHost = getEnv("SMTP_HOST", "")
@@ -178,6 +185,9 @@ func (c *Config) Validate() error {
 	}
 	if c.AccessLimits.PasswordRecoveryPerMinute <= 0 {
 		return errors.New("PASSWORD_RECOVERY_RATE_LIMIT_PER_MINUTE must be a whole number greater than 0")
+	}
+	if c.Invitations.MaxPerEvent <= 0 {
+		return errors.New("MAX_EVENT_INVITATIONS must be a whole number greater than 0")
 	}
 	return nil
 }

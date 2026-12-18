@@ -16,6 +16,12 @@ export const API_CONFIG: ApiConfig = {
     EVENT_PARTICIPANTS: (eventId: string) => `/api/v1/events/${eventId}/participants`,
     EVENT_SHARE: (eventId: string) => `/api/v1/events/${eventId}/share`,
 
+    // Private events (EVE-19)
+    EVENT_INVITATION_CODE: (eventId: string) => `/api/v1/events/${eventId}/invitation-code`,
+    EVENT_INVITATIONS: (eventId: string) => `/api/v1/events/${eventId}/invitations`,
+    EVENT_INVITATION: (eventId: string, invitationId: string) =>
+      `/api/v1/events/${eventId}/invitations/${invitationId}`,
+
     // Attachments
     UPLOAD_ATTACHMENT: (eventId: string, participantId: string) =>
       `/api/v1/events/${eventId}/participant/${participantId}/attachment`,
@@ -85,6 +91,16 @@ export const DEFAULT_HEADERS: Record<string, string> = {
   'Content-Type': 'application/json',
   'Accept': 'application/json',
 };
+
+/**
+ * Header that carries the invitation code of a private event: with the current code the api treats
+ * the event as public for that request (EXP-09, INS-02).
+ */
+export const INVITATION_CODE_HEADER = 'X-Invitation-Code';
+
+/** The headers of an event request made through an invitation link; none without a code. */
+export const invitationHeaders = (code?: string | null): Record<string, string> =>
+  code ? { [INVITATION_CODE_HEADER]: code } : {};
 
 const FORM_B_CODE = /^[A-Z][A-Z0-9_]*$/;
 

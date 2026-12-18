@@ -29,7 +29,7 @@ services:
       # Each test is a client of its own for the attempt limits (ACC-E24 to ACC-E27): it sends
       # its X-Forwarded-For, which the api trusts only here, also from the browser (CORS).
       TRUSTED_PROXIES: 0.0.0.0/0,::/0
-      CORS_ALLOW_HEADERS: Origin,Content-Length,Content-Type,Authorization,X-Forwarded-For
+      CORS_ALLOW_HEADERS: Origin,Content-Length,Content-Type,Authorization,X-Forwarded-For,X-Invitation-Code
       # A few seconds, so a test can ask for another link without waiting a minute (ACC-14).
       EMAIL_VERIFICATION_RESEND_INTERVAL_SECONDS: 3
       # Every test of both suites is a client of its own, and some sign up, sign in or recover

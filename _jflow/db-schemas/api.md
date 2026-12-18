@@ -18,12 +18,12 @@ the deviations are listed in the adoption report.
 
 | Decision | Value |
 |---|---|
-| Concurrency | No aplica: sin columna de versión. El ranking bloquea la fila de la asignación (GAR-08); el enlace de recuperación se guarda con una escritura condicional sobre el momento del último pedido que guardó uno, para que quede el del último pedido (GAR-24) |
+| Concurrency | No aplica: sin columna de versión. El ranking bloquea la fila de la asignación (GAR-08); regenerar el código de invitación y editar la lista de invitados bloquean la fila del evento, como la inscripción (GAR-30); el enlace de recuperación se guarda con una escritura condicional sobre el momento del último pedido que guardó uno, para que quede el del último pedido (GAR-24) |
 | Multi-tenancy | No aplica: una sola instalación |
 | History | No se guarda historia: los votos se reemplazan al reenviar el ranking y los resultados al recalcular |
 | Deletion | Borrado físico; no hay `deleted_at`. Las notificaciones se borran a los 90 días |
 | Currency | No aplica |
-| Re-delivered tokens | No aplica: el token de recuperación se entrega una sola vez, solo en el email, y se guarda solo como hash SHA-256 (GAR-22); el de verificación del email también (#639) |
+| Re-delivered tokens | No aplica: el token de recuperación se entrega una sola vez, solo en el email, y se guarda solo como hash SHA-256 (GAR-22); el de verificación del email también (#639). El código de invitación de un evento privado se guarda en claro: el autor copia el enlace en cualquier momento (DEC-T16) |
 
 ## Schema
 
@@ -55,6 +55,11 @@ Enum notification_type {
   ranking_submitted [note: 'NOT-07']
   file_reminder [note: 'NOT-08']
   vote_reminder [note: 'NOT-09']
+}
+
+Enum event_visibility {
+  public [note: 'pública']
+  private [note: 'privada']
 }
 
 Enum conflict_reason {
@@ -103,9 +108,24 @@ Table events {
   participation_estimated_end_date date [note: 'cierre estimado de Participación']
   voting_estimated_end_date date [note: 'cierre estimado de Votación']
   cover_color varchar(32) [not null, default: 'lavender', note: 'color de portada']
+  visibility event_visibility [not null, default: 'public', note: 'visibilidad']
+  invitation_code varchar(64) [unique, note: 'código de invitación (solo privados, DEC-T16)']
   created_at timestamptz
   updated_at timestamptz
   Note: 'Entidad: Evento'
+}
+
+Table event_invitations {
+  id uuid [pk, default: `uuid_generate_v4()`]
+  event_id uuid [not null, ref: > events.id]
+  email varchar(255) [not null, note: 'email · dato personal (en minúsculas)']
+  invited_at timestamptz [not null, note: 'fecha en que se agregó']
+  notified_at timestamptz [note: 'fecha de envío del aviso']
+  removed_at timestamptz [note: 'fecha en que se quitó']
+  indexes {
+    (event_id, email) [unique, name: 'uq_event_invitations_event_email']
+  }
+  Note: 'Entidad: Invitación'
 }
 
 Table event_participants {
@@ -304,6 +324,9 @@ Migration 036 (#719) adds `users.link_removed_password`, false in every existing
 password and leaves the name to choose, so the notice of ACC-12 still shows after a name chosen on a later Google entry;
 choosing the name clears it.
 
+Migration 038 (#156) adds the enum `event_visibility`, `events.visibility` and `events.invitation_code`, and the table
+`event_invitations`. Every existing event stays `public`, without a code (156-AC-01).
+
 ## Constraints DBML does not express
 
 | Name | Table | Type | Definition | Guarantee |
@@ -311,6 +334,9 @@ choosing the name clears it.
 | `valid_email` | users | check | `email ~* '^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$'` | — |
 | `valid_event_dates` | events | check | `end_date >= start_date` | GAR-09 |
 | `valid_cover_color` | events | check | `cover_color` en la paleta de 16 | — |
+| `chk_events_invitation_code_private` | events | check | `(visibility = 'private') = (invitation_code IS NOT NULL)`: un evento privado tiene código y uno público no | — |
+| `chk_event_invitations_email_lower` | event_invitations | check | `email = lower(email)` | — |
+| `trg_validate_event_invitation` | event_invitations | trigger | `validate_event_invitation()`: solo un evento privado tiene invitaciones | — |
 | `enforce_future_start_date` | events | trigger | `BEFORE INSERT OR UPDATE OF start_date`: rechaza un inicio más de un día en el pasado («start_date cannot be in the past») | GAR-09 |
 | `valid_file_size` | attachments | check | `file_size > 0 AND file_size <= 104857600` | — |
 | `valid_filename` | attachments | check | `length(filename) > 0` | — |

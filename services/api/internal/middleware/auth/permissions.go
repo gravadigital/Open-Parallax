@@ -17,17 +17,57 @@ func RespondEventNotFound(c *gin.Context) {
 	})
 }
 
-// EventVisibleTo reports whether the caller may see evt. An event in creation is visible only to
-// its author and to admins; to anyone else it must look like a nonexistent event (EVE-E22).
+// InvitationCodeHeader is the header a request brings the invitation code of a private event in
+// (EVE-16). A header, not the URL, so the code never reaches the access logs.
+const InvitationCodeHeader = "X-Invitation-Code"
+
+// InvitationCodeOf returns the invitation code the request brings, if any.
+func InvitationCodeOf(c *gin.Context) string {
+	return c.GetHeader(InvitationCodeHeader)
+}
+
+// EventAccessStore answers whether an account reaches a private event by itself: registered in it,
+// or with its verified email in the list of invitees (EVE-18, EVE-E22).
+type EventAccessStore interface {
+	PrivateEventAccess(eventID, userID uuid.UUID) (postgres.PrivateAccess, error)
+}
+
+var accessStore EventAccessStore
+
+// SetEventAccessStore sets where EventVisibleTo reads the access of an account to a private event.
+// Without one, a private event is visible only to its author, the admins and whoever brings its
+// current invitation code.
+func SetEventAccessStore(store EventAccessStore) {
+	accessStore = store
+}
+
+// EventVisibleTo reports whether the caller may see evt; to anyone who may not, it must look like a
+// nonexistent event (EVE-E22). An event in creation is visible only to its author and to admins. A
+// private one, to its author, the admins, its registered participants, whoever brings its current
+// invitation code and the accounts with their verified email in its list (DEC-56).
 func EventVisibleTo(c *gin.Context, evt *event.Event) bool {
-	if evt.Stage != event.StageCreation {
-		return true
-	}
 	if role, err := GetUserRoleFromContext(c); err == nil && role == participant.RoleAdmin {
 		return true
 	}
 	userID, err := GetUserIDFromContext(c)
-	return err == nil && userID == evt.AuthorID
+	signedIn := err == nil
+	if signedIn && userID == evt.AuthorID {
+		return true
+	}
+	if evt.Stage == event.StageCreation {
+		return false
+	}
+	if !evt.IsPrivate() {
+		return true
+	}
+	if evt.InvitationCodeMatches(InvitationCodeOf(c)) {
+		return true
+	}
+	if !signedIn || accessStore == nil {
+		return false
+	}
+	access, err := accessStore.PrivateEventAccess(evt.ID, userID)
+	return err == nil && access.Any()
 }
 
 // RespondInvalidEventID writes the 400 of an event id that is missing or is not a UUID (EVE-E21),

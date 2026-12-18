@@ -13,6 +13,7 @@ import {
   AttachmentService,
   DistributedVotingService,
   EventService,
+  InvitationService,
   UserService,
 } from '../../services/api';
 import { ApiError } from '../../config/api';
@@ -943,7 +944,7 @@ describe('ManageEventPage', () => {
       expect(screen.queryByRole('button', { name: /Recordar|recordatorio/ })).toBeNull();
       expect(screen.queryByRole('heading', { level: 2, name: 'Participantes' })).toBeNull();
       expect(screen.getByRole('button', { name: 'Compartir' })).toBeInTheDocument();
-      expect(getResults).toHaveBeenCalledWith('e-1');
+      expect(getResults).toHaveBeenCalledWith('e-1', undefined);
       expect(getParticipants).not.toHaveBeenCalled();
     });
 
@@ -1040,5 +1041,99 @@ describe('ManageEventPage — countdown', () => {
     expect(screen.getByText('LA INSCRIPCIÓN YA CERRÓ')).toBeInTheDocument();
     expect(screen.getByRole('timer')).toBeInTheDocument();
     expect(screen.getAllByText('00')).toHaveLength(4);
+  });
+});
+
+describe('ManageEventPage — private events', () => {
+  const listInvitations = InvitationService.list as jest.Mock;
+  const privateEv: Event = { ...base, visibility: 'private', invitation_code: 'Ab_9-x' };
+  const invitationsHeading = () => screen.queryByRole('heading', { level: 2, name: 'Invitaciones' });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    getParticipants.mockResolvedValue(participants);
+    getAttachments.mockResolvedValue(attachments);
+    getStats.mockResolvedValue(stats);
+    getConfig.mockResolvedValue(config);
+    getResults.mockResolvedValue(ranking);
+    listInvitations.mockResolvedValue({
+      invitations: [
+        { id: 'i-1', email: 'ana@example.com', invited_at: '2026-10-02T10:00:00Z', notified: true, notified_at: '2026-10-02T10:00:01Z' },
+      ],
+      max: 200,
+    });
+  });
+
+  it('[EXP-09] the management of a private event marks it «Privado»; a public one is not marked', async () => {
+    getEvent.mockResolvedValue(privateEv);
+    const first = renderPage();
+    await loaded();
+    const hero = document.querySelector('header.ev-hero') as HTMLElement;
+    expect(within(hero).getByText('Privado')).toBeInTheDocument();
+    first.unmount();
+    listInvitations.mockClear();
+
+    getEvent.mockResolvedValue(base);
+    renderPage();
+    await loaded();
+    expect(screen.queryByText('Privado')).toBeNull();
+    expect(invitationsHeading()).toBeNull();
+    expect(listInvitations).not.toHaveBeenCalled();
+  });
+
+  it('[EVE-19] the management of a private event shows «Invitaciones» with the link and the list, in every stage', async () => {
+    for (const event of [{ ...privateEv, ...creation, visibility: 'private' as const, invitation_code: 'Ab_9-x' }, privateEv, { ...privateEv, ...voting, visibility: 'private' as const, invitation_code: 'Ab_9-x' }, { ...privateEv, ...results, visibility: 'private' as const, invitation_code: 'Ab_9-x' }]) {
+      getEvent.mockResolvedValue(event);
+      const view = renderPage();
+      await loaded();
+      expect(invitationsHeading()).toBeInTheDocument();
+      expect(screen.getByLabelText('Enlace de invitación')).toHaveValue(
+        `${window.location.origin}/events/e-1#invite=Ab_9-x`
+      );
+      expect(await screen.findByText('ana@example.com')).toBeInTheDocument();
+      const editable = event.stage === 'creation' || event.stage === 'participation';
+      expect(screen.queryByLabelText(/^Agregar emails/) !== null).toBe(editable);
+      view.unmount();
+    }
+  });
+
+  it('[EVE-15] a cancelled private event has no «Invitaciones»', async () => {
+    getEvent.mockResolvedValue({ ...privateEv, is_cancelled: true });
+    renderPage();
+    await loaded();
+    expect(screen.getByText('Cancelado')).toBeInTheDocument();
+    expect(invitationsHeading()).toBeNull();
+    expect(listInvitations).not.toHaveBeenCalled();
+  });
+
+  it('[EXP-09] «Compartir» in a private event shares the invitation link', async () => {
+    getEvent.mockResolvedValue(privateEv);
+    renderPage();
+    await loaded();
+    userEvent.click(screen.getByRole('button', { name: 'Compartir' }));
+    const share = await screen.findByRole('dialog', { name: 'Concurso de logos' });
+    expect(within(share).getByLabelText('Enlace de invitación')).toHaveValue(
+      `${window.location.origin}/events/e-1#invite=Ab_9-x`
+    );
+  });
+
+  it('[EVE-19] after regenerating, the section and «Compartir» use the new link', async () => {
+    (InvitationService.regenerateCode as jest.Mock).mockResolvedValue('Nuevo_1');
+    getEvent.mockResolvedValue(privateEv);
+    renderPage();
+    await loaded();
+    const section = screen.getByRole('region', { name: 'Invitaciones' });
+    userEvent.click(within(section).getByRole('button', { name: 'Regenerar enlace' }));
+    userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Regenerar enlace' }));
+    await waitFor(() =>
+      expect(within(section).getByLabelText('Enlace de invitación')).toHaveValue(
+        `${window.location.origin}/events/e-1#invite=Nuevo_1`
+      )
+    );
+    userEvent.click(screen.getByRole('button', { name: 'Compartir' }));
+    const share = await screen.findByRole('dialog', { name: 'Concurso de logos' });
+    expect(within(share).getByLabelText('Enlace de invitación')).toHaveValue(
+      `${window.location.origin}/events/e-1#invite=Nuevo_1`
+    );
   });
 });

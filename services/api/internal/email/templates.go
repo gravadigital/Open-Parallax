@@ -161,3 +161,34 @@ func stageLabel(stage string) string {
 	}
 	return stage
 }
+
+func invitationSubject(eventName string) string {
+	return fmt.Sprintf("[OpenParallax] Te invitaron al evento «%s»", eventName)
+}
+
+// invitationBody is the invitation to a private event (NOT-13): the event's common link, not the
+// invitation link, so forwarding the email gives nobody else access (DEC-57).
+func invitationBody(eventName, organizer, deadline, eventURL string) string {
+	organizerLine := ""
+	if organizer != "" {
+		organizerLine = fmt.Sprintf("Organiza: %s\n", organizer)
+	}
+	deadlineText := ""
+	if deadline != "" {
+		deadlineText = fmt.Sprintf("Cierre estimado de la inscripción: %s\n", deadline)
+	}
+	return fmt.Sprintf(`Hola,
+
+Te invitaron al evento privado «%s» en OpenParallax.
+
+%s%s
+Para verlo e inscribirte, entra con una cuenta de este email (o crea una y confirma tu email) y abre este enlace:
+
+%s
+
+Si no esperabas esta invitación, puedes ignorar este mensaje.
+
+Saludos,
+El equipo de OpenParallax
+`, eventName, organizerLine, deadlineText, eventURL)
+}

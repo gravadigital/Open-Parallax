@@ -17,3 +17,5 @@
 | INV-16 | Una asignación nunca incluye una propuesta con la que su evaluador declaró un conflicto, y tiene a lo sumo max(1, ⌊m/4⌋) conflictos declarados, todos antes de completar su ranking | Asignación, Conflicto de interés | VOT | #657 |
 | INV-14 | Una inscripción nueva solo se crea para la cuenta de la sesión, y solo si esa cuenta tiene el email verificado | Inscripción, Usuario | INS | #639 |
 | INV-15 | Una sesión emitida antes de que se defina la contraseña con el enlace de recuperación o se vincule Google a la cuenta no vale | Usuario | ACC | #639 |
+| INV-17 | Una inscripción nueva en un evento privado solo se crea si, al guardarla, quien se inscribe trae el código de invitación vigente o tiene su email verificado en la lista de invitados del evento | Inscripción, Evento, Invitación | INS | #156 |
+| INV-18 | La lista de invitados de un evento tiene a lo sumo el **máximo de invitados por evento** emails sin quitar | Invitación | EVE | #156 |

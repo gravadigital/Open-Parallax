@@ -14,6 +14,9 @@ export interface User {
   emailVerified?: boolean;
 }
 
+/** Who reaches an event: everyone, or only by invitation (EVE-01). Chosen at creation, never changes. */
+export type EventVisibility = 'public' | 'private';
+
 export interface Event {
   id: string;
   title: string;
@@ -42,6 +45,11 @@ export interface Event {
   // Fechas estimativas de cierre de etapas (S-003)
   participation_estimated_end_date?: string | null;
   voting_estimated_end_date?: string | null;
+
+  /** `toEvent` normalizes it to `public` when missing. */
+  visibility?: EventVisibility;
+  /** Current invitation code of a private event: the api sends it only to its author and the admins. */
+  invitation_code?: string;
 }
 
 // Type alias para reutilizar en otros lugares
@@ -68,6 +76,9 @@ export interface ApiConfig {
     EVENT_STAGE: (eventId: string) => string;
     EVENT_PARTICIPANTS: (eventId: string) => string;
     EVENT_SHARE: (eventId: string) => string;
+    EVENT_INVITATION_CODE: (eventId: string) => string;
+    EVENT_INVITATIONS: (eventId: string) => string;
+    EVENT_INVITATION: (eventId: string, invitationId: string) => string;
     EVENT_ATTACHMENT: (eventId: string, participantId: string) => string;
 
     // Notificaciones (S-018)
@@ -136,6 +147,7 @@ export interface EventListItem {
   is_paused: boolean;
   is_cancelled: boolean;
   created_at: string;
+  visibility?: EventVisibility;
 }
 
 export interface EventListPage {
@@ -349,10 +361,28 @@ export interface EventCreateInput {
   organizer: string;
   max_participants: number;
   cover_color: CoverColorId;
+  /** Public when omitted (EVE-01). */
+  visibility?: EventVisibility;
 }
 
-/** Body del PATCH /events/{id}: solo lo que cambió. */
-export type EventUpdate = Partial<EventCreateInput>;
+/** Body del PATCH /events/{id}: solo lo que cambió. The visibility is never edited (EVE-01). */
+export type EventUpdate = Partial<Omit<EventCreateInput, 'visibility'>>;
+
+/** An email in the invitees list of a private event (EVE-19). */
+export interface Invitation {
+  id: string;
+  email: string;
+  invited_at: string;
+  /** Whether the invitation notice was already sent to the email. */
+  notified: boolean;
+  notified_at: string | null;
+}
+
+export interface InvitationList {
+  invitations: Invitation[];
+  /** How many emails the list admits. */
+  max: number;
+}
 
 // Notificaciones in-app (S-018). `AppNotification` evita el choque con el `Notification` del DOM.
 export type NotificationType =

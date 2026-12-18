@@ -24,11 +24,14 @@ describes: Convocatoria que recibe propuestas, las reparte para evaluar y public
 | pausado | booleano | sí | falso al crear | no | initial |
 | cancelado | booleano | sí | falso al crear; no vuelve a falso | no | initial |
 | color de portada | enum | sí | uno de 16: lavender, periwinkle, sky, ice, aqua, mint, pistachio, lemon, butter, peach, coral, rose, pink, lilac, sand, mist; lavender por defecto | no | initial |
+| visibilidad | enum | sí | public o private; public por defecto; se fija al crear y no cambia. Los eventos existentes quedan en public | no | #156 |
+| código de invitación | texto | no | solo en los privados, desde que se crean; único; al menos 128 bits aleatorios; cambia al regenerarlo | no | #156 |
 
 ## Relationships
 
 - Un Evento tiene un autor (Usuario) y cero o más Inscripciones y Propuestas.
 - Un Evento tiene a lo sumo una Configuración de votación y un registro de Resultados, y cero o más Asignaciones, Votos y Notificaciones.
+- Un Evento privado tiene cero o más Invitaciones.
 
 ## Removal
 
@@ -41,7 +44,7 @@ Nunca: no hay forma de eliminar un evento. Se cancela (EVE-10).
 | Creación | initial | Solo lo ven su autor y los administradores | initial |
 | Participación | intermediate | Inscripción abierta y carga de propuestas | initial |
 | Votación | intermediate | Cada evaluador ordena las propuestas asignadas | initial |
-| Resultados | final | Resultados calculados y públicos | initial |
+| Resultados | final | Resultados calculados y públicos; los de un evento privado, solo para quien tiene acceso a él (DEC-56) | #156 |
 
 ## Transitions
 

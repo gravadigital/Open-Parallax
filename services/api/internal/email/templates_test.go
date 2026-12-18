@@ -109,3 +109,24 @@ func TestTemplatesAreInNeutralSpanish(t *testing.T) {
 		assert.Contains(t, reset, "Si no solicitaste este cambio, puedes ignorar este mensaje.")
 	})
 }
+
+func TestInvitationTemplate(t *testing.T) {
+	t.Run("[NOT-13] the invitation names the event, its organizer, the estimated close of the registration and the event's common link, and says to enter with an account of that email", func(t *testing.T) {
+		assert.Equal(t, "[OpenParallax] Te invitaron al evento «Semana de la Ciencia»", invitationSubject("Semana de la Ciencia"))
+		body := invitationBody("Semana de la Ciencia", "Club de Astronomía", "2026-12-30", "https://web.example/events/abc")
+		assert.Contains(t, body, "«Semana de la Ciencia»")
+		assert.Contains(t, body, "Club de Astronomía")
+		assert.Contains(t, body, "2026-12-30")
+		assert.Contains(t, body, "https://web.example/events/abc")
+		assert.Contains(t, body, "cuenta de este email")
+		assert.NotContains(t, body, "#invite=", "never the invitation link (DEC-57)")
+		for _, voseo := range []string{"Ingresá", "tenés", "podés", "entrá", "creá"} {
+			assert.NotContains(t, body, voseo)
+		}
+	})
+
+	t.Run("[NOT-11] with emails disabled nothing is sent and every invitation stays pending", func(t *testing.T) {
+		disabled := NewEmailService(&config.Config{})
+		assert.Equal(t, []string{"a@example.com"}, disabled.SendInvitations("E", "", "", "https://web.example/events/abc", []string{"a@example.com"}))
+	})
+}

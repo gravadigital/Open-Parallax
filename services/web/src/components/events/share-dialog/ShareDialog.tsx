@@ -11,6 +11,7 @@ import {
   XLogoIcon,
 } from '../../ui/icons/Icons';
 import type { IconProps } from '../../ui/icons/Icons';
+import { copyText } from '../../ui/clipboard';
 import {
   COPY_FEEDBACK_MS,
   INSTAGRAM_OPEN_DELAY_MS,
@@ -19,6 +20,7 @@ import {
   shareLinks,
   shareUrl,
 } from '../../../domain/eventDetail';
+import { invitationLink } from '../../../domain/invitations';
 import type { ShareNetwork } from '../../../domain/eventDetail';
 import { useT } from '../../../i18n';
 import type { EventStage } from '../../../types';
@@ -30,6 +32,11 @@ export interface ShareDialogProps {
   eventId: string;
   eventName: string;
   stage: EventStage;
+  /**
+   * A private event shares its invitation link instead of the common one (EXP-09); only its author
+   * and the admins have it.
+   */
+  invitationCode?: string;
   onClose: () => void;
 }
 
@@ -42,7 +49,7 @@ const NETWORK_ICONS: Record<ShareNetwork, React.FC<IconProps>> = {
   email: MailIcon,
 };
 
-const ShareDialog: React.FC<ShareDialogProps> = ({ open, eventId, eventName, stage, onClose }) => {
+const ShareDialog: React.FC<ShareDialogProps> = ({ open, eventId, eventName, stage, invitationCode, onClose }) => {
   const { t } = useT();
   const [copied, setCopied] = React.useState(false);
   const [copyFailed, setCopyFailed] = React.useState(false);
@@ -79,46 +86,15 @@ const ShareDialog: React.FC<ShareDialogProps> = ({ open, eventId, eventName, sta
     };
   }, [open]);
 
-  const url = shareUrl(window.location.origin, eventId);
+  const url = invitationCode
+    ? invitationLink(window.location.origin, eventId, invitationCode)
+    : shareUrl(window.location.origin, eventId);
   const canShareNatively = typeof navigator.share === 'function';
-
-  /**
-   * Respaldo para contextos no seguros (http desde la red local, donde el teléfono abre la
-   * página): ahí no existe `navigator.clipboard`.
-   */
-  const copyWithExecCommand = (text: string): boolean => {
-    if (typeof document.execCommand !== 'function') return false;
-    const area = document.createElement('textarea');
-    area.value = text;
-    area.setAttribute('readonly', '');
-    area.style.position = 'fixed';
-    area.style.opacity = '0';
-    document.body.appendChild(area);
-    area.select();
-    let ok = false;
-    try {
-      ok = document.execCommand('copy');
-    } catch {
-      ok = false;
-    }
-    document.body.removeChild(area);
-    return ok;
-  };
 
   const handleCopy = async (): Promise<boolean> => {
     clearTimer();
     try {
-      let ok = false;
-      if (navigator.clipboard?.writeText) {
-        try {
-          await navigator.clipboard.writeText(url);
-          ok = true;
-        } catch {
-          ok = copyWithExecCommand(url);
-        }
-      } else {
-        ok = copyWithExecCommand(url);
-      }
+      const ok = await copyText(url);
       if (!ok) throw new Error('clipboard unavailable');
       setCopyFailed(false);
       setCopied(true);
@@ -188,13 +164,15 @@ const ShareDialog: React.FC<ShareDialogProps> = ({ open, eventId, eventName, sta
       initialFocusRef={copyRef}
     >
       <div className="ev-share-dialog">
-        <p className="ev-share-dialog__audience">{t(shareAudienceKey(stage))}</p>
+        <p className="ev-share-dialog__audience">
+          {t(invitationCode ? 'share.audience.private' : shareAudienceKey(stage))}
+        </p>
 
         <div className="ev-share-dialog__link">
           <div className="ev-share-dialog__field">
             <TextField
               ref={inputRef}
-              label={t('share.linkLabel')}
+              label={t(invitationCode ? 'share.inviteLinkLabel' : 'share.linkLabel')}
               value={url}
               onChange={() => undefined}
               readOnly

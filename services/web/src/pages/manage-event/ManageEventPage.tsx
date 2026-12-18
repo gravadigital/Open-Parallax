@@ -16,6 +16,7 @@ import ReminderDialog from '../../components/events/reminder-dialog/ReminderDial
 import EditDeadlineDialog from '../../components/events/edit-deadline-dialog/EditDeadlineDialog';
 import ConflictsSummary from '../../components/voting/conflicts-summary/ConflictsSummary';
 import EventResults from '../../components/voting/event-results/EventResults';
+import InvitationsSection from '../../components/events/invitations-section/InvitationsSection';
 import NotFoundPage from '../not-found/NotFoundPage';
 import { useAuth } from '../../context/AuthContext';
 import { ApiError, getErrorCode } from '../../config/api';
@@ -29,6 +30,7 @@ import {
   daysUntilClose,
   endOfDay,
   isColorOnlyEdit,
+  isPrivateEvent,
   isRecommendedConfig,
   managePill,
   manageStage,
@@ -379,6 +381,7 @@ const ManageEventPage: React.FC = () => {
   // ---------- Render: gestión ----------
   const state = manageStage(event);
   const cancelled = state === 'cancelled';
+  const isPrivate = isPrivateEvent(event);
   const paused = Boolean(event.is_paused) && !cancelled;
   const needs = BLOCKS[state];
 
@@ -736,6 +739,7 @@ const ManageEventPage: React.FC = () => {
         pills={
           <>
             <StatusPill tone="neutral">{t(pill.key, pill.params)}</StatusPill>
+            {isPrivate && <StatusPill tone="neutral">{t('events.private')}</StatusPill>}
             <StatusPill tone="neutral">{t('manage.role')}</StatusPill>
           </>
         }
@@ -823,6 +827,19 @@ const ManageEventPage: React.FC = () => {
                 {state === 'results' && (
                   <EventResults eventId={event.id} currentUserId={null} recalculateIfMissing />
                 )}
+                {isPrivate && !cancelled && (
+                  <InvitationsSection
+                    key={event.stage}
+                    eventId={event.id}
+                    stage={event.stage}
+                    isCancelled={event.is_cancelled}
+                    invitationCode={event.invitation_code}
+                    onCodeRegenerated={(code) =>
+                      setEvent((current) => (current ? { ...current, invitation_code: code } : current))
+                    }
+                    onStageChanged={() => void reload()}
+                  />
+                )}
               </div>
             </div>
             <aside className="mep-aside" aria-label={t('manage.aside')}>
@@ -890,6 +907,7 @@ const ManageEventPage: React.FC = () => {
         eventId={event.id}
         eventName={event.title}
         stage={event.stage}
+        invitationCode={isPrivate ? event.invitation_code : undefined}
         onClose={closeDialog}
       />
       <OpenRegistrationDialog

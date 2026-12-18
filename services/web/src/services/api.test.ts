@@ -9,6 +9,7 @@ import {
   VoteDraftService,
   NotificationService,
   GoogleAuthService,
+  InvitationService,
   neutralFilename,
   extensionForMime,
 } from "./api";
@@ -65,6 +66,7 @@ describe("EventService.listEvents", () => {
           author_id: "u-9", max_participants: 20, participants_count: 12, participant_ids: ["u-2"],
           participation_estimated_end_date: "2026-10-10", voting_estimated_end_date: null,
           is_paused: false, is_cancelled: false, created_at: "2026-09-28T12:00:00Z",
+          visibility: "public",
         },
       ],
       pagination: { page: 1, limit: 10, total: 1, totalPages: 1 },
@@ -109,6 +111,7 @@ describe("UserService.getMyEvents", () => {
         my_status: null, max_participants: 30, participants_count: 0,
         participation_estimated_end_date: null, voting_estimated_end_date: null,
         is_paused: false, is_cancelled: false, author_id: "u-1", created_at: "2026-10-01T09:00:00Z",
+        visibility: "public",
       },
     ]);
   });
@@ -779,5 +782,85 @@ describe("GoogleAuthService (#646)", () => {
     expect(written).not.toContain("Ana Elegida");
     expect(written).not.toContain("ana@example.com");
     expect(written).not.toContain("google-token");
+  });
+});
+
+describe("private events", () => {
+  afterEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it("[EXP-09] maps the visibility and the invitation code of the detail; a missing visibility is public", async () => {
+    mockedApiRequest.mockResolvedValueOnce({ data: { id: "e-1", name: "Privado", visibility: "private", invitation_code: "abc_123" } });
+    const event = await EventService.getEventById("e-1");
+    expect(event?.visibility).toBe("private");
+    expect(event?.invitation_code).toBe("abc_123");
+
+    mockedApiRequest.mockResolvedValueOnce({ data: { id: "e-2", name: "Público" } });
+    const other = await EventService.getEventById("e-2");
+    expect(other?.visibility).toBe("public");
+    expect(other).not.toHaveProperty("invitation_code");
+  });
+
+  it("[EXP-09] the detail, the results and the registration carry the invitation code as a header, only when there is one", async () => {
+    mockedApiRequest.mockResolvedValue({ data: { id: "e-1" } });
+    await EventService.getEventById("e-1", "abc_123");
+    expect(mockedApiRequest).toHaveBeenLastCalledWith("/api/v1/events/e-1", {
+      headers: { "X-Invitation-Code": "abc_123" },
+    });
+    await EventService.getEventById("e-1");
+    expect(mockedApiRequest).toHaveBeenLastCalledWith("/api/v1/events/e-1", { headers: {} });
+
+    await DistributedVotingService.getDistributedResults("e-1", "abc_123");
+    expect(mockedApiRequest).toHaveBeenLastCalledWith("/api/v1/events/e-1/distributed-results", {
+      headers: { "X-Invitation-Code": "abc_123" },
+    });
+
+    await EventService.registerForEvent("e-1", "abc_123");
+    expect(mockedApiRequest).toHaveBeenLastCalledWith("/api/v1/events/e-1/register", {
+      method: "POST",
+      headers: { "X-Invitation-Code": "abc_123" },
+    });
+  });
+
+  it("[EVE-02] the list and my events carry the visibility", async () => {
+    mockedApiRequest.mockResolvedValueOnce({ data: [{ id: "e-1", visibility: "private" }] });
+    const mine = await UserService.getMyEvents("u-1");
+    expect(mine[0].visibility).toBe("private");
+  });
+
+  it("[EVE-19] lists, adds and removes invitees, and regenerates the link", async () => {
+    const body = {
+      data: [
+        { id: "i-1", email: "ana@example.com", invited_at: "2026-12-01T10:00:00Z", notified: true, notified_at: "2026-12-01T10:00:05Z" },
+        { id: "i-2", email: "bruno@example.com", invited_at: "2026-12-02T10:00:00Z", notified: false, notified_at: null },
+      ],
+      max: 200,
+      visibility: "private",
+    };
+    const expected = {
+      invitations: [
+        { id: "i-1", email: "ana@example.com", invited_at: "2026-12-01T10:00:00Z", notified: true, notified_at: "2026-12-01T10:00:05Z" },
+        { id: "i-2", email: "bruno@example.com", invited_at: "2026-12-02T10:00:00Z", notified: false, notified_at: null },
+      ],
+      max: 200,
+    };
+    mockedApiRequest.mockResolvedValue(body);
+
+    expect(await InvitationService.list("e-1")).toEqual(expected);
+    expect(mockedApiRequest).toHaveBeenLastCalledWith("/api/v1/events/e-1/invitations");
+
+    expect(await InvitationService.add("e-1", ["bruno@example.com"])).toEqual(expected);
+    expect(mockedApiRequest).toHaveBeenLastCalledWith("/api/v1/events/e-1/invitations", {
+      method: "POST",
+      body: JSON.stringify({ emails: ["bruno@example.com"] }),
+    });
+
+    expect(await InvitationService.remove("e-1", "i-3")).toEqual(expected);
+    expect(mockedApiRequest).toHaveBeenLastCalledWith("/api/v1/events/e-1/invitations/i-3", { method: "DELETE" });
+
+    mockedApiRequest.mockResolvedValueOnce({ data: { invitation_code: "new_code" } });
+    expect(await InvitationService.regenerateCode("e-1")).toBe("new_code");
+    expect(mockedApiRequest).toHaveBeenLastCalledWith("/api/v1/events/e-1/invitation-code", { method: "POST" });
   });
 });

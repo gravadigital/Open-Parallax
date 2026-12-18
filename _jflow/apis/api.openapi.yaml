@@ -2,7 +2,7 @@ openapi: 3.0.3
 
 info:
   title: OpenParallax API
-  version: 1.23.0
+  version: 1.24.0
   description: |
     API de OpenParallax, plataforma de asignación de recursos escasos por revisión distribuida entre pares.
 
@@ -669,8 +669,8 @@ paths:
   /api/v1/users/{user_id}/events:
     get:
       operationId: listUserEvents
-      x-requirements: [EXP-04]
-      x-origin: initial
+      x-requirements: [EXP-04, EXP-09]
+      x-origin: '#156'
       tags: [event]
       summary: Eventos del usuario (participa y, con scope=all, organiza)
       description: |
@@ -683,9 +683,13 @@ paths:
         estado personal se hacen por lote, sin N+1.
 
         Los campos nuevos (`role`, `max_participants`, `participants_count`, fechas estimadas,
-        `is_paused`, `is_cancelled`, `cover_color`, `my_status`) vienen **solo con `scope=all`**: sin `scope`
+        `is_paused`, `is_cancelled`, `cover_color`, `visibility`, `my_status`) vienen **solo con `scope=all`**: sin `scope`
         (o con `participating`) la respuesta es la histórica. `scope=all` sobre otro usuario
         responde `403`, salvo que quien consulta sea `admin`.
+
+        Con `scope=all`, cada ítem trae además `visibility` (`public` o `private`): la web marca
+        «Privado» la tarjeta de un evento privado en «Mis eventos» (EXP-09). Nunca trae el código de
+        invitación.
 
         **Las fechas acá salen en RFC3339 completo**, no en `YYYY-MM-DD` como en el resto
         de los endpoints de eventos.
@@ -729,6 +733,7 @@ paths:
                         is_paused: { type: boolean }
                         is_cancelled: { type: boolean }
                         cover_color: { $ref: '#/components/schemas/CoverColor', description: 'Solo con scope=all' }
+                        visibility: { $ref: '#/components/schemas/Visibility', description: 'Solo con scope=all' }
                         my_status:
                           type: object
                           nullable: true
@@ -760,14 +765,15 @@ paths:
     get:
       operationId: listEvents
       x-requirements: [EXP-01]
-      x-origin: initial
+      x-origin: '#156'
       tags: [event]
       summary: Listar eventos
       description: |
         Paginación **en memoria**: trae todos los eventos y pagina después, con una consulta
         de participantes por evento (N+1).
 
-        **Nunca devuelve eventos en `creation`**; `stage=creation` → `data: []`.
+        **Nunca devuelve eventos en `creation` ni privados** (tampoco a su autor ni a un `admin`,
+        EXP-01); `stage=creation` → `data: []`. Los conteos por etapa tampoco los cuentan.
         `stage_counts` se calcula sobre el conjunto filtrado por `q`, antes de filtrar por
         `stage` y de paginar, y siempre trae las tres claves (`participation`, `voting`,
         `results`), aunque valgan 0. `q` ignora los espacios de los extremos; en blanco no filtra.
@@ -828,8 +834,8 @@ paths:
 
     post:
       operationId: createEvent
-      x-requirements: [EVE-01, EVE-03, EVE-04]
-      x-origin: initial
+      x-requirements: [EVE-01, EVE-03, EVE-04, EVE-16]
+      x-origin: '#156'
       tags: [event]
       summary: Crear evento
       description: |
@@ -837,6 +843,10 @@ paths:
         pero **nunca se lee**.
 
         El envelope de respuesta es `event`, no `data`.
+
+        `visibility` (EVE-01): `public` si no viene; no se cambia después (DEC-55). Un evento
+        `private` nace con su código de invitación, que la respuesta trae en `invitation_code`
+        (EVE-16, DEC-T16): al menos 128 bits de un generador criptográfico (156-AC-02).
       requestBody:
         required: true
         content:
@@ -857,6 +867,7 @@ paths:
                   default: 20
                   nullable: true
                 cover_color: { $ref: '#/components/schemas/CoverColor' }
+                visibility: { $ref: '#/components/schemas/Visibility' }
       responses:
         '201':
           description: Evento creado
@@ -879,6 +890,8 @@ paths:
                       stage: { $ref: '#/components/schemas/Stage' }
                       author_id: { type: string, format: uuid }
                       cover_color: { $ref: '#/components/schemas/CoverColor' }
+                      visibility: { $ref: '#/components/schemas/Visibility' }
+                      invitation_code: { type: string, description: 'Solo en un evento privado: el código de su enlace de invitación (EVE-16)' }
                       created_at: { type: string, format: date-time }
                   message: { type: string, example: Event created successfully }
                   code: { type: string, example: EVENT_CREATED }
@@ -888,7 +901,8 @@ paths:
             `INVALID_PAYLOAD`, `INVALID_START_DATE`, `INVALID_END_DATE`, `PAST_START_DATE`,
             `INVALID_DATE_RANGE`, `DURATION_TOO_SHORT`, `DURATION_TOO_LONG`,
             `INVALID_MAX_PARTICIPANTS`, `MAX_PARTICIPANTS_LIMIT_EXCEEDED`, `VALIDATION_FAILED`,
-            `INVALID_COVER_COLOR`
+            `INVALID_COVER_COLOR`; `INVALID_PAYLOAD` también con una `visibility` que no es
+            `public` ni `private`
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '401':
           x-failure: [ACC-E13, EVE-E8]
@@ -906,16 +920,23 @@ paths:
   /api/v1/events/{event_id}:
     get:
       operationId: getEvent
-      x-requirements: [EXP-02]
-      x-origin: initial
+      x-requirements: [EXP-02, EVE-16, EVE-18, EVE-E22]
+      x-origin: '#156'
       tags: [event]
       summary: Detalle del evento
       description: |
         Autenticación opcional. Un evento en `creation` responde `404 EVENT_NOT_FOUND` a quien
-        no sea su autor ni `admin`.
+        no sea su autor ni `admin`. Uno privado, también a quien no es su autor, un `admin` ni un
+        inscrito, no trae el código de invitación vigente (`X-Invitation-Code`) y no tiene su
+        email verificado en la lista de invitados (EVE-E22, DEC-56): la misma respuesta que un
+        evento inexistente.
+
+        `data.visibility` dice si es público o privado; al autor y a los `admin` de uno privado,
+        `data.invitation_code` trae el código de su enlace de invitación (EVE-16).
       security: []
       parameters:
         - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/InvitationCode'
         - name: include_stats
           in: query
           schema: { type: string, enum: ['true'] }
@@ -941,18 +962,20 @@ paths:
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '404':
           x-failure: [EVE-E22]
-          description: '`EVENT_NOT_FOUND` (también para un evento en `creation` ajeno)'
+          description: '`EVENT_NOT_FOUND` (también para un evento en `creation` ajeno o uno privado sin acceso)'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
 
     patch:
       operationId: updateEvent
-      x-requirements: [EVE-05, EVE-13, GAR-12]
-      x-origin: '#752'
+      x-requirements: [EVE-05, EVE-13, GAR-12, EVE-E25]
+      x-origin: '#156'
       tags: [event]
       summary: Editar datos del evento
       description: |
         Solo el autor o un `admin` (`RequireEventOwner`), y solo en `creation` o `participation`, también con el evento pausado o cancelado.
-        Al menos un campo. Las fechas no se editan acá.
+        Al menos un campo. Las fechas no se editan acá. La visibilidad tampoco: un body con
+        `visibility` responde `400 VISIBILITY_NOT_EDITABLE`, con el detalle, y no cambia nada
+        (EVE-E25, DEC-55).
 
         Si el body trae **solo** `cover_color`, se acepta en cualquier etapa y
         aunque el evento esté pausado o cancelado. Con cualquier otro campo rige la regla de etapa.
@@ -968,6 +991,7 @@ paths:
         es suyo, `403 FORBIDDEN`; un `admin` llega al `404 EVENT_NOT_FOUND` del handler.
       parameters:
         - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/InvitationCode'
       requestBody:
         required: true
         content:
@@ -993,8 +1017,8 @@ paths:
                   message: { type: string }
                   code: { type: string, example: EVENT_UPDATED }
         '400':
-          x-failure: [EVE-E1, EVE-E6, EVE-E10]
-          description: '`INVALID_PAYLOAD`, `MAX_PARTICIPANTS_BELOW_REGISTERED` (+ `current_count`), `INVALID_COVER_COLOR`, `BAD_REQUEST` (id con formato inválido, del middleware de permisos)'
+          x-failure: [EVE-E1, EVE-E6, EVE-E10, EVE-E25]
+          description: '`INVALID_PAYLOAD`, `MAX_PARTICIPANTS_BELOW_REGISTERED` (+ `current_count`), `INVALID_COVER_COLOR`, `VISIBILITY_NOT_EDITABLE` (+ `details`), `BAD_REQUEST` (id con formato inválido, del middleware de permisos)'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '401':
           $ref: '#/components/responses/MiddlewareUnauthorized'
@@ -1019,13 +1043,14 @@ paths:
     get:
       operationId: getEventShareData
       x-requirements: [EXP-03]
-      x-origin: initial
+      x-origin: '#156'
       tags: [event]
       summary: Metadata para compartir en redes
-      description: 'Autenticación opcional; un evento en `creation` ajeno responde 404.'
+      description: 'Autenticación opcional; un evento en `creation` ajeno o uno privado sin acceso responde 404. `share_url` es siempre el enlace común del evento, nunca el de invitación.'
       security: []
       parameters:
         - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/InvitationCode'
       responses:
         '200':
           description: Metadata social
@@ -1072,11 +1097,204 @@ paths:
           description: '`EVENT_NOT_FOUND`'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
 
+  /api/v1/events/{event_id}/invitation-code:
+    post:
+      operationId: regenerateInvitationCode
+      x-requirements: [EVE-17, GAR-30]
+      x-origin: '#156'
+      x-roles: [participant, admin]
+      tags: [event]
+      summary: Regenerar el enlace de invitación
+      description: |
+        Solo el autor o un `admin` (`RequireEventOwner`), en cualquier etapa: reemplaza el código
+        de invitación de un evento privado; el anterior deja de dar acceso. Los inscritos y las
+        cuentas de la lista conservan el suyo. Bloquea la fila del evento (GAR-30): una
+        inscripción en curso con el código anterior espera y se rechaza.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/InvitationCode'
+      responses:
+        '200':
+          description: Código nuevo
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      invitation_code: { type: string }
+        '400':
+          $ref: '#/components/responses/MiddlewareBadRequest'
+          x-failure: [EVE-E21]
+        '401':
+          $ref: '#/components/responses/MiddlewareUnauthorized'
+          x-failure: [ACC-E13]
+        '403':
+          $ref: '#/components/responses/MiddlewareForbidden'
+          x-failure: [EVE-E20]
+        '404':
+          x-failure: [EVE-E22]
+          description: '`EVENT_NOT_FOUND`: evento inexistente, en `creation` ajeno o privado sin acceso'
+          content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
+        '409':
+          x-failure: [EVE-E28]
+          description: '`EVENT_NOT_PRIVATE`: el evento es público'
+          content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
+        '500':
+          x-failure: [EVE-E23]
+          description: '`DB_UPDATE_ERROR`'
+          content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
+
+  /api/v1/events/{event_id}/invitations:
+    get:
+      operationId: listInvitations
+      x-requirements: [EVE-18, EVE-19]
+      x-origin: '#156'
+      x-roles: [participant, admin]
+      tags: [event]
+      summary: Listar los invitados
+      description: |
+        Solo el autor o un `admin` (`RequireEventOwner`, DEC-20): los emails de la lista de
+        invitados que no se quitaron, del más viejo al más nuevo, con si se les envió el email de
+        invitación. Un evento público no tiene invitados: `data: []`.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/InvitationCode'
+      responses:
+        '200':
+          description: Invitados
+          content: { application/json: { schema: { $ref: '#/components/schemas/InvitationList' } } }
+        '400':
+          $ref: '#/components/responses/MiddlewareBadRequest'
+          x-failure: [EVE-E21]
+        '401':
+          $ref: '#/components/responses/MiddlewareUnauthorized'
+          x-failure: [ACC-E13]
+        '403':
+          $ref: '#/components/responses/MiddlewareForbidden'
+          x-failure: [EVE-E20]
+        '404':
+          x-failure: [EVE-E22]
+          description: '`EVENT_NOT_FOUND`'
+          content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
+        '500':
+          x-failure: [EVE-E23]
+          description: '`RETRIEVAL_ERROR`'
+          content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
+    post:
+      operationId: addInvitations
+      x-requirements: [EVE-18, INV-18, GAR-30, NOT-13]
+      x-origin: '#156'
+      x-roles: [participant, admin]
+      tags: [event]
+      summary: Agregar invitados
+      description: |
+        Solo el autor o un `admin`, en un evento privado en `creation` o `participation` (también
+        pausado) y sin cancelar: agrega varios emails a la vez. Cada uno se guarda sin los
+        espacios de los extremos y en minúsculas; uno repetido o que ya está en la lista no cambia
+        nada; uno que se había quitado vuelve sin otro aviso. La fila del evento se bloquea y ahí
+        se cuentan los emails sin quitar (GAR-30): si los nuevos superan el máximo, no se agrega
+        ninguno. Con el evento en `participation`, cada invitado que todavía no recibió el email de
+        invitación lo recibe en segundo plano (NOT-13). Responde la lista como queda.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/InvitationCode'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [emails]
+              properties:
+                emails:
+                  type: array
+                  minItems: 1
+                  items: { type: string, format: email, maxLength: 255 }
+      responses:
+        '200':
+          description: La lista de invitados
+          content: { application/json: { schema: { $ref: '#/components/schemas/InvitationList' } } }
+        '400':
+          x-failure: [EVE-E21, EVE-E26]
+          description: |
+            `INVALID_PAYLOAD` (sin emails, o uno que no es un email: `details` dice cuál por su
+            posición, `emails[i]`), `INVITATION_LIMIT_EXCEEDED` (+ `max` y `current_count`; no se
+            agrega ninguno), `BAD_REQUEST` (id con formato inválido, del middleware de permisos)
+          content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
+        '401':
+          $ref: '#/components/responses/MiddlewareUnauthorized'
+          x-failure: [ACC-E13]
+        '403':
+          $ref: '#/components/responses/MiddlewareForbidden'
+          x-failure: [EVE-E20]
+        '404':
+          x-failure: [EVE-E22]
+          description: '`EVENT_NOT_FOUND`'
+          content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
+        '409':
+          x-failure: [EVE-E27, EVE-E28]
+          description: '`INVALID_INVITATION_STAGE` (+ `current_stage` e `is_cancelled`: fuera de `creation` y `participation`, o cancelado), `EVENT_NOT_PRIVATE`'
+          content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
+        '500':
+          x-failure: [EVE-E23]
+          description: '`DB_UPDATE_ERROR`, `RETRIEVAL_ERROR`'
+          content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
+
+  /api/v1/events/{event_id}/invitations/{invitation_id}:
+    delete:
+      operationId: removeInvitation
+      x-requirements: [EVE-18, GAR-30]
+      x-origin: '#156'
+      x-roles: [participant, admin]
+      tags: [event]
+      summary: Quitar un invitado
+      description: |
+        Solo el autor o un `admin`, en un evento privado en `creation` o `participation` y sin
+        cancelar: quita el email de la lista (queda marcado, nunca se borra, para no volver a
+        avisarle). Quien ya se inscribió conserva su acceso. Bloquea la fila del evento (GAR-30).
+        Responde la lista como queda.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/InvitationCode'
+        - $ref: '#/components/parameters/InvitationId'
+      responses:
+        '200':
+          description: La lista de invitados
+          content: { application/json: { schema: { $ref: '#/components/schemas/InvitationList' } } }
+        '400':
+          $ref: '#/components/responses/MiddlewareBadRequest'
+          x-failure: [EVE-E21]
+        '401':
+          $ref: '#/components/responses/MiddlewareUnauthorized'
+          x-failure: [ACC-E13]
+        '403':
+          $ref: '#/components/responses/MiddlewareForbidden'
+          x-failure: [EVE-E20]
+        '404':
+          x-failure: [EVE-E22]
+          description: '`EVENT_NOT_FOUND`; `INVITATION_NOT_FOUND`: el invitado no está en la lista (o ya se quitó)'
+          content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
+        '409':
+          x-failure: [EVE-E27, EVE-E28]
+          description: '`INVALID_INVITATION_STAGE` (+ `current_stage` e `is_cancelled`), `EVENT_NOT_PRIVATE`'
+          content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
+        '500':
+          x-failure: [EVE-E23]
+          description: '`DB_UPDATE_ERROR`, `RETRIEVAL_ERROR`'
+          content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
+
   /api/v1/events/{event_id}/register:
     post:
       operationId: registerParticipant
-      x-requirements: [INS-01, INS-03, INV-14, GAR-19, GAR-12]
-      x-origin: '#752'
+      x-requirements: [INS-01, INS-03, INV-14, GAR-19, GAR-12, INV-17, GAR-30, INS-E24]
+      x-origin: '#156'
       tags: [event]
       summary: Inscribirse en un evento
       description: |
@@ -1093,11 +1311,20 @@ paths:
         responde `400 MAX_PARTICIPANTS_REACHED` con la cantidad y el cupo que encontró (la misma
         cuenta inscrita mientras tanto, `409 ALREADY_REGISTERED`).
 
+        **Evento privado (INV-17, GAR-30):** se inscribe quien trae el código de invitación vigente
+        (`X-Invitation-Code`) o tiene su email verificado en la lista; para el resto el evento no
+        existe (`404`). Un `admin`, que ve el evento, sin código ni email en la lista responde
+        `403 NOT_INVITED` (INS-E24, DEC-60). Al guardar, con la fila del evento bloqueada, se
+        vuelve a controlar el acceso después de la pausa y antes de la inscripción previa: un
+        código regenerado o un email quitado mientras tanto responde igual (`404`, o `403
+        NOT_INVITED` a un `admin`).
+
         Efectos: notificación `registration_confirmed` al inscrito y
         `participant_registered` (agregada por evento mientras no se lea) al autor. Un evento
         en `creation` ajeno responde 404.
       parameters:
         - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/InvitationCode'
       responses:
         '201':
           description: Participante registrado
@@ -1128,8 +1355,8 @@ paths:
           $ref: '#/components/responses/MiddlewareUnauthorized'
           x-failure: [ACC-E13, INS-E21]
         '403':
-          x-failure: [INS-E3, INS-E22]
-          description: '`EVENT_PAUSED`, `EMAIL_NOT_VERIFIED` (la cuenta de la sesión no verificó su email)'
+          x-failure: [INS-E3, INS-E22, INS-E24]
+          description: '`EVENT_PAUSED`, `EMAIL_NOT_VERIFIED` (la cuenta de la sesión no verificó su email), `NOT_INVITED` (un `admin` sin invitación en un evento privado)'
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } }
         '404':
           x-failure: [EVE-E22]
@@ -1180,6 +1407,7 @@ paths:
         y notificaciones in-app `stage_changed`.
       parameters:
         - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/InvitationCode'
       requestBody:
         required: true
         content:
@@ -1295,6 +1523,7 @@ paths:
       description: 'Solo posponer. Efecto: email existente + notificación `deadline_changed` a los inscritos.'
       parameters:
         - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/InvitationCode'
       requestBody:
         required: true
         content:
@@ -1364,6 +1593,7 @@ paths:
       description: 'Sin body. Operación irreversible. Efecto: email existente + notificación `event_cancelled` a los inscritos.'
       parameters:
         - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/InvitationCode'
       responses:
         '200':
           description: Evento cancelado
@@ -1421,6 +1651,7 @@ paths:
         `event_paused` a los inscritos.
       parameters:
         - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/InvitationCode'
       responses:
         '200':
           description: Estado de pausa invertido
@@ -1476,6 +1707,7 @@ paths:
         inscrito. El `role` es el rol **dentro del evento**.
       parameters:
         - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/InvitationCode'
       responses:
         '200':
           description: Participantes
@@ -1558,6 +1790,7 @@ paths:
         `Content-Length` deja de leerse al pasar el límite.
       parameters:
         - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/InvitationCode'
         - $ref: '#/components/parameters/ParticipantId'
       requestBody:
         required: true
@@ -1639,13 +1872,14 @@ paths:
   /api/v1/events/{event_id}/attachments:
     get:
       operationId: listEventProposals
-      x-requirements: [INS-08]
-      x-origin: '#654'
+      x-requirements: [INS-08, EVE-E22]
+      x-origin: '#156'
       tags: [attachment]
       summary: Listar propuestas del evento
       description: |
-        Un evento inexistente o en `creation` ajeno responde `404 EVENT_NOT_FOUND` (EVE-E22); un
-        `event_id` con formato inválido, `400 INVALID_EVENT_ID` (EVE-E21).
+        Un evento inexistente, en `creation` ajeno o privado sin acceso responde `404
+        EVENT_NOT_FOUND` (EVE-E22); un `event_id` con formato inválido, `400 INVALID_EVENT_ID`
+        (EVE-E21).
 
         Los nombres de campo difieren de los de la subida: acá `original_name` y `file_size`,
         allá `filename` y `size`.
@@ -1654,6 +1888,7 @@ paths:
         cualquier otro usuario recibe solo las propias.
       parameters:
         - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/InvitationCode'
       responses:
         '200':
           description: Propuestas
@@ -1811,6 +2046,7 @@ paths:
         `min(3, m)`.
       parameters:
         - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/InvitationCode'
       responses:
         '200':
           description: Resumen del reparto
@@ -1882,6 +2118,7 @@ paths:
         todavía no abrió la votación no hay configuración y responde `404 CONFIG_NOT_FOUND`.
       parameters:
         - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/InvitationCode'
       responses:
         '200':
           description: Configuración aplicada
@@ -1950,6 +2187,7 @@ paths:
         `participation` se reemplaza al abrir la votación.
       parameters:
         - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/InvitationCode'
       requestBody:
         required: true
         content:
@@ -2069,6 +2307,7 @@ paths:
         hoy siempre responde `ASSIGNMENTS_EXIST`.
       parameters:
         - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/InvitationCode'
       responses:
         '201':
           description: Asignaciones generadas
@@ -2139,6 +2378,7 @@ paths:
         conflictos declaró el evaluador y su tope (`conflicts_declared`, `conflict_limit`).
       parameters:
         - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/InvitationCode'
         - $ref: '#/components/parameters/ParticipantId'
       responses:
         '200':
@@ -2212,6 +2452,7 @@ paths:
         Respuesta plana, sin envelope `data` ni `code`.
       parameters:
         - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/InvitationCode'
         - $ref: '#/components/parameters/ParticipantId'
       requestBody:
         required: true
@@ -2301,6 +2542,7 @@ paths:
         encima del tope, y una asignación que vuelva a incluir la propuesta del conflicto (GAR-28).
       parameters:
         - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/InvitationCode'
         - $ref: '#/components/parameters/ParticipantId'
       requestBody:
         required: true
@@ -2476,11 +2718,15 @@ paths:
   /api/v1/events/{event_id}/distributed-results:
     get:
       operationId: getResults
-      x-requirements: [RES-05, RES-02, RES-04, 656-AC-01]
-      x-origin: '#656'
+      x-requirements: [RES-05, RES-02, RES-04, 656-AC-01, EVE-16]
+      x-origin: '#156'
       tags: [vote]
       summary: Resultados de la votación distribuida (solo lectura)
       description: |
+        Los resultados de un evento privado los ve solo quien tiene acceso a él (RES-05, DEC-56):
+        con el código de invitación vigente (`X-Invitation-Code`), sin sesión, o por la sesión;
+        para el resto responde `404`, como un evento inexistente.
+
         Devuelve el ranking ajustado por el sistema de incentivos (`adjusted_ranking`), que es
         **el ranking oficial** (DEC-02), y, solo al autor del evento y a los admins, el ranking
         global (`global_ranking`, por puntaje MBC) (DEC-29). Lo que se ve depende de quién pide
@@ -2518,6 +2764,7 @@ paths:
       security: []
       parameters:
         - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/InvitationCode'
         - name: include_metrics
           in: query
           schema: { type: string, enum: ['true'] }
@@ -2588,6 +2835,7 @@ paths:
         por otros no tiene Q y no aparece (RES-03).
       parameters:
         - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/InvitationCode'
         - name: include_metrics
           in: query
           schema: { type: string, enum: ['true'] }
@@ -2640,6 +2888,7 @@ paths:
         cuántos y con qué motivo, **sin quién los declaró**.
       parameters:
         - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/InvitationCode'
       responses:
         '200':
           description: Estadísticas
@@ -2713,6 +2962,7 @@ paths:
         de pendientes; no depende de que la inserción de notificaciones funcione.
       parameters:
         - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/InvitationCode'
       requestBody:
         required: true
         content:
@@ -2933,6 +3183,22 @@ components:
       in: path
       required: true
       schema: { type: string, format: uuid }
+    InvitationCode:
+      name: X-Invitation-Code
+      in: header
+      required: false
+      schema: { type: string }
+      description: |
+        Código de invitación de un evento privado (EVE-16), el que trae su enlace de invitación
+        (`/events/{id}#invite={código}` en la web). Con el código vigente, un evento privado se
+        comporta como uno público; sin él, el acceso se decide por la sesión (autor, `admin`,
+        inscrito o cuenta con su email verificado en la lista de invitados). Va en un header y no
+        en la URL, para que no quede en los registros de acceso.
+    InvitationId:
+      name: invitation_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
 
   responses:
     MiddlewareUnauthorized:
@@ -3070,6 +3336,7 @@ components:
         is_cancelled: { type: boolean }
         is_paused: { type: boolean }
         cover_color: { $ref: '#/components/schemas/CoverColor' }
+        visibility: { $ref: '#/components/schemas/Visibility' }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
 
@@ -3082,6 +3349,33 @@ components:
               type: string
               description: Si el evento no define organizador, cae al nombre del autor
             attachment_count: { type: integer }
+            invitation_code:
+              type: string
+              description: 'Solo al autor y a los `admin` de un evento privado: el código de su enlace de invitación (EVE-16)'
+
+    Visibility:
+      type: string
+      enum: [public, private]
+      default: public
+      description: 'Visibilidad del evento: se elige al crearlo y no cambia (EVE-01, DEC-55)'
+
+    Invitation:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string, format: email, description: 'En minúsculas · dato personal' }
+        invited_at: { type: string, format: date-time }
+        notified: { type: boolean, description: 'Si se le envió el email de invitación (NOT-13)' }
+        notified_at: { type: string, format: date-time, nullable: true }
+
+    InvitationList:
+      type: object
+      properties:
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/Invitation' }
+        max: { type: integer, description: 'Máximo de invitados por evento (`MAX_EVENT_INVITATIONS`)' }
+        visibility: { $ref: '#/components/schemas/Visibility' }
 
     VotingConfiguration:
       type: object

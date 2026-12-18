@@ -283,8 +283,13 @@ func countRegistered(tx *gorm.DB, eventID uuid.UUID) (int, error) {
 // (*RegistrationStageError) and not paused (ErrEventPausedOnRegistration), that the account is not
 // registered (ErrAlreadyRegistered) and that there is a free place (*CapacityReachedError), and
 // inserts the registration in the same transaction. Two of those operations on the same event wait
-// for each other, and the second decides with what the first saved.
-func (r *PostgresEventRepository) RegisterParticipant(eventID, userID string) error {
+// for each other, and the second decides with what the first saved. In a private event it also
+// checks there, after the pause and before the previous registration, that the account brings the
+// current invitation code or has its verified email in the list (ErrNoPrivateAccess): a code
+// regenerated or an email removed while it registers stops it (INV-17, GAR-30). Being registered
+// already counts as access, so that case answers ErrAlreadyRegistered next, except for an admin,
+// who reaches the event as an admin and registers only with an invitation (INS-E24).
+func (r *PostgresEventRepository) RegisterParticipant(eventID, userID string, access RegistrationAccess) error {
 	eventUUID, err := uuid.Parse(eventID)
 	if err != nil {
 		return errors.New("invalid event ID format")
@@ -308,6 +313,19 @@ func (r *PostgresEventRepository) RegisterParticipant(eventID, userID string) er
 		}
 		if paused {
 			return ErrEventPausedOnRegistration
+		}
+		var locked event.Event
+		if err := tx.Select("id", "visibility", "invitation_code").First(&locked, "id = ?", eventUUID).Error; err != nil {
+			return fmt.Errorf("read visibility: %w", err)
+		}
+		if locked.IsPrivate() && !locked.InvitationCodeMatches(access.InvitationCode) {
+			own, err := privateAccessIn(tx, eventUUID, userUUID)
+			if err != nil {
+				return err
+			}
+			if !own.Invited && (access.Admin || !own.Registered) {
+				return ErrNoPrivateAccess
+			}
 		}
 		var registered bool
 		if err := tx.Raw(`SELECT EXISTS (SELECT 1 FROM event_participants WHERE event_id = ? AND user_id = ?)`,
@@ -334,7 +352,7 @@ func (r *PostgresEventRepository) RegisterParticipant(eventID, userID string) er
 	if err != nil {
 		var full *CapacityReachedError
 		var stage *RegistrationStageError
-		if errors.Is(err, ErrAlreadyRegistered) || errors.Is(err, ErrEventPausedOnRegistration) ||
+		if errors.Is(err, ErrAlreadyRegistered) || errors.Is(err, ErrEventPausedOnRegistration) || errors.Is(err, ErrNoPrivateAccess) ||
 			errors.As(err, &full) || errors.As(err, &stage) {
 			r.log.Warn("registration refused under the event lock", "event_id", eventID, "user_id", userID, "reason", err)
 		} else {

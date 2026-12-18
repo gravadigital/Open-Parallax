@@ -38,7 +38,11 @@ type EventHandler struct {
 	voteHandler *DistributedVoteHandler
 	// notifier emits in-app notifications, best effort (DEC-T08); may be nil.
 	notifier *notification.Service
-	config   *config.Config
+	// invitations keeps the invitation code and invitees of private events (#156); set with
+	// SetInvitations.
+	invitations postgres.InvitationRepository
+	sends       invitationSends
+	config      *config.Config
 	log      *log.Logger
 }
 
@@ -239,6 +243,7 @@ type CreateEventRequest struct {
 	AuthorID        string  `json:"author_id"`        // Optional: if provided, use this as author_id
 	MaxParticipants *int    `json:"max_participants"` // Optional: if provided, use this limit (default: 20)
 	CoverColor      *string `json:"cover_color"`      // Optional: one of the cover palette (default: lavender)
+	Visibility      string  `json:"visibility"`       // Optional: public (default) or private; never changes (EVE-01, DEC-55)
 }
 
 // CreateEvent handles POST /api/events
@@ -264,6 +269,16 @@ func (h *EventHandler) CreateEvent(c *gin.Context) {
 			"error":   "Invalid request payload",
 			"code":    "INVALID_PAYLOAD",
 			"details": err.Error(),
+		})
+		return
+	}
+
+	visibility, validVisibility := event.VisibilityFromString(req.Visibility)
+	if !validVisibility {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"error":   "Invalid request payload",
+			"code":    "INVALID_PAYLOAD",
+			"details": "visibility must be public or private",
 		})
 		return
 	}
@@ -411,6 +426,29 @@ func (h *EventHandler) CreateEvent(c *gin.Context) {
 		newEvent.CoverColor = color
 	}
 
+	// A private event is born with its invitation link (EVE-01, EVE-16).
+	if visibility == event.VisibilityPrivate {
+		if h.invitations == nil {
+			h.log.Error("private event requested without the invitations configured")
+			c.JSON(http.StatusInternalServerError, gin.H{
+				"error": "Failed to create event",
+				"code":  "DB_CREATE_ERROR",
+			})
+			return
+		}
+		code, err := event.NewInvitationCode()
+		if err != nil {
+			h.log.Error("failed to generate the invitation code", "error", err)
+			c.JSON(http.StatusInternalServerError, gin.H{
+				"error": "Failed to create event",
+				"code":  "DB_CREATE_ERROR",
+			})
+			return
+		}
+		newEvent.Visibility = event.VisibilityPrivate
+		newEvent.InvitationCode = &code
+	}
+
 	// Validate the event domain entity
 	if err := newEvent.Validate(); err != nil {
 		h.log.Error("event validation failed", "error", err)
@@ -441,7 +479,8 @@ func (h *EventHandler) CreateEvent(c *gin.Context) {
 	h.log.Info("event created successfully", "event_id", newEvent.ID, "event_name", newEvent.Name, "author_id", authorID)
 
 	c.JSON(http.StatusCreated, gin.H{
-		"event": gin.H{
+		"event": withInvitationCode(c, newEvent, gin.H{
+			"visibility":       string(newEvent.Visibility),
 			"id":               newEvent.ID.String(),
 			"name":             newEvent.Name,
 			"description":      newEvent.Description,
@@ -454,7 +493,7 @@ func (h *EventHandler) CreateEvent(c *gin.Context) {
 			"stage":            newEvent.Stage.String(),
 			"author_id":        newEvent.AuthorID.String(),
 			"created_at":       newEvent.CreatedAt,
-		},
+		}),
 		"message": "Event created successfully",
 		"code":    "EVENT_CREATED",
 	})
@@ -652,6 +691,10 @@ func (h *EventHandler) UpdateEventStage(c *gin.Context) {
 
 	// Only a stage change that was saved reaches the participants (NOT-01, GAR-17).
 	h.announceStageChange(updatedEvent, req.EstimatedEndDate, voting, results)
+	// Opening the registration invites the list of a private event (NOT-13, DEC-57).
+	if previousStage == event.StageCreation {
+		h.sendPendingInvitations(updatedEvent)
+	}
 
 	response := gin.H{
 		"data": gin.H{
@@ -1162,6 +1205,28 @@ func (h *EventHandler) RegisterParticipant(c *gin.Context) {
 		return
 	}
 
+	// An admin sees every private event but registers only as anyone else: with the current
+	// invitation code or with their verified email in the list, checked after the author and before
+	// the previous registration (INS-E24, INV-17, DEC-60). Anyone else who got this far already
+	// reaches the event by themselves (EVE-E22).
+	isAdmin := false
+	if role, err := auth.GetUserRoleFromContext(c); err == nil && role == participant.RoleAdmin {
+		isAdmin = true
+	}
+	if eventObj.IsPrivate() && isAdmin {
+		if invited, err := h.ownPrivateAccess(c, eventObj, existingUser.ID); err != nil {
+			h.log.Error("failed to read the access to a private event", "event_id", eventID, "error", err)
+			c.JSON(http.StatusInternalServerError, gin.H{
+				"error": "Failed to verify the access to the event",
+				"code":  "PARTICIPANT_CHECK_ERROR",
+			})
+			return
+		} else if !invited {
+			h.respondNoPrivateAccess(c, eventID)
+			return
+		}
+	}
+
 	// Check if participant is already registered for this event
 	participantEvents, err := h.eventRepo.GetByParticipant(existingUser.ID.String())
 	if err == nil && len(participantEvents) > 0 {
@@ -1212,7 +1277,8 @@ func (h *EventHandler) RegisterParticipant(c *gin.Context) {
 	// registration and the capacity checked again there, in the same order: a registration, a
 	// capacity edit, a pause or a stage change committed since the checks above is taken into
 	// account (GAR-12, GAR-25).
-	err = h.eventRepo.RegisterParticipant(eventID, existingUser.ID.String())
+	err = h.eventRepo.RegisterParticipant(eventID, existingUser.ID.String(),
+		postgres.RegistrationAccess{InvitationCode: auth.InvitationCodeOf(c), Admin: isAdmin})
 	var full *postgres.CapacityReachedError
 	var moved *postgres.RegistrationStageError
 	switch {
@@ -1230,6 +1296,9 @@ func (h *EventHandler) RegisterParticipant(c *gin.Context) {
 			"error": "This event is currently paused. Registration is not available.",
 			"code":  "EVENT_PAUSED",
 		})
+		return
+	case errors.Is(err, postgres.ErrNoPrivateAccess):
+		h.respondNoPrivateAccess(c, eventID)
 		return
 	case errors.Is(err, postgres.ErrAlreadyRegistered):
 		h.log.Warn("duplicate registration attempt", "event_id", eventID, "user_id", existingUser.ID.String())
@@ -1274,6 +1343,35 @@ func (h *EventHandler) RegisterParticipant(c *gin.Context) {
 		"message": "Participant registered successfully",
 		"code":    "PARTICIPANT_REGISTERED",
 	})
+}
+
+// ownPrivateAccess reports whether an admin brings an invitation of their own to the private event:
+// its current invitation code, or their verified email in the list. Being registered does not count
+// (INS-E24).
+func (h *EventHandler) ownPrivateAccess(c *gin.Context, evt *event.Event, userID uuid.UUID) (bool, error) {
+	if evt.InvitationCodeMatches(auth.InvitationCodeOf(c)) {
+		return true, nil
+	}
+	if h.invitations == nil {
+		return false, nil
+	}
+	access, err := h.invitations.PrivateEventAccess(evt.ID, userID)
+	return access.Invited, err
+}
+
+// respondNoPrivateAccess answers a registration in a private event without access of one's own: an
+// admin, who sees the event, gets 403 NOT_INVITED (INS-E24); anyone else, for whom the event no
+// longer exists (a code regenerated or an email removed while registering), 404 (EVE-E22, GAR-30).
+func (h *EventHandler) respondNoPrivateAccess(c *gin.Context, eventID string) {
+	h.log.Warn("registration without access to a private event", "event_id", eventID)
+	if role, err := auth.GetUserRoleFromContext(c); err == nil && role == participant.RoleAdmin {
+		c.JSON(http.StatusForbidden, gin.H{
+			"error": "Only an invited account registers in a private event",
+			"code":  "NOT_INVITED",
+		})
+		return
+	}
+	respondEventNotFound(c)
 }
 
 // respondCapacityReached answers 400 MAX_PARTICIPANTS_REACHED with the count and the capacity (INS-E6).
@@ -1404,11 +1502,12 @@ func (h *EventHandler) GetAllEvents(c *gin.Context) {
 		return
 	}
 
-	// Events in creation are never listed, not even to their author.
+	// Events in creation and private events are never listed, not even to their author or an
+	// admin; nor counted by stage (EXP-01).
 	q := strings.TrimSpace(c.Query("q"))
 	visible := make([]*event.Event, 0, len(events))
 	for _, evt := range events {
-		if evt.Stage != event.StageCreation && matchesQuery(evt, q) {
+		if evt.Stage != event.StageCreation && !evt.IsPrivate() && matchesQuery(evt, q) {
 			visible = append(visible, evt)
 		}
 	}
@@ -1478,6 +1577,7 @@ func (h *EventHandler) GetAllEvents(c *gin.Context) {
 			"is_cancelled":                     evt.IsCancelled,
 			"is_paused":                        evt.IsPaused,
 			"cover_color":                      string(evt.CoverColor),
+			"visibility":                       string(evt.Visibility),
 			"created_at":                       evt.CreatedAt,
 			"updated_at":                       evt.UpdatedAt,
 		}
@@ -1571,7 +1671,7 @@ func (h *EventHandler) GetEvent(c *gin.Context) {
 	includeStats := c.Query("include_stats") == "true"
 
 	detail, participantCount := h.buildEventDetail(eventObj)
-	response := gin.H{"data": detail}
+	response := gin.H{"data": withInvitationCode(c, eventObj, detail)}
 
 	if includeStats {
 		response["statistics"] = gin.H{
@@ -1634,6 +1734,7 @@ func (h *EventHandler) buildEventDetail(evt *event.Event) (gin.H, int) {
 		"is_cancelled":                     evt.IsCancelled,
 		"is_paused":                        evt.IsPaused,
 		"cover_color":                      string(evt.CoverColor),
+		"visibility":                       string(evt.Visibility),
 		"created_at":                       evt.CreatedAt,
 		"updated_at":                       evt.UpdatedAt,
 	}, len(participantIDs)
@@ -1648,6 +1749,8 @@ type UpdateEventRequest struct {
 	Organizer       *string `json:"organizer"`
 	MaxParticipants *int    `json:"max_participants"`
 	CoverColor      *string `json:"cover_color"`
+	// Visibility is never edited (EVE-E25, DEC-55): it is read only to refuse it.
+	Visibility *string `json:"visibility"`
 }
 
 // editsEventData reports whether the request changes any field other than the cover color.
@@ -1737,6 +1840,15 @@ func (h *EventHandler) UpdateEvent(c *gin.Context) {
 			"error":   "Invalid request payload",
 			"code":    "INVALID_PAYLOAD",
 			"details": err.Error(),
+		})
+		return
+	}
+	if req.Visibility != nil {
+		h.log.Warn("attempt to edit the visibility of an event", "event_id", eventID)
+		c.JSON(http.StatusBadRequest, gin.H{
+			"error":   "The visibility of an event cannot be changed",
+			"code":    "VISIBILITY_NOT_EDITABLE",
+			"details": "visibility is chosen when the event is created and never changes",
 		})
 		return
 	}
@@ -1854,7 +1966,7 @@ func (h *EventHandler) UpdateEvent(c *gin.Context) {
 	detail, _ := h.buildEventDetail(updatedEvent)
 	h.log.Info("event updated", "event_id", eventID)
 	c.JSON(http.StatusOK, gin.H{
-		"data":    detail,
+		"data":    withInvitationCode(c, updatedEvent, detail),
 		"message": "Event updated successfully",
 		"code":    "EVENT_UPDATED",
 	})

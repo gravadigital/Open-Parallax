@@ -28,6 +28,8 @@ import type { AssignmentStatus, NextStepState } from '../../domain/eventDetail';
 import { currentDeadline, endOfDay } from '../../domain';
 import type { FileRejection } from '../../domain/files';
 import { loginPathFor } from '../../domain/redirect';
+import { isPrivateEvent } from '../../domain/invitations';
+import { storeInvitationCode, useInvitationCode } from '../../hooks/useInvitationCode';
 import { STAGE_ORDER, stageNameKey } from '../../domain/stages';
 import { scopedMessageKeyForError, useT } from '../../i18n';
 import { useRankingVote } from './useRankingVote';
@@ -56,6 +58,7 @@ const REGISTER_ERROR_CODES = [
   'EVENT_PAUSED',
   'INVALID_REGISTRATION_STAGE',
   'ALREADY_REGISTERED',
+  'NOT_INVITED',
 ] as const;
 
 const UPLOAD_ERROR_CODES = [
@@ -97,6 +100,11 @@ const EventDetailPage: React.FC = () => {
   const { user, loading: authLoading, joinEvent } = useAuth();
   const navigate = useNavigate();
   const userId = user?.id ?? null;
+
+  // The code of the invitation link (`#invite=…`, or the one kept in this tab for the event) goes
+  // with the page's requests to the api (EXP-09, INS-02).
+  const invitationCode = useInvitationCode(eventId);
+
 
   const [loadStatus, setLoadStatus] = React.useState<LoadStatus>('loading');
   const [event, setEvent] = React.useState<Event | null>(null);
@@ -148,7 +156,7 @@ const EventDetailPage: React.FC = () => {
       const request = ++requestRef.current;
       if (!silent) setLoadStatus('loading');
       try {
-        const loaded = await EventService.getEventById(eventId);
+        const loaded = await EventService.getEventById(eventId, invitationCode);
         if (request !== requestRef.current) return;
         // Un evento en Creación no existe para quien no es su autor (el autor ya fue redirigido).
         if (!loaded || (loaded.stage === 'creation' && loaded.creator_id !== userId)) {
@@ -196,7 +204,7 @@ const EventDetailPage: React.FC = () => {
         setLoadStatus(notFound ? 'notFound' : 'error');
       }
     },
-    [eventId, userId]
+    [eventId, userId, invitationCode]
   );
 
   React.useEffect(() => {
@@ -309,6 +317,9 @@ const EventDetailPage: React.FC = () => {
   const handleRegister = async (): Promise<void> => {
     if (!event) return;
     if (!user) {
+      // `next` never carries the code: it stays in this tab's storage (already kept by
+      // `useInvitationCode`) and the page sends it again on its return (INS-02).
+      if (invitationCode) storeInvitationCode(event.id, invitationCode);
       navigate(loginPathFor(`/events/${event.id}`));
       return;
     }
@@ -317,13 +328,18 @@ const EventDetailPage: React.FC = () => {
     setNeedsVerification(false);
     setRegistering(true);
     try {
-      await EventService.registerForEvent(event.id);
+      await EventService.registerForEvent(event.id, invitationCode);
       joinEvent(event.id);
       await loadAll(true);
     } catch (err) {
       const code = getErrorCode(err);
       if (code === 'EMAIL_NOT_VERIFIED') {
         setNeedsVerification(true);
+        return;
+      }
+      if (code === 'EVENT_NOT_FOUND') {
+        // The invitation link was regenerated meanwhile: the event no longer exists for this account.
+        setLoadStatus('notFound');
         return;
       }
       setActionError(scopedMessageKeyForError(err, REGISTER_ERROR_CODES, 'eventDetail.errors.register'));
@@ -424,7 +440,12 @@ const EventDetailPage: React.FC = () => {
     );
   }
 
-  if (loadStatus === 'notFound') return <NotFoundPage />;
+  if (loadStatus === 'notFound') {
+    // Without a session the event may be private: it offers to sign in and come back here (EXP-10).
+    // `next` is the common link: the invitation code, if any, stays stored in this tab.
+    const loginPath = !userId && eventId ? loginPathFor(`/events/${eventId}`) : undefined;
+    return <NotFoundPage loginPath={loginPath} />;
+  }
 
   if (loadStatus === 'error' || !event) {
     return (
@@ -444,6 +465,10 @@ const EventDetailPage: React.FC = () => {
   if (userId && event.creator_id === userId) {
     return <Navigate to={`/events/${event.id}/manage`} replace />;
   }
+
+  const isPrivate = isPrivateEvent(event);
+  // In a private event only its author and the admins share it, with the invitation link (EXP-09).
+  const canShare = !isPrivate || Boolean(event.invitation_code);
 
   const assignmentStatus: AssignmentStatus =
     assignment === undefined ? null : assignment === null ? 'none' : ranking.completed ? 'completed' : 'pending';
@@ -696,7 +721,12 @@ const EventDetailPage: React.FC = () => {
                 />
               </section>
             )}
-            <EventResults eventId={event.id} currentUserId={userId} onLoaded={setResults} />
+            <EventResults
+              eventId={event.id}
+              currentUserId={userId}
+              invitationCode={invitationCode}
+              onLoaded={setResults}
+            />
           </>
         );
     }
@@ -725,15 +755,20 @@ const EventDetailPage: React.FC = () => {
         back={{ label: t('eventDetail.back'), to: '/events' }}
         coverColor={event.cover_color}
         pills={
-          <StatusPill tone={pill.tone}>{t(pill.key, pill.params)}</StatusPill>
+          <>
+            <StatusPill tone={pill.tone}>{t(pill.key, pill.params)}</StatusPill>
+            {isPrivate && <StatusPill tone="neutral">{t('events.private')}</StatusPill>}
+          </>
         }
         title={event.title}
         meta={meta}
         actions={
           <div className="edp-hero-actions">
-            <Button variant="secondary" iconStart={<ShareIcon />} onClick={() => setShareOpen(true)}>
-              {t('eventDetail.share')}
-            </Button>
+            {canShare && (
+              <Button variant="secondary" iconStart={<ShareIcon />} onClick={() => setShareOpen(true)}>
+                {t('eventDetail.share')}
+              </Button>
+            )}
             {countdown}
           </div>
         }
@@ -810,13 +845,16 @@ const EventDetailPage: React.FC = () => {
           setConflictError(null);
         }}
       />
-      <ShareDialog
-        open={shareOpen}
-        eventId={event.id}
-        eventName={event.title}
-        stage={event.stage}
-        onClose={() => setShareOpen(false)}
-      />
+      {canShare && (
+        <ShareDialog
+          open={shareOpen}
+          eventId={event.id}
+          eventName={event.title}
+          stage={event.stage}
+          invitationCode={isPrivate ? event.invitation_code : undefined}
+          onClose={() => setShareOpen(false)}
+        />
+      )}
     </div>
   );
 };

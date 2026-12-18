@@ -250,6 +250,12 @@ func GetMigrations() []Migration {
 			Up:   migration037Up,
 			Down: migration037Down,
 		},
+		{
+			ID:   "038",
+			Name: "private_events",
+			Up:   migration038Up,
+			Down: migration038Down,
+		},
 	}
 }
 

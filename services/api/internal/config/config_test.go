@@ -25,6 +25,7 @@ func validConfig() *Config {
 	cfg.AccessLimits.LoginPerMinute = 10
 	cfg.AccessLimits.RegistrationPerMinute = 5
 	cfg.AccessLimits.PasswordRecoveryPerMinute = 3
+	cfg.Invitations.MaxPerEvent = 200
 	return cfg
 }
 
@@ -129,5 +130,28 @@ func TestAccessLimits(t *testing.T) {
 				assert.Contains(t, err.Error(), name)
 			}
 		}
+	})
+}
+
+func TestMaxEventInvitations(t *testing.T) {
+	t.Run("[INV-18] the maximum of invitees per event defaults to 200 and is read from the environment", func(t *testing.T) {
+		t.Setenv("MAX_EVENT_INVITATIONS", "")
+		assert.Equal(t, 200, Load().Invitations.MaxPerEvent)
+		t.Setenv("MAX_EVENT_INVITATIONS", "5")
+		assert.Equal(t, 5, Load().Invitations.MaxPerEvent)
+	})
+
+	t.Run("the api does not start with a maximum that is not greater than 0", func(t *testing.T) {
+		cfg := validConfig()
+		cfg.Invitations.MaxPerEvent = 0
+		err := cfg.Validate()
+		if assert.Error(t, err) {
+			assert.Contains(t, err.Error(), "MAX_EVENT_INVITATIONS")
+		}
+	})
+
+	t.Run("[EVE-16] the browser may send the invitation code header to the api by default", func(t *testing.T) {
+		t.Setenv("CORS_ALLOW_HEADERS", "")
+		assert.Contains(t, Load().CORS.AllowHeaders, "X-Invitation-Code")
 	})
 }

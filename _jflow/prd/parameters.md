@@ -9,3 +9,4 @@
 | límite de intentos de inicio de sesión | 10 por minuto por cliente | `LOGIN_RATE_LIMIT_PER_MINUTE=10` | #650 |
 | límite de intentos de registro | 5 por minuto por cliente | `REGISTRATION_RATE_LIMIT_PER_MINUTE=5` | #650 |
 | límite de intentos de recuperación | 3 por minuto por cliente | `PASSWORD_RECOVERY_RATE_LIMIT_PER_MINUTE=3` | #650 |
+| máximo de invitados por evento | 200 emails | `MAX_EVENT_INVITATIONS=200` | #156 |

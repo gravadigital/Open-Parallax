@@ -18,3 +18,7 @@
 | Cierre estimado | Fecha que el autor anuncia para el fin de Participación o de Votación; solo se pospone y no cierra la etapa por sí sola | initial |
 | Conflicto de interés | Motivo institucional o personal por el que un evaluador no debe evaluar una propuesta de su asignación; al declararlo, la propuesta se reemplaza por otra | #657 |
 | Email verificado | El de una cuenta cuyo dueño probó que lo recibe: con el enlace de verificación, con Google o con el enlace de recuperación. Hace falta para inscribirse | #639 |
+| Evento privado | Evento al que se entra solo por invitación: con su enlace de invitación o con una cuenta cuyo email verificado está en su lista de invitados. No aparece en la lista pública | #156 |
+| Enlace de invitación | Enlace de un evento privado con un código secreto: quien lo abre ve el evento y puede inscribirse. El autor lo regenera y el anterior deja de valer | #156 |
+| Lista de invitados | Emails a los que el autor invita a un evento privado; cada uno recibe un email y, con una cuenta de ese email verificado, entra al evento | #156 |
+| Evento oculto | Un evento en Creación, o uno privado, para quien no tiene acceso a él: responde como uno inexistente | #156 |

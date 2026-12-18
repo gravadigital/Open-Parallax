@@ -5,7 +5,7 @@ surfaces: [Web]
 covers: Inscribirse en un evento, subir, reemplazar y eliminar la propuesta, y ver y descargar las propuestas
 entities: [Inscripción, Propuesta, Usuario]
 last_requirement: INS-13
-last_failure: INS-E23
+last_failure: INS-E24
 ---
 
 # INS — Inscripción y propuestas
@@ -15,8 +15,8 @@ last_failure: INS-E23
 | ID | Requirement | Actor | Origin |
 |---|---|---|---|
 | INS-01 | Un usuario con sesión se inscribe en un evento en Participación: queda inscrita la cuenta de la sesión; la inscripción nunca crea una cuenta ni usa un nombre o un email enviados en el pedido. La respuesta devuelve el identificador, el nombre y el email de esa cuenta | U-02 | #639 |
-| INS-02 | En la web, inscribirse pide sesión: sin ella, «Participar» lleva a iniciar sesión y después vuelve al evento | U-02 | #639 |
-| INS-03 | No se inscribe con el evento pausado, con el cupo completo, al autor, a quien ya está inscrito ni a una cuenta sin el email verificado. La etapa y la pausa se controlan antes de leer la cuenta; el autor, la inscripción previa, la verificación y el cupo, después. Al guardar, con la fila del evento bloqueada, se vuelven a controlar la etapa, la pausa, la inscripción previa y el cupo, en ese orden (GAR-12, GAR-25) | — | #752 |
+| INS-02 | En la web, inscribirse pide sesión: sin ella, «Participar» lleva a iniciar sesión y después vuelve al evento, con el mismo enlace de invitación si se entró por él | U-02 | #156 |
+| INS-03 | No se inscribe con el evento pausado, con el cupo completo, al autor, a quien ya está inscrito ni a una cuenta sin el email verificado; en un evento privado, tampoco a quien no tiene acceso (EVE-E22). La etapa y la pausa se controlan antes de leer la cuenta; el autor, la inscripción previa, la verificación y el cupo, después. Al guardar, con la fila del evento bloqueada, se vuelven a controlar la etapa, la pausa, el acceso a un evento privado, la inscripción previa y el cupo, en ese orden (GAR-12, GAR-25, GAR-30) | — | #156 |
 | INS-04 | El autor del evento y los administradores listan los inscritos de un evento, sin el autor, con identificador, nombre, email, rol en el evento (siempre participante), la fecha en que se inscribió en el evento y la fecha de alta de la cuenta; la tabla de gestión del evento muestra la de inscripción; un evento en Creación ajeno no existe | U-03 | #749 |
 | INS-05 | Un inscrito sube su propuesta durante Participación, con el evento sin pausar: un archivo de hasta **tamaño máximo de propuesta**, de tipo JPG, PNG, GIF, WebP, PDF, TXT, DOC o DOCX, con un nombre de hasta 255 caracteres sin contar los espacios de los extremos, que se quitan (los espacios en blanco de Unicode, los mismos en la web y en la api), y una descripción opcional de hasta 1000 bytes (una letra con tilde cuenta dos), sin espacios en los extremos. El nombre sin esos espacios es el que se guarda, se devuelve, se lista y se usa al descargar. Tiene a lo sumo una por evento (INV-13). El autor no sube | U-02 | #742 |
 | INS-07 | El dueño elimina su propuesta durante Participación, también con el evento pausado; la web la reemplaza eliminándola y subiendo la nueva, y si la subida falla queda sin propuesta | U-02 | initial |
@@ -53,3 +53,4 @@ last_failure: INS-E23
 | INS-E21 | Se inscribe sin sesión, o con una sesión inválida, vencida o anterior al último cambio de credencial | `401 UNAUTHORIZED`; no se crea ninguna cuenta ni se inscribe a nadie | #639 |
 | INS-E22 | La cuenta de la sesión no tiene el email verificado | `403 EMAIL_NOT_VERIFIED`; no se inscribe. La web muestra INS-10 | #639 |
 | INS-E23 | Lista los inscritos de un evento quien no es su autor ni administrador | `403 FORBIDDEN` | #639 |
+| INS-E24 | Un administrador se inscribe en un evento privado sin traer el código de invitación vigente y sin su email verificado en la lista de invitados (también si el autor regenera el código o quita su email mientras se inscribe). Se controla después del autor y antes de la inscripción previa, y otra vez al guardar | `403 NOT_INVITED`; no se inscribe | #156 |

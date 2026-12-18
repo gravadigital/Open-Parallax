@@ -36,12 +36,13 @@ No hay procesos programados, workers ni colas. Lo único que corre fuera del ped
 | Migraciones | api | Al arrancar | Aplica las migraciones pendientes (`schema_migrations`). Si una migración borra registros con archivo, borra después sus archivos del almacenamiento; el que no se puede borrar queda en el log (`file of a removed record could not be deleted`, con su clave) y la migración sigue | No existe; si fallan, la api no arranca |
 | Reparación de eventos sin resultados | api | Al arrancar, después de las migraciones | Busca los eventos en Resultados sin resultados guardados (quedaron así antes de #658): calcula y guarda sus resultados, o los devuelve a Votación, con su cierre estimado tal como estaba, si no tienen ningún ranking completo o el cálculo falla. No avisa a nadie. Cada evento queda en el log (`results calculated for an event in results without them` o `event in results without results moved back to voting`, con el evento y el motivo). Una vez reparados no encuentra nada que hacer | No existe; si falla, queda en el log (`failed to repair the events in results without results`) y la api arranca igual |
 | Envío de emails | api | Después de cada cambio de etapa, cancelación, pausa, cambio de cierre o recordatorio, y después de cada pedido de recuperación de contraseña | Manda los emails en segundo plano, sin reintento; si la api se reinicia, se pierden. Al pedir recuperar la contraseña, la api responde enseguida y en segundo plano busca la cuenta, guarda el enlace y manda el email, para que la respuesta tarde lo mismo exista o no la cuenta (DEC-31); si algo de eso falla, el usuario no se entera: solo queda en el log (`failed to look up the account of a password reset request`, `failed to save password reset token`, `failed to send password reset email`), y si la api se reinicia en ese momento, el pedido se pierde | No existe; los fallos quedan en el log |
+| Invitaciones a eventos privados | api | Al agregar emails a la lista de invitados de un evento privado en Participación, y al abrir la inscripción de uno con invitados (#156) | Manda en segundo plano el email de invitación a cada invitado que todavía no lo recibió, una sola vez por email y evento: lo marca como enviado antes de mandarlo y, si el envío falla, lo deja pendiente para la próxima vez que se agreguen emails. Con `EMAIL_ENABLED=false` no manda nada y quedan pendientes | No existe; los fallos quedan en el log («failed to send invitation email», «failed to claim the pending invitations») |
 | Limpieza de notificaciones | api | Cuando un usuario lista sus notificaciones | Borra las suyas de más de 90 días | No existe |
 
 ## Configuración
 
 Todo se configura con variables de entorno (ver `.env.example`). La api solo exige al arrancar `JWT_SECRET`, que
-los valores numéricos de email, verificación y límites de intentos sean mayores que 0 y que `TRUSTED_PROXIES` sea válido; la base y el almacenamiento fallan al conectarse si están mal, y el resto (email, Google)
+los valores numéricos de email, verificación, límites de intentos y `MAX_EVENT_INVITATIONS` sean mayores que 0 y que `TRUSTED_PROXIES` sea válido; la base y el almacenamiento fallan al conectarse si están mal, y el resto (email, Google)
 solo falla cuando se usa. Un número o booleano mal escrito toma su default sin avisar.
 
 | Variable | Servicio | Para qué | Default |
@@ -51,8 +52,9 @@ solo falla cuando se usa. Un número o booleano mal escrito toma su default sin 
 | `PORT` | api | Puerto HTTP | `8080` |
 | `GIN_MODE` | api | `release` en producción; `debug` agrega los logs de nivel debug y registra cada consulta SQL con sus marcadores, nunca con sus valores | `debug` (Compose: `release`) |
 | `FRONTEND_URL` | api | Base de los enlaces de los emails | `http://localhost:3000` |
-| `CORS_ALLOW_ORIGINS`, `CORS_ALLOW_METHODS`, `CORS_ALLOW_HEADERS` | api | CORS | `*`, los que usa la web |
+| `CORS_ALLOW_ORIGINS`, `CORS_ALLOW_METHODS`, `CORS_ALLOW_HEADERS` | api | CORS. Si se define `CORS_ALLOW_HEADERS`, tiene que incluir `X-Invitation-Code`: sin él, la web no puede abrir un evento privado con su enlace de invitación (#156) | `*`, los que usa la web (`Origin,Content-Length,Content-Type,Authorization,X-Invitation-Code`) |
 | `MAX_FILE_SIZE` | api | **Tamaño máximo de propuesta**, en bytes. Una subida que supera este tamaño más 64 KiB para el resto del formulario se corta sin recibir el resto (#648); un proxy inverso delante de la api tiene que admitir al menos ese tamaño de pedido | `10485760` (10 MB) |
+| `MAX_EVENT_INVITATIONS` | api | **Máximo de invitados por evento**: cuántos emails sin quitar puede tener la lista de invitados de un evento privado (#156) | `200` |
 | `STORAGE_PROVIDER` | api | `s3` o `local` | `local` (Compose: `s3`) |
 | `STORAGE_LOCAL_PATH` | api | Carpeta con `STORAGE_PROVIDER=local` | `./uploads` |
 | `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | api | El almacenamiento S3; el bucket tiene que existir | `http://localhost:3900`, `garage`, `openparallax`, vacío, vacío |
@@ -97,7 +99,7 @@ así que los umbrales son un punto de partida a ajustar con el uso.
 | Latencia | Percentil 95 de la duración de los pedidos, desde el proxy de entrada (la api no publica métricas) | Más de 2 s durante 10 minutos |
 | Proceso que no corrió | No aplica: no hay procesos programados | — |
 | Cola acumulada | No aplica: no hay colas | — |
-| Emails que fallan | Líneas «failed to send email to recipient», «failed to send email verification», «failed to send password reset email» o «failed to connect» del servicio de email en el log de la api. Sin email no se pueden crear cuentas con email y contraseña (DEC-19), y quien pide recuperar la contraseña no se entera de que el enlace no le llegó (ACC-E28) | Cualquiera |
+| Emails que fallan | Líneas «failed to send email to recipient», «failed to send email verification», «failed to send invitation email», «failed to send password reset email» o «failed to connect» del servicio de email en el log de la api. Sin email no se pueden crear cuentas con email y contraseña (DEC-19), y quien pide recuperar la contraseña no se entera de que el enlace no le llegó (ACC-E28) | Cualquiera |
 | Recuperaciones que no se procesan | Líneas «failed to look up the account of a password reset request», «failed to generate password reset token» o «failed to save password reset token» en el log de la api: la respuesta ya fue la de siempre, así que quien pidió el enlace no se entera de que no se generó (ACC-E28) | Cualquiera |
 
 ## Secretos del CI
@@ -167,5 +169,8 @@ El despliegue a servidores vive en otro repositorio. Lo que necesita una instala
   reemplazo). No cambia ningún dato: los eventos en Votación al desplegar siguen con sus asignaciones
   y sus evaluadores pueden declarar conflictos desde ese momento. Para ver los conflictos de un evento:
   `SELECT attachment_id, reason, replacement_attachment_id, declared_at FROM conflict_declarations WHERE event_id = '<evento>';`
+- La migración 038 (#156) agrega los eventos privados: todos los eventos existentes quedan públicos,
+  sin código de invitación, y se listan y se comportan como antes. Si `CORS_ALLOW_HEADERS` está
+  definida, sumarle `X-Invitation-Code`.
 - El primer usuario se crea desde la web («Crear cuenta»). El rol admin se asigna escribiendo
   `users.role` en la base; es el único rol global además de `participant`.

@@ -2,10 +2,10 @@
 prefix: EVE
 name: Organización de eventos
 surfaces: [Web]
-covers: Crear un evento, editarlo, avanzarlo por sus etapas, posponer sus cierres, pausarlo, cancelarlo y recordar a los pendientes
-entities: [Evento, Inscripción]
-last_requirement: EVE-15
-last_failure: EVE-E24
+covers: Crear un evento público o privado, editarlo, avanzarlo por sus etapas, posponer sus cierres, pausarlo, cancelarlo, recordar a los pendientes e invitar a uno privado
+entities: [Evento, Inscripción, Invitación]
+last_requirement: EVE-19
+last_failure: EVE-E28
 ---
 
 # EVE — Organización de eventos
@@ -14,8 +14,8 @@ last_failure: EVE-E24
 
 | ID | Requirement | Actor | Origin |
 |---|---|---|---|
-| EVE-01 | Un usuario con sesión crea un evento con nombre (3 a 200 caracteres), descripción (10 a 2000), organizador opcional, cupo (1 a 100, 20 por defecto) y color de portada (uno de 16, «lavender» por defecto); el evento nace en Creación y su autor queda registrado como creador | U-03 | initial |
-| EVE-02 | En la web, la creación es un asistente de tres pasos (identificación, cupo, revisión) que guarda un borrador en el navegador; al crear lleva a la gestión del evento con el aviso «Evento creado. Cuando esté listo, abre la inscripción.» | U-03 | initial |
+| EVE-01 | Un usuario con sesión crea un evento con nombre (3 a 200 caracteres), descripción (10 a 2000), organizador opcional, cupo (1 a 100, 20 por defecto), color de portada (uno de 16, «lavender» por defecto) y visibilidad (pública, por defecto, o privada), que no se cambia después; el evento nace en Creación y su autor queda registrado como creador; uno privado nace con su enlace de invitación | U-03 | #156 |
+| EVE-02 | En la web, la creación es un asistente de tres pasos (identificación, cupo, revisión) que guarda un borrador en el navegador; el primer paso pide además si el evento es público o privado, y la revisión lo muestra; al crear lleva a la gestión del evento con el aviso «Evento creado. Cuando esté listo, abre la inscripción.» | U-03 | #156 |
 | EVE-03 | El evento tiene fecha de inicio y de fin: el inicio es hoy (el día local del servidor) o después y la duración va de 1 a 365 días. La web no las pide: envía como inicio el día siguiente y como fin el posterior | — | initial |
 | EVE-04 | El nombre de un evento es único entre todos los eventos, también los que están en Creación y quien crea no puede ver (comparación exacta: distingue mayúsculas y espacios). Es la única señal aceptada de que un evento oculto existe | — | #654 |
 | EVE-05 | El autor edita nombre, descripción, organizador y cupo mientras el evento está en Creación o Participación, también con el evento pausado o cancelado, y el color de portada en cualquier etapa; el cupo no puede quedar por debajo de los inscritos | U-03 | initial |
@@ -28,7 +28,11 @@ last_failure: EVE-E24
 | EVE-12 | En la web, el autor gestiona el evento en una pantalla con las métricas (inscritos, propuestas, rankings enviados, cierre), la tabla de participantes (en Participación y Votación) con su email, su propuesta para descargar y si votó, y el paso siguiente de la etapa; otro usuario que entra ahí ve «No tienes permiso para gestionar este evento» | U-03 | initial |
 | EVE-13 | Un administrador hace por la api todo lo que hace el autor, en cualquier evento | U-04 | initial |
 | EVE-14 | En la web, avanzar de etapa, posponer el cierre y enviar recordatorios se deshabilitan con el evento pausado, con el aviso «El evento está pausado. Los participantes no pueden inscribirse, subir propuestas ni votar hasta que lo reanudes.»; el cierre se edita solo en Participación y Votación | — | initial |
-| EVE-15 | En la web, la gestión de un evento cancelado es un estado final: sin participantes, estadísticas, paso siguiente, recordatorios, compartir ni edición del cierre; editar solo cambia el color, con «El evento está cancelado: solo puedes cambiar el color de portada.» | — | initial |
+| EVE-15 | En la web, la gestión de un evento cancelado es un estado final: sin participantes, estadísticas, paso siguiente, recordatorios, compartir, invitaciones ni edición del cierre; editar solo cambia el color, con «El evento está cancelado: solo puedes cambiar el color de portada.» | — | #156 |
+| EVE-16 | Un evento privado tiene un enlace de invitación con un código secreto: quien lo abre, con o sin sesión, ve el evento y sus resultados como los de uno público y puede inscribirse con las reglas de INS-03. El autor y los administradores lo ven y lo copian en cualquier etapa | U-03 | #156 |
+| EVE-17 | El autor regenera el enlace de invitación en cualquier etapa: el anterior deja de dar acceso; los inscritos y las cuentas de la lista de invitados conservan el suyo. El enlace no vence | U-03 | #156 |
+| EVE-18 | El autor agrega emails a la lista de invitados de un evento privado, varios a la vez, y los quita, mientras el evento está en Creación o Participación (también pausado), hasta el **máximo de invitados por evento**; agregar uno que ya está no cambia nada. Una cuenta con su email verificado en la lista, sin distinguir mayúsculas, ve el evento y puede inscribirse. Quitar un email no le quita el acceso a quien ya se inscribió. La lista la ven solo el autor y los administradores | U-03 | #156 |
+| EVE-19 | En la web, la gestión de un evento privado muestra «Invitaciones»: el enlace de invitación para copiar, «Regenerar enlace» con una confirmación que avisa que el anterior deja de funcionar, y la lista de invitados, con si se les envió el aviso, para agregar emails y quitarlos en Creación y Participación | U-03 | #156 |
 
 ## Failure conditions
 
@@ -55,6 +59,10 @@ last_failure: EVE-E24
 | EVE-E19 | No hay pendientes a quienes recordar | `409 NO_PENDING_RECIPIENTS` | initial |
 | EVE-E20 | Quien no es el autor ni un administrador intenta gestionar un evento que puede ver | `403 FORBIDDEN` (`{error, message}`) | #654 |
 | EVE-E21 | El identificador del evento falta o no es válido. Se controla antes de buscar el evento (EVE-E22), del permiso y de la etapa; en las operaciones del propio inscrito, también el del participante (INS-E18) | `400 MISSING_EVENT_ID` o `INVALID_EVENT_ID` (al subir la propuesta, ver la asignación, enviar el ranking y guardar o ver el borrador, `INVALID_EVENT_ID` también si falta); en las operaciones de gestión, que controlan el permiso del autor, `400 BAD_REQUEST` (`{error, message}`), salvo para un administrador, que recibe el código de la operación | #715 |
-| EVE-E22 | El evento no existe, o está en Creación y quien llama no es su autor ni un administrador. Se controla antes que el permiso y que la etapa, en toda operación sobre el evento: uno oculto responde lo mismo que uno inexistente | `404 EVENT_NOT_FOUND` (en el borrador de voto, `404 ASSIGNMENT_NOT_FOUND`, VOT-E9); en las operaciones de gestión, un administrador recibe el código de la operación | #654 |
+| EVE-E22 | El evento no existe; está en Creación y quien llama no es su autor ni un administrador; o es privado y quien llama no es su autor, un administrador ni un inscrito, no trae el código de invitación vigente y su cuenta no tiene el email verificado en la lista de invitados. Se controla antes que el permiso y que la etapa, en toda operación sobre el evento: uno oculto responde lo mismo que uno inexistente | `404 EVENT_NOT_FOUND` (en el borrador de voto, `404 ASSIGNMENT_NOT_FOUND`, VOT-E9); en las operaciones de gestión, un administrador recibe el código de la operación | #156 |
 | EVE-E23 | Falla interna al leer o guardar | `500 DB_CREATE_ERROR`, `DB_UPDATE_ERROR`, `UPDATE_ERROR`, `CANCEL_ERROR`, `RETRIEVAL_ERROR` o `PARTICIPANT_CHECK_ERROR` | initial |
 | EVE-E24 | Al crear el evento, el organizador supera los 200 caracteres (la creación no lo controla y la base lo rechaza) | `500 DB_CREATE_ERROR` | initial |
+| EVE-E25 | Se edita la visibilidad de un evento | `400`, con el detalle; no cambia nada | #156 |
+| EVE-E26 | Los emails que se agregan dejarían la lista por encima del **máximo de invitados por evento**, también con agregados simultáneos | `400`, con el máximo y la cantidad actual; no se agrega ninguno | #156 |
+| EVE-E27 | Se agregan o quitan emails de la lista fuera de Creación y Participación, o con el evento cancelado | `409`, con la etapa actual; no cambia nada | #156 |
+| EVE-E28 | Se regenera el enlace de invitación o se edita la lista de invitados de un evento público | `409`; no cambia nada | #156 |

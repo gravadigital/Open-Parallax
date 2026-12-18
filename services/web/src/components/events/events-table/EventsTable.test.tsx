@@ -153,3 +153,53 @@ describe('EventCollection', () => {
     expect(within(screen.getByRole('article', { name: 'Feria de ciencia' })).getByText('Privado')).toBeInTheDocument();
   });
 });
+
+describe('EventCollection on a phone', () => {
+  const setPhone = (phone: boolean) =>
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      writable: true,
+      value: (query: string) => ({
+        matches: phone && query === '(max-width: 767px)',
+        media: query,
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+      }),
+    });
+  afterEach(() => {
+    delete (window as unknown as { matchMedia?: unknown }).matchMedia;
+  });
+
+  it('[EXP-11] the list view is the same card as the grid, with the participants and the action', () => {
+    setPhone(true);
+    renderWithProviders(
+      <EventCollection variant="public" caption="Eventos" userId={null} rows={[listItem({ id: 'e-1', category: 'science' })]} />
+    );
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    const card = screen.getByRole('article', { name: 'Concurso de afiches' });
+    expect(within(card).getByText('Ciencia e investigación')).toBeInTheDocument();
+    expect(within(card).getByText('Participantes')).toBeInTheDocument();
+    expect(within(card).getByRole('link', { name: 'Participar Concurso de afiches' })).toBeInTheDocument();
+  });
+
+  it('[EXP-12] in «Mis eventos» the card keeps the participant status and the last row of the section', () => {
+    setPhone(true);
+    renderWithProviders(
+      <EventCollection
+        variant="participant"
+        caption="Donde participo"
+        userId="u-1"
+        rows={[myEvent({ id: 'p-1', name: 'Donde subo' })]}
+        footer={<a href="/events/create">Crear</a>}
+      />
+    );
+    expect(within(screen.getByRole('article', { name: 'Donde subo' })).getByText('Falta tu archivo')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Crear' })).toBeInTheDocument();
+  });
+
+  it('[EXP-11] on a wider screen the list view is the table', () => {
+    setPhone(false);
+    renderWithProviders(<EventCollection variant="public" caption="Eventos" userId={null} rows={[listItem()]} />);
+    expect(screen.getByRole('table')).toBeInTheDocument();
+  });
+});

@@ -117,12 +117,16 @@ test('[EVE-02][EVE-05][EVE-E9][EXP-01][EXP-05][EXP-11][EXP-12][782-AC-02] the ev
   await expect(grantsRow.getByText('En votación')).toBeVisible();
   await expect(grantsRow.getByText('Cierra la votación')).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Cómo participar' })).toBeVisible();
-  await capture(page, 'eventos-lista');
-  // On a phone the list is the default too, and each row is a card with its participants and bar (EXP-11).
+  await capture(page, 'eventos-lista', ['desktop']);
+  // On a phone the list, still the default, is the same card as the grid, in one column (EXP-11).
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(telescopeRow.getByText('Participantes')).toBeVisible();
-  await expect(telescopeRow.getByRole('progressbar')).toBeVisible();
+  await expect(page.getByRole('table')).toHaveCount(0);
+  const phoneCard = page.getByRole('article', { name: `Tiempo de telescopio ${tag}` });
+  await expect(phoneCard.getByText('Ciencia e investigación')).toBeVisible();
+  await expect(phoneCard.getByText('Participantes')).toBeVisible();
+  await expect(phoneCard.getByRole('progressbar')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Lista' })).toBeHidden();
+  await capture(page, 'eventos-telefono', ['phone']);
   await page.setViewportSize({ width: 1440, height: 900 });
 
   // --- The grid, remembered after reloading (EXP-11) ---
@@ -135,8 +139,6 @@ test('[EVE-02][EVE-05][EVE-E9][EXP-01][EXP-05][EXP-11][EXP-12][782-AC-02] the ev
   await expect(page.getByRole('button', { name: 'Cuadrícula' })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('article', { name: `Hackatón cielo abierto ${tag}` })).toBeVisible();
   await capture(page, 'eventos-cuadricula', ['desktop']);
-  // On a phone the toggle is hidden and the chosen view stays: the cards of the grid, in one column.
-  await capture(page, 'eventos-telefono', ['phone']);
 
   // --- The category filter (EXP-01, EXP-11) ---
   await page.getByRole('combobox', { name: 'Categoría' }).selectOption('technology');

@@ -47,13 +47,15 @@
 .ev-card__pills {
   display: inline-flex;
   flex-wrap: wrap;
-  gap: 6px;
+  align-items: center;
+  gap: 6px 10px;
 }
 .ev-card__category {
   font-size: 0.78125rem;
   font-weight: var(--ref-font-weight-semibold);
 }
 .ev-card__status {
+  align-self: center;
   margin: 0;
   font: var(--type-caption);
   color: var(--text-secondary);

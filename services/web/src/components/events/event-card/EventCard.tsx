@@ -47,12 +47,12 @@ const EventCard: React.FC<EventCardProps> = ({ event, userId, myEvent, showMySta
               {t('events.private')}
             </StatusPill>
           )}
+          {status && <span className="ev-card__status">{t(status.key, status.params)}</span>}
         </span>
         <span className="ev-card__category" style={{ color: categoryColorVars(event.category).fg }}>
           {categoryNames[event.category]}
         </span>
       </div>
-      {status && <p className="ev-card__status">{t(status.key, status.params)}</p>}
       <div className="ev-card__bottom">
         <EventCapacity event={event} layout="labelled" />
         <div className="ev-card__foot">

@@ -52,6 +52,14 @@ describe('FileDropzone', () => {
     expect(onSelect).not.toHaveBeenCalled();
   });
 
+  it('[INS-E11] a name of more than 255 characters is rejected before uploading', () => {
+    const { onSelect, onReject } = setup();
+    const file = new File(['x'], `${'a'.repeat(252)}.pdf`, { type: 'application/pdf' });
+    fireEvent.change(screen.getByLabelText(/Arrastrá tu archivo/), { target: { files: [file] } });
+    expect(onReject).toHaveBeenCalledWith('name_too_long');
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
   it('TS-47: varios archivos arrastrados', () => {
     const { onSelect, onReject, container } = setup();
     const zone = container.querySelector('.ui-file-dropzone__zone') as HTMLElement;

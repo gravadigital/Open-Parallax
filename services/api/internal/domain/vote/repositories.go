@@ -8,7 +8,6 @@ type VoteRepository interface {
 	Create(vote *Vote) error
 	GetByID(id string) (*Vote, error)
 	GetByEventID(eventID string) ([]*Vote, error)
-	GetByVoterID(voterID string) ([]*Vote, error)
 	GetAssignmentsByEventID(eventID string) ([]*Assignment, error)
 	CreateAssignment(assignment *Assignment) error
 	GetAssignmentByParticipant(eventID, participantID string) (*Assignment, error)

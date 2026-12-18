@@ -75,7 +75,7 @@ func (f participationFixture) config(minEvaluations int) *vote.VotingConfigurati
 		AdjustmentMagnitude:     3,
 		MinEvaluationsPerFile:   minEvaluations,
 		NonEvaluatorSanction:    vote.SanctionExclusion,
-		NonEvaluatorPenalty:     vote.DefaultNonEvaluatorPenalty,
+		NonEvaluatorPenalty:     vote.DefaultNonEvaluatorPenaltyFor(1),
 	}
 }
 
@@ -132,7 +132,7 @@ func TestOpenVoting_ReplacesExistingConfiguration(t *testing.T) {
 
 	existingID := uuid.New()
 	require.NoError(t, tx.Exec(
-		`INSERT INTO voting_configurations (id, event_id, attachments_per_evaluator, min_evaluations_per_file) VALUES (?, ?, 2, 3)`,
+		`INSERT INTO voting_configurations (id, event_id, attachments_per_evaluator, min_evaluations_per_file, adjustment_magnitude, non_evaluator_penalty) VALUES (?, ?, 2, 3, 1, 10)`,
 		existingID, f.eventID).Error)
 
 	require.NoError(t, repo.OpenVoting(f.eventID.String(), &date, f.config(2), f.validAssignments()))
@@ -166,16 +166,13 @@ func TestVotingConfigurations_RejectInvalidSanctionAtTheDatabase(t *testing.T) {
 	f := seedParticipation(t, tx)
 
 	tx.SavePoint("bad")
-	err := tx.Exec(`INSERT INTO voting_configurations (event_id, attachments_per_evaluator, non_evaluator_sanction)
-		VALUES (?, 2, 'warning')`, f.eventID).Error
+	err := tx.Exec(`INSERT INTO voting_configurations (event_id, attachments_per_evaluator, adjustment_magnitude, non_evaluator_penalty, non_evaluator_sanction)
+		VALUES (?, 2, 1, 10, 'warning')`, f.eventID).Error
 	assert.Error(t, err, "the CHECK of migration 028 must reject an unknown sanction")
 	tx.RollbackTo("bad")
 
-	require.NoError(t, tx.Exec(`INSERT INTO voting_configurations (event_id, attachments_per_evaluator) VALUES (?, 2)`, f.eventID).Error)
+	require.NoError(t, tx.Exec(`INSERT INTO voting_configurations (event_id, attachments_per_evaluator, adjustment_magnitude, non_evaluator_penalty) VALUES (?, 2, 1, 10)`, f.eventID).Error)
 	var sanction string
-	var penalty int
 	require.NoError(t, tx.Raw(`SELECT non_evaluator_sanction FROM voting_configurations WHERE event_id = ?`, f.eventID).Scan(&sanction).Error)
-	require.NoError(t, tx.Raw(`SELECT non_evaluator_penalty FROM voting_configurations WHERE event_id = ?`, f.eventID).Scan(&penalty).Error)
 	assert.Equal(t, "exclusion", sanction, "a row without a sanction defaults to exclusion")
-	assert.Equal(t, 10, penalty)
 }

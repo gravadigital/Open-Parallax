@@ -51,7 +51,8 @@ const ForgotPasswordPage: React.FC = () => {
       await UserService.forgotPassword(trimmed);
       setSentTo(trimmed);
     } catch (err) {
-      setFormError(scopedMessageKeyForError(err, ['INVALID_PAYLOAD'], 'auth.forgot.error'));
+      // ACC-E27: demasiados intentos del cliente; no se envió nada.
+      setFormError(scopedMessageKeyForError(err, ['INVALID_PAYLOAD', 'TOO_MANY_REQUESTS'], 'auth.forgot.error'));
     } finally {
       setSubmitting(false);
     }

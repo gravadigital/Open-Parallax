@@ -78,4 +78,31 @@ describe('código muerto', () => {
     );
     expect(offenders.map((f) => path.relative(SRC, f))).toEqual([]);
   });
+
+  it('[741-AC-01] the web no longer ships the development test-data script: loading it, also in development, creates no events and writes no api results to the console', async () => {
+    expect(fs.existsSync(path.join(SRC, 'utils', 'test' + 'Data.js'))).toBe(false);
+    expect(read('App.tsx')).not.toContain('test' + 'Data');
+
+    const env = process.env as Record<string, string | undefined>;
+    const nodeEnv = env.NODE_ENV;
+    const fetchSpy = jest.fn();
+    const originalFetch = global.fetch;
+    global.fetch = fetchSpy as unknown as typeof fetch;
+    const log = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    try {
+      env.NODE_ENV = 'development';
+      jest.isolateModules(() => {
+        require('./App');
+      });
+      // Let a dynamic import started while loading resolve and run.
+      for (let i = 0; i < 5; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+      expect((window as unknown as Record<string, unknown>)['openparallax' + 'Test']).toBeUndefined();
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(log).not.toHaveBeenCalled();
+    } finally {
+      env.NODE_ENV = nodeEnv;
+      global.fetch = originalFetch;
+      log.mockRestore();
+    }
+  });
 });

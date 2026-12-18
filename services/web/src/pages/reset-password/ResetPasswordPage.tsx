@@ -15,6 +15,14 @@ type InputRef = HTMLInputElement | HTMLTextAreaElement;
 
 const TOKEN_ERRORS = ['INVALID_RESET_TOKEN', 'EXPIRED_RESET_TOKEN'];
 
+// The api issues the token of the link as 64 hexadecimal characters and refuses any other as
+// INVALID_PAYLOAD (ACC-E1): with a malformed link (cut by a mail client, mistyped) that answer means
+// a link that does not exist (ACC-E7), not a problem with the password.
+const LINK_TOKEN = /^[0-9a-fA-F]{64}$/;
+
+const isInvalidLink = (code: string | undefined, token: string): boolean =>
+  !!code && (TOKEN_ERRORS.includes(code) || (code === 'INVALID_PAYLOAD' && !LINK_TOKEN.test(token)));
+
 const ResetPasswordPage: React.FC = () => {
   const { t } = useT();
   const navigate = useNavigate();
@@ -57,7 +65,7 @@ const ResetPasswordPage: React.FC = () => {
       setView('success');
     } catch (err) {
       const code = err instanceof ApiError ? err.code : undefined;
-      if (code && TOKEN_ERRORS.includes(code)) {
+      if (isInvalidLink(code, token)) {
         setView('invalid');
       } else if (code === 'INVALID_PASSWORD') {
         setFieldErrors({ password: 'errors.INVALID_PASSWORD' });

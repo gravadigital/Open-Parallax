@@ -19,6 +19,7 @@ import (
 	"github.com/gravadigital/openparallax/api/internal/domain/vote"
 	"github.com/gravadigital/openparallax/api/internal/email"
 	"github.com/gravadigital/openparallax/api/internal/logger"
+	"github.com/gravadigital/openparallax/api/internal/middleware/auth"
 	"github.com/gravadigital/openparallax/api/internal/storage/postgres"
 )
 
@@ -37,7 +38,11 @@ type EventHandler struct {
 	voteHandler *DistributedVoteHandler
 	// notifier emits in-app notifications, best effort (DEC-T08); may be nil.
 	notifier *notification.Service
-	config   *config.Config
+	// invitations keeps the invitation code and invitees of private events (#156); set with
+	// SetInvitations.
+	invitations postgres.InvitationRepository
+	sends       invitationSends
+	config      *config.Config
 	log      *log.Logger
 }
 
@@ -238,6 +243,7 @@ type CreateEventRequest struct {
 	AuthorID        string  `json:"author_id"`        // Optional: if provided, use this as author_id
 	MaxParticipants *int    `json:"max_participants"` // Optional: if provided, use this limit (default: 20)
 	CoverColor      *string `json:"cover_color"`      // Optional: one of the cover palette (default: lavender)
+	Visibility      string  `json:"visibility"`       // Optional: public (default) or private; never changes (EVE-01, DEC-55)
 }
 
 // CreateEvent handles POST /api/events
@@ -263,6 +269,16 @@ func (h *EventHandler) CreateEvent(c *gin.Context) {
 			"error":   "Invalid request payload",
 			"code":    "INVALID_PAYLOAD",
 			"details": err.Error(),
+		})
+		return
+	}
+
+	visibility, validVisibility := event.VisibilityFromString(req.Visibility)
+	if !validVisibility {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"error":   "Invalid request payload",
+			"code":    "INVALID_PAYLOAD",
+			"details": "visibility must be public or private",
 		})
 		return
 	}
@@ -347,7 +363,7 @@ func (h *EventHandler) CreateEvent(c *gin.Context) {
 	}
 
 	// Verify user exists in database
-	user, err := h.userRepo.GetByID(authorID.String())
+	_, err = h.userRepo.GetByID(authorID.String())
 	if err != nil {
 		h.log.Error("authenticated user not found in database", "user_id", authorID, "error", err)
 		c.JSON(http.StatusUnauthorized, gin.H{
@@ -357,7 +373,7 @@ func (h *EventHandler) CreateEvent(c *gin.Context) {
 		return
 	}
 
-	h.log.Debug("creating event for authenticated user", "author_id", authorID, "author_name", user.Name)
+	h.log.Debug("creating event for authenticated user", "author_id", authorID)
 
 	// Check for duplicate event names (optional business rule)
 	existingEvents, err := h.eventRepo.GetAll()
@@ -410,6 +426,29 @@ func (h *EventHandler) CreateEvent(c *gin.Context) {
 		newEvent.CoverColor = color
 	}
 
+	// A private event is born with its invitation link (EVE-01, EVE-16).
+	if visibility == event.VisibilityPrivate {
+		if h.invitations == nil {
+			h.log.Error("private event requested without the invitations configured")
+			c.JSON(http.StatusInternalServerError, gin.H{
+				"error": "Failed to create event",
+				"code":  "DB_CREATE_ERROR",
+			})
+			return
+		}
+		code, err := event.NewInvitationCode()
+		if err != nil {
+			h.log.Error("failed to generate the invitation code", "error", err)
+			c.JSON(http.StatusInternalServerError, gin.H{
+				"error": "Failed to create event",
+				"code":  "DB_CREATE_ERROR",
+			})
+			return
+		}
+		newEvent.Visibility = event.VisibilityPrivate
+		newEvent.InvitationCode = &code
+	}
+
 	// Validate the event domain entity
 	if err := newEvent.Validate(); err != nil {
 		h.log.Error("event validation failed", "error", err)
@@ -440,7 +479,8 @@ func (h *EventHandler) CreateEvent(c *gin.Context) {
 	h.log.Info("event created successfully", "event_id", newEvent.ID, "event_name", newEvent.Name, "author_id", authorID)
 
 	c.JSON(http.StatusCreated, gin.H{
-		"event": gin.H{
+		"event": withInvitationCode(c, newEvent, gin.H{
+			"visibility":       string(newEvent.Visibility),
 			"id":               newEvent.ID.String(),
 			"name":             newEvent.Name,
 			"description":      newEvent.Description,
@@ -453,7 +493,7 @@ func (h *EventHandler) CreateEvent(c *gin.Context) {
 			"stage":            newEvent.Stage.String(),
 			"author_id":        newEvent.AuthorID.String(),
 			"created_at":       newEvent.CreatedAt,
-		},
+		}),
 		"message": "Event created successfully",
 		"code":    "EVENT_CREATED",
 	})
@@ -607,6 +647,7 @@ func (h *EventHandler) UpdateEventStage(c *gin.Context) {
 		h.log.Debug("moving to results stage", "event_id", eventID)
 	}
 
+	var results *vote.VotingResults
 	if voting != nil {
 		// Stage, configuration and assignments are written together; on failure
 		// the event stays in participation.
@@ -616,6 +657,11 @@ func (h *EventHandler) UpdateEventStage(c *gin.Context) {
 				"error": "Failed to open voting",
 				"code":  "VOTING_SETUP_ERROR",
 			})
+			return
+		}
+	} else if newStage == event.StageResult {
+		var ok bool
+		if results, ok = h.publishResults(c, eventID, req.Stage); !ok {
 			return
 		}
 	} else if err := h.eventRepo.UpdateStageWithEstimatedDate(eventID, newStage, estimatedDate); err != nil {
@@ -643,36 +689,12 @@ func (h *EventHandler) UpdateEventStage(c *gin.Context) {
 		"old_stage", previousStage.String(),
 		"new_stage", updatedEvent.Stage.String())
 
-	// Entering the results stage: calculate and store the ranking once, so the
-	// public read-only endpoint has something to serve to visitors.
-	var results *vote.VotingResults
-	if updatedEvent.Stage == event.StageResult && h.voteHandler != nil {
-		var calcErr error
-		if results, calcErr = h.voteHandler.CalculateAndPersistResults(eventID); calcErr != nil {
-			results = nil
-			h.log.Warn("failed to calculate results on stage change", "event_id", eventID, "error", calcErr)
-		} else {
-			h.log.Info("voting results calculated and stored", "event_id", eventID)
-		}
+	// Only a stage change that was saved reaches the participants (NOT-01, GAR-17).
+	h.announceStageChange(updatedEvent, req.EstimatedEndDate, voting, results)
+	// Opening the registration invites the list of a private event (NOT-13, DEC-57).
+	if previousStage == event.StageCreation {
+		h.sendPendingInvitations(updatedEvent)
 	}
-
-	h.notifyStageChanged(updatedEvent, req.EstimatedEndDate, voting, results)
-
-	// Notify participants asynchronously — errors are logged but don't fail the request
-	go func() {
-		participants, err := h.userRepo.GetEventParticipants(updatedEvent.ID.String())
-		if err != nil {
-			h.log.Warn("failed to get participants for stage change email", "event_id", eventID, "error", err)
-			return
-		}
-		emails := make([]string, 0, len(participants))
-		for _, p := range participants {
-			emails = append(emails, p.Email)
-		}
-		if err := h.emailService.SendStageChangeNotification(updatedEvent.Name, updatedEvent.Stage.String(), emails); err != nil {
-			h.log.Warn("failed to send stage change emails", "event_id", eventID, "error", err)
-		}
-	}()
 
 	response := gin.H{
 		"data": gin.H{
@@ -702,6 +724,75 @@ func (h *EventHandler) UpdateEventStage(c *gin.Context) {
 		}
 	}
 	c.JSON(http.StatusOK, response)
+}
+
+// publishResults moves the event to results and stores its results in one transaction (RES-01,
+// GAR-17), so the public read-only endpoint has something to serve to visitors. On any failure the
+// event stays in voting, nothing is stored and it writes the response: 409 NO_COMPLETED_RANKINGS
+// when no evaluator completed their ranking (RES-E6), 400 INVALID_TRANSITION when another request
+// published the event first (EVE-E11), and 500 RESULTS_CALCULATION_ERROR otherwise (RES-E7).
+func (h *EventHandler) publishResults(c *gin.Context, eventID, requestedStage string) (*vote.VotingResults, bool) {
+	calculate := func(postgres.ResultsRepositories, string) (*vote.VotingResults, error) {
+		return nil, errors.New("results calculator not configured")
+	}
+	if h.voteHandler != nil {
+		calculate = h.voteHandler.CalculateAndStoreResults
+	}
+
+	results, err := h.votingSetupRepo.PublishResults(eventID, calculate)
+	switch {
+	case err == nil:
+		h.log.Info("voting results calculated and stored", "event_id", eventID)
+		return results, true
+	case errors.Is(err, vote.ErrNoCompletedRankings):
+		h.log.Warn("results not published: no completed ranking", "event_id", eventID)
+		c.JSON(http.StatusConflict, gin.H{
+			"error": "No evaluator completed their ranking",
+			"code":  "NO_COMPLETED_RANKINGS",
+		})
+	case errors.Is(err, postgres.ErrNotInVoting):
+		current := event.StageResult.String()
+		if evt, getErr := h.eventRepo.GetByID(eventID); getErr == nil {
+			current = evt.Stage.String()
+		}
+		h.log.Warn("results not published: the event already left voting", "event_id", eventID, "current_stage", current)
+		c.JSON(http.StatusBadRequest, gin.H{
+			"error":           "Invalid stage transition",
+			"code":            "INVALID_TRANSITION",
+			"current_stage":   current,
+			"requested_stage": requestedStage,
+		})
+	default:
+		h.log.Error("failed to publish results", "event_id", eventID, "error", err)
+		c.JSON(http.StatusInternalServerError, gin.H{
+			"error": "Failed to calculate results",
+			"code":  "RESULTS_CALCULATION_ERROR",
+		})
+	}
+	return nil, false
+}
+
+// announceStageChange tells the registered participants that the event changed stage, in the web
+// and by email (NOT-01). It is called only once the change is saved: a refused or failed change
+// announces nothing.
+func (h *EventHandler) announceStageChange(evt *event.Event, deadline string, voting *votingSetup, results *vote.VotingResults) {
+	h.notifyStageChanged(evt, deadline, voting, results)
+
+	// Notify participants asynchronously — errors are logged but don't fail the request
+	go func() {
+		participants, err := h.userRepo.GetEventParticipants(evt.ID.String())
+		if err != nil {
+			h.log.Warn("failed to get participants for stage change email", "event_id", evt.ID.String(), "error", err)
+			return
+		}
+		emails := make([]string, 0, len(participants))
+		for _, p := range participants {
+			emails = append(emails, p.Email)
+		}
+		if err := h.emailService.SendStageChangeNotification(evt.Name, evt.Stage.String(), emails); err != nil {
+			h.log.Warn("failed to send stage change emails", "event_id", evt.ID.String(), "error", err)
+		}
+	}()
 }
 
 // notifyStageChanged emits stage_changed to the registered participants (author excluded),
@@ -1008,12 +1099,10 @@ func (h *EventHandler) UpdateEstimatedEndDate(c *gin.Context) {
 	})
 }
 
-type RegisterParticipantRequest struct {
-	ParticipantName  string `json:"participant_name" binding:"required,min=2,max=100"`
-	ParticipantEmail string `json:"participant_email" binding:"required,email"`
-}
-
-// RegisterParticipant handles POST /api/events/{event_id}/register
+// RegisterParticipant handles POST /api/v1/events/{event_id}/register: the account of the session
+// registers itself (INS-01, DEC-15). The body is ignored: no name or email sent by the caller is
+// used and no account is created. The stage and the pause are checked before reading the account;
+// the author, the previous registration, the verified email and the quota after (INS-03, GAR-19).
 func (h *EventHandler) RegisterParticipant(c *gin.Context) {
 	eventID := c.Param("event_id")
 
@@ -1040,14 +1129,9 @@ func (h *EventHandler) RegisterParticipant(c *gin.Context) {
 		return
 	}
 
-	var req RegisterParticipantRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		h.log.Warn("invalid request payload for participant registration", "error", err)
-		c.JSON(http.StatusBadRequest, gin.H{
-			"error":   "Invalid request payload",
-			"code":    "INVALID_PAYLOAD",
-			"details": err.Error(),
-		})
+	sessionUserID, err := auth.GetUserIDFromContext(c)
+	if err != nil {
+		respondInvalidSession(c)
 		return
 	}
 
@@ -1092,30 +1176,21 @@ func (h *EventHandler) RegisterParticipant(c *gin.Context) {
 		return
 	}
 
-	existingUser, err := h.userRepo.GetByEmail(req.ParticipantEmail)
+	// The account of the session, read from the database: whether its email is verified is never
+	// taken from the token (GAR-19).
+	existingUser, err := h.userRepo.GetByID(sessionUserID.String())
 	if err != nil {
-		// User doesn't exist, create a new one
-		h.log.Debug("creating new user", "email", req.ParticipantEmail, "name", req.ParticipantName)
-
-		newUser := &participant.User{
-			ID:    uuid.New(),
-			Name:  req.ParticipantName,
-			Email: req.ParticipantEmail,
-			Role:  participant.RoleParticipant,
-		}
-
-		if err := h.userRepo.Create(newUser); err != nil {
-			h.log.Error("failed to create participant", "email", req.ParticipantEmail, "error", err)
-			c.JSON(http.StatusInternalServerError, gin.H{
-				"error": "Failed to create participant",
-				"code":  "USER_CREATE_ERROR",
-			})
+		if strings.HasPrefix(err.Error(), "user not found") {
+			h.log.Warn("registration with a session whose account does not exist", "user_id", sessionUserID)
+			respondInvalidSession(c)
 			return
 		}
-		existingUser = newUser
-		h.log.Info("new user created", "user_id", newUser.ID, "email", newUser.Email)
-	} else {
-		h.log.Debug("using existing user", "user_id", existingUser.ID, "email", existingUser.Email)
+		h.log.Error("failed to read the account of the session", "user_id", sessionUserID, "error", err)
+		c.JSON(http.StatusInternalServerError, gin.H{
+			"error": "Failed to read the account",
+			"code":  "RETRIEVAL_ERROR",
+		})
+		return
 	}
 
 	// Prevent event creator from registering as participant
@@ -1128,6 +1203,28 @@ func (h *EventHandler) RegisterParticipant(c *gin.Context) {
 			"code":  "CREATOR_CANNOT_REGISTER",
 		})
 		return
+	}
+
+	// An admin sees every private event but registers only as anyone else: with the current
+	// invitation code or with their verified email in the list, checked after the author and before
+	// the previous registration (INS-E24, INV-17, DEC-60). Anyone else who got this far already
+	// reaches the event by themselves (EVE-E22).
+	isAdmin := false
+	if role, err := auth.GetUserRoleFromContext(c); err == nil && role == participant.RoleAdmin {
+		isAdmin = true
+	}
+	if eventObj.IsPrivate() && isAdmin {
+		if invited, err := h.ownPrivateAccess(c, eventObj, existingUser.ID); err != nil {
+			h.log.Error("failed to read the access to a private event", "event_id", eventID, "error", err)
+			c.JSON(http.StatusInternalServerError, gin.H{
+				"error": "Failed to verify the access to the event",
+				"code":  "PARTICIPANT_CHECK_ERROR",
+			})
+			return
+		} else if !invited {
+			h.respondNoPrivateAccess(c, eventID)
+			return
+		}
 	}
 
 	// Check if participant is already registered for this event
@@ -1147,6 +1244,16 @@ func (h *EventHandler) RegisterParticipant(c *gin.Context) {
 		}
 	}
 
+	// Only an account that proved it receives its email registers (INV-14, DEC-16).
+	if !existingUser.IsEmailVerified() {
+		h.log.Warn("registration attempt with an unverified email", "event_id", eventID, "user_id", existingUser.ID.String())
+		c.JSON(http.StatusForbidden, gin.H{
+			"error": "Verify your email before registering for an event",
+			"code":  "EMAIL_NOT_VERIFIED",
+		})
+		return
+	}
+
 	// Check maximum participants limit
 	currentParticipants, err := h.userRepo.GetEventParticipants(eventID)
 	if err != nil {
@@ -1160,28 +1267,50 @@ func (h *EventHandler) RegisterParticipant(c *gin.Context) {
 		return
 	}
 
-	// Use max_participants from event configuration (default: 20)
-	maxParticipants := 20 // Default value
-	if eventObj.MaxParticipants != nil && *eventObj.MaxParticipants > 0 {
-		maxParticipants = *eventObj.MaxParticipants
-	}
-
+	maxParticipants := event.CapacityOf(eventObj.MaxParticipants)
 	if len(currentParticipants) >= maxParticipants {
-		h.log.Warn("maximum participants reached",
-			"event_id", eventID,
-			"current_count", len(currentParticipants),
-			"max_participants", maxParticipants)
-		c.JSON(http.StatusBadRequest, gin.H{
-			"error":            "Maximum number of participants reached for this event",
-			"code":             "MAX_PARTICIPANTS_REACHED",
-			"current_count":    len(currentParticipants),
-			"max_participants": maxParticipants,
-		})
+		h.respondCapacityReached(c, eventID, len(currentParticipants), maxParticipants)
 		return
 	}
 
-	// Add participant to event with 'participant' role
-	if err := h.eventRepo.AddParticipantWithRole(eventID, existingUser.ID.String(), event.RoleParticipant); err != nil {
+	// The registration is saved under the event row's lock, with the stage, the pause, the previous
+	// registration and the capacity checked again there, in the same order: a registration, a
+	// capacity edit, a pause or a stage change committed since the checks above is taken into
+	// account (GAR-12, GAR-25).
+	err = h.eventRepo.RegisterParticipant(eventID, existingUser.ID.String(),
+		postgres.RegistrationAccess{InvitationCode: auth.InvitationCodeOf(c), Admin: isAdmin})
+	var full *postgres.CapacityReachedError
+	var moved *postgres.RegistrationStageError
+	switch {
+	case errors.As(err, &moved):
+		h.log.Warn("registration attempt outside participation stage", "event_id", eventID, "current_stage", moved.Stage.String())
+		c.JSON(http.StatusBadRequest, gin.H{
+			"error":         "Participant registration is only allowed during participation stage",
+			"code":          "INVALID_REGISTRATION_STAGE",
+			"current_stage": moved.Stage.String(),
+		})
+		return
+	case errors.Is(err, postgres.ErrEventPausedOnRegistration):
+		h.log.Warn("registration attempt on paused event", "event_id", eventID)
+		c.JSON(http.StatusForbidden, gin.H{
+			"error": "This event is currently paused. Registration is not available.",
+			"code":  "EVENT_PAUSED",
+		})
+		return
+	case errors.Is(err, postgres.ErrNoPrivateAccess):
+		h.respondNoPrivateAccess(c, eventID)
+		return
+	case errors.Is(err, postgres.ErrAlreadyRegistered):
+		h.log.Warn("duplicate registration attempt", "event_id", eventID, "user_id", existingUser.ID.String())
+		c.JSON(http.StatusConflict, gin.H{
+			"error": "Participant is already registered for this event",
+			"code":  "ALREADY_REGISTERED",
+		})
+		return
+	case errors.As(err, &full):
+		h.respondCapacityReached(c, eventID, full.Count, full.Capacity)
+		return
+	case err != nil:
 		h.log.Error("failed to register participant",
 			"event_id", eventID,
 			"user_id", existingUser.ID.String(),
@@ -1193,10 +1322,7 @@ func (h *EventHandler) RegisterParticipant(c *gin.Context) {
 		return
 	}
 
-	h.log.Info("participant registered successfully",
-		"event_id", eventID,
-		"user_id", existingUser.ID.String(),
-		"email", existingUser.Email)
+	h.log.Info("participant registered successfully", "event_id", eventID, "user_id", existingUser.ID.String())
 
 	h.notify(eventUUID, notification.TypeRegistrationConfirmed, []uuid.UUID{existingUser.ID}, nil)
 	if h.notifier != nil {
@@ -1219,7 +1345,48 @@ func (h *EventHandler) RegisterParticipant(c *gin.Context) {
 	})
 }
 
-// GetEventParticipants handles GET /api/events/{event_id}/participants
+// ownPrivateAccess reports whether an admin brings an invitation of their own to the private event:
+// its current invitation code, or their verified email in the list. Being registered does not count
+// (INS-E24).
+func (h *EventHandler) ownPrivateAccess(c *gin.Context, evt *event.Event, userID uuid.UUID) (bool, error) {
+	if evt.InvitationCodeMatches(auth.InvitationCodeOf(c)) {
+		return true, nil
+	}
+	if h.invitations == nil {
+		return false, nil
+	}
+	access, err := h.invitations.PrivateEventAccess(evt.ID, userID)
+	return access.Invited, err
+}
+
+// respondNoPrivateAccess answers a registration in a private event without access of one's own: an
+// admin, who sees the event, gets 403 NOT_INVITED (INS-E24); anyone else, for whom the event no
+// longer exists (a code regenerated or an email removed while registering), 404 (EVE-E22, GAR-30).
+func (h *EventHandler) respondNoPrivateAccess(c *gin.Context, eventID string) {
+	h.log.Warn("registration without access to a private event", "event_id", eventID)
+	if role, err := auth.GetUserRoleFromContext(c); err == nil && role == participant.RoleAdmin {
+		c.JSON(http.StatusForbidden, gin.H{
+			"error": "Only an invited account registers in a private event",
+			"code":  "NOT_INVITED",
+		})
+		return
+	}
+	respondEventNotFound(c)
+}
+
+// respondCapacityReached answers 400 MAX_PARTICIPANTS_REACHED with the count and the capacity (INS-E6).
+func (h *EventHandler) respondCapacityReached(c *gin.Context, eventID string, count, capacity int) {
+	h.log.Warn("maximum participants reached", "event_id", eventID, "current_count", count, "max_participants", capacity)
+	c.JSON(http.StatusBadRequest, gin.H{
+		"error":            "Maximum number of participants reached for this event",
+		"code":             "MAX_PARTICIPANTS_REACHED",
+		"current_count":    count,
+		"max_participants": capacity,
+	})
+}
+
+// GetEventParticipants handles GET /api/events/{event_id}/participants: the registered participants
+// with their email, for the author and the administrators only (DEC-20).
 func (h *EventHandler) GetEventParticipants(c *gin.Context) {
 	eventID := c.Param("event_id")
 
@@ -1261,8 +1428,7 @@ func (h *EventHandler) GetEventParticipants(c *gin.Context) {
 		return
 	}
 
-	// Authentication enforced by JWT middleware
-	// Any authenticated user can view event participants
+	// Only the author and the administrators reach here: RequireEventOwner (INS-04, INS-E23).
 
 	participants, err := h.userRepo.GetEventParticipants(eventID)
 	if err != nil {
@@ -1282,7 +1448,9 @@ func (h *EventHandler) GetEventParticipants(c *gin.Context) {
 			"name":       p.Name,
 			"email":      p.Email,
 			"role":       p.EventRole, // Use event-specific role (creator/participant)
-			"created_at": p.CreatedAt,
+			"created_at": p.CreatedAt, // when the account was created
+			// When the account registered in the event (INS-04).
+			"registered_at": p.JoinedAt,
 		}
 	}
 
@@ -1334,11 +1502,12 @@ func (h *EventHandler) GetAllEvents(c *gin.Context) {
 		return
 	}
 
-	// Events in creation are never listed, not even to their author.
+	// Events in creation and private events are never listed, not even to their author or an
+	// admin; nor counted by stage (EXP-01).
 	q := strings.TrimSpace(c.Query("q"))
 	visible := make([]*event.Event, 0, len(events))
 	for _, evt := range events {
-		if evt.Stage != event.StageCreation && matchesQuery(evt, q) {
+		if evt.Stage != event.StageCreation && !evt.IsPrivate() && matchesQuery(evt, q) {
 			visible = append(visible, evt)
 		}
 	}
@@ -1408,6 +1577,7 @@ func (h *EventHandler) GetAllEvents(c *gin.Context) {
 			"is_cancelled":                     evt.IsCancelled,
 			"is_paused":                        evt.IsPaused,
 			"cover_color":                      string(evt.CoverColor),
+			"visibility":                       string(evt.Visibility),
 			"created_at":                       evt.CreatedAt,
 			"updated_at":                       evt.UpdatedAt,
 		}
@@ -1501,7 +1671,7 @@ func (h *EventHandler) GetEvent(c *gin.Context) {
 	includeStats := c.Query("include_stats") == "true"
 
 	detail, participantCount := h.buildEventDetail(eventObj)
-	response := gin.H{"data": detail}
+	response := gin.H{"data": withInvitationCode(c, eventObj, detail)}
 
 	if includeStats {
 		response["statistics"] = gin.H{
@@ -1564,6 +1734,7 @@ func (h *EventHandler) buildEventDetail(evt *event.Event) (gin.H, int) {
 		"is_cancelled":                     evt.IsCancelled,
 		"is_paused":                        evt.IsPaused,
 		"cover_color":                      string(evt.CoverColor),
+		"visibility":                       string(evt.Visibility),
 		"created_at":                       evt.CreatedAt,
 		"updated_at":                       evt.UpdatedAt,
 	}, len(participantIDs)
@@ -1578,12 +1749,23 @@ type UpdateEventRequest struct {
 	Organizer       *string `json:"organizer"`
 	MaxParticipants *int    `json:"max_participants"`
 	CoverColor      *string `json:"cover_color"`
+	// Visibility is never edited (EVE-E25, DEC-55): it is read only to refuse it.
+	Visibility *string `json:"visibility"`
 }
 
 // editsEventData reports whether the request changes any field other than the cover color.
 // Only those fields are subject to the creation/participation stage rule.
 func (r UpdateEventRequest) editsEventData() bool {
-	return r.Name != nil || r.Description != nil || r.Organizer != nil || r.MaxParticipants != nil
+	return postgres.EventChanges{Name: r.Name, Description: r.Description, Organizer: r.Organizer, MaxParticipants: r.MaxParticipants}.EditsEventData()
+}
+
+// respondCapacityBelowRegistered answers 400 MAX_PARTICIPANTS_BELOW_REGISTERED with the count (EVE-E10).
+func respondCapacityBelowRegistered(c *gin.Context, count int) {
+	c.JSON(http.StatusBadRequest, gin.H{
+		"error":         "max_participants cannot be lower than the registered participants",
+		"code":          "MAX_PARTICIPANTS_BELOW_REGISTERED",
+		"current_count": count,
+	})
 }
 
 // respondInvalidCoverColor answers 400 INVALID_COVER_COLOR listing the accepted identifiers.
@@ -1661,6 +1843,15 @@ func (h *EventHandler) UpdateEvent(c *gin.Context) {
 		})
 		return
 	}
+	if req.Visibility != nil {
+		h.log.Warn("attempt to edit the visibility of an event", "event_id", eventID)
+		c.JSON(http.StatusBadRequest, gin.H{
+			"error":   "The visibility of an event cannot be changed",
+			"code":    "VISIBILITY_NOT_EDITABLE",
+			"details": "visibility is chosen when the event is created and never changes",
+		})
+		return
+	}
 	if details := validateUpdateEventRequest(req); details != "" {
 		h.log.Warn("invalid event update", "event_id", eventID, "details", details)
 		c.JSON(http.StatusBadRequest, gin.H{
@@ -1707,11 +1898,7 @@ func (h *EventHandler) UpdateEvent(c *gin.Context) {
 			return
 		}
 		if *req.MaxParticipants < len(participants) {
-			c.JSON(http.StatusBadRequest, gin.H{
-				"error":         "max_participants cannot be lower than the registered participants",
-				"code":          "MAX_PARTICIPANTS_BELOW_REGISTERED",
-				"current_count": len(participants),
-			})
+			respondCapacityBelowRegistered(c, len(participants))
 			return
 		}
 	}
@@ -1735,22 +1922,39 @@ func (h *EventHandler) UpdateEvent(c *gin.Context) {
 				return
 			}
 		}
-		existingEvent.Name = *req.Name
-	}
-	if req.Description != nil {
-		existingEvent.Description = *req.Description
-	}
-	if req.Organizer != nil {
-		existingEvent.Organizer = *req.Organizer
-	}
-	if req.MaxParticipants != nil {
-		existingEvent.MaxParticipants = req.MaxParticipants
-	}
-	if req.CoverColor != nil {
-		existingEvent.CoverColor = event.CoverColor(*req.CoverColor)
 	}
 
-	if err := h.eventRepo.Update(existingEvent); err != nil {
+	// Only the edited fields are written, with the stage checked again under the event row's lock:
+	// a cancellation, pause, stage change or new close committed since the read above is kept. A new
+	// capacity is checked again there against the registered participants (GAR-12).
+	changes := postgres.EventChanges{
+		Name:            req.Name,
+		Description:     req.Description,
+		Organizer:       req.Organizer,
+		MaxParticipants: req.MaxParticipants,
+	}
+	if req.CoverColor != nil {
+		color := event.CoverColor(*req.CoverColor)
+		changes.CoverColor = &color
+	}
+	updatedEvent, err := h.eventRepo.UpdateDetails(eventID, changes)
+	var notEditable *postgres.EventDataNotEditableError
+	if errors.As(err, &notEditable) {
+		h.log.Warn("event left creation/participation before the update", "event_id", eventID, "current_stage", notEditable.Stage)
+		c.JSON(http.StatusConflict, gin.H{
+			"error":         "Event can only be updated during creation or participation stage",
+			"code":          "INVALID_UPDATE_STAGE",
+			"current_stage": notEditable.Stage.String(),
+		})
+		return
+	}
+	var belowRegistered *postgres.CapacityBelowRegisteredError
+	if errors.As(err, &belowRegistered) {
+		h.log.Warn("participants registered before the capacity was lowered", "event_id", eventID, "current_count", belowRegistered.Count)
+		respondCapacityBelowRegistered(c, belowRegistered.Count)
+		return
+	}
+	if err != nil {
 		h.log.Error("failed to update event", "event_id", eventID, "error", err)
 		c.JSON(http.StatusInternalServerError, gin.H{
 			"error": "Failed to update event",
@@ -1759,10 +1963,10 @@ func (h *EventHandler) UpdateEvent(c *gin.Context) {
 		return
 	}
 
-	detail, _ := h.buildEventDetail(existingEvent)
+	detail, _ := h.buildEventDetail(updatedEvent)
 	h.log.Info("event updated", "event_id", eventID)
 	c.JSON(http.StatusOK, gin.H{
-		"data":    detail,
+		"data":    withInvitationCode(c, updatedEvent, detail),
 		"message": "Event updated successfully",
 		"code":    "EVENT_UPDATED",
 	})
@@ -1821,97 +2025,6 @@ func (h *EventHandler) DeleteEvent(c *gin.Context) {
 		"error":   "Event delete feature is not yet implemented",
 		"code":    "NOT_IMPLEMENTED",
 		"details": "EventRepository.Delete method needs to be added",
-	})
-}
-
-// RemoveParticipant handles DELETE /api/events/{event_id}/participants/{participant_id}
-func (h *EventHandler) RemoveParticipant(c *gin.Context) {
-	eventID := c.Param("event_id")
-	participantID := c.Param("participant_id")
-
-	h.log.Debug("removing participant", "event_id", eventID, "participant_id", participantID)
-
-	// Validate required parameters
-	if eventID == "" || participantID == "" {
-		h.log.Warn("missing required parameters", "event_id", eventID, "participant_id", participantID)
-		c.JSON(http.StatusBadRequest, gin.H{
-			"error": "event_id and participant_id are required",
-			"code":  "MISSING_PARAMETERS",
-		})
-		return
-	}
-
-	// Validate UUID formats
-	if _, err := uuid.Parse(eventID); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{
-			"error": "Invalid event_id format",
-			"code":  "INVALID_EVENT_ID",
-		})
-		return
-	}
-
-	if _, err := uuid.Parse(participantID); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{
-			"error": "Invalid participant_id format",
-			"code":  "INVALID_PARTICIPANT_ID",
-		})
-		return
-	}
-
-	// Get existing event
-	existingEvent, err := h.eventRepo.GetByID(eventID)
-	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{
-			"error": "Event not found",
-			"code":  "EVENT_NOT_FOUND",
-		})
-		return
-	}
-
-	// Only allow removal during participation stage
-	if existingEvent.Stage != event.StageParticipation {
-		c.JSON(http.StatusBadRequest, gin.H{
-			"error":         "Participants can only be removed during participation stage",
-			"code":          "INVALID_REMOVAL_STAGE",
-			"current_stage": existingEvent.Stage.String(),
-		})
-		return
-	}
-
-	participantEvents, err := h.eventRepo.GetByParticipant(participantID)
-	isRegistered := false
-	if err == nil {
-		for _, evt := range participantEvents {
-			if evt.ID.String() == eventID {
-				isRegistered = true
-				break
-			}
-		}
-	}
-
-	if !isRegistered {
-		c.JSON(http.StatusNotFound, gin.H{
-			"error": "Participant is not registered for this event",
-			"code":  "NOT_REGISTERED",
-		})
-		return
-	}
-
-	// Remove participant from event
-	if err := h.eventRepo.RemoveParticipant(eventID, participantID); err != nil {
-		h.log.Error("failed to remove participant", "event_id", eventID, "participant_id", participantID, "error", err)
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"error": "Failed to remove participant",
-			"code":  "REMOVAL_ERROR",
-		})
-		return
-	}
-
-	h.log.Info("participant removed successfully", "event_id", eventID, "participant_id", participantID)
-
-	c.JSON(http.StatusOK, gin.H{
-		"message": "Participant removed successfully",
-		"code":    "PARTICIPANT_REMOVED",
 	})
 }
 

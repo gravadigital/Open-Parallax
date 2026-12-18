@@ -18,6 +18,7 @@ import (
 	"github.com/gravadigital/openparallax/api/internal/domain/participant"
 	"github.com/gravadigital/openparallax/api/internal/domain/vote"
 	"github.com/gravadigital/openparallax/api/internal/email"
+	"github.com/gravadigital/openparallax/api/internal/storage/postgres"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -46,6 +47,13 @@ func newTestEventHandlerSet() *testEventHandlerSet {
 	// no-ops and won't panic or block on a real SMTP connection.
 	s.handler = NewEventHandler(s.eventRepo, s.userRepo, s.attachmentRepo, s.voteRepo, s.setupRepo, email.NewEmailService(&config.Config{}), nil, &config.Config{}, notification.NewService(s.notifRepo))
 	return s
+}
+
+// useVoteHandler makes vh the handler that calculates the results, and its repositories the ones
+// the emulated publication transaction hands to the calculation.
+func useVoteHandler(s *testEventHandlerSet, vh *DistributedVoteHandler) {
+	s.handler.voteHandler = vh
+	s.setupRepo.repos = vh.repositories()
 }
 
 func dateStr(t time.Time) string {
@@ -99,7 +107,7 @@ func performAuthedRequest(t *testing.T, method string, handlerFunc gin.HandlerFu
 
 func TestCreateEvent_Success(t *testing.T) {
 	s := newTestEventHandlerSet()
-	author := participant.NewOrganizer("Ana", "Author", "author@example.com")
+	author := participant.NewParticipant("Ana", "Author", "author@example.com")
 	s.userRepo.addUser(author)
 
 	body := map[string]interface{}{
@@ -131,7 +139,7 @@ func TestCreateEvent_RejectsUnauthenticated(t *testing.T) {
 
 func TestCreateEvent_RejectsPastStartDate(t *testing.T) {
 	s := newTestEventHandlerSet()
-	author := participant.NewOrganizer("Ana", "Author", "author@example.com")
+	author := participant.NewParticipant("Ana", "Author", "author@example.com")
 	s.userRepo.addUser(author)
 
 	body := map[string]interface{}{
@@ -148,7 +156,7 @@ func TestCreateEvent_RejectsPastStartDate(t *testing.T) {
 
 func TestCreateEvent_RejectsEndBeforeStart(t *testing.T) {
 	s := newTestEventHandlerSet()
-	author := participant.NewOrganizer("Ana", "Author", "author@example.com")
+	author := participant.NewParticipant("Ana", "Author", "author@example.com")
 	s.userRepo.addUser(author)
 
 	body := map[string]interface{}{
@@ -165,7 +173,7 @@ func TestCreateEvent_RejectsEndBeforeStart(t *testing.T) {
 
 func TestCreateEvent_RejectsDurationTooShort(t *testing.T) {
 	s := newTestEventHandlerSet()
-	author := participant.NewOrganizer("Ana", "Author", "author@example.com")
+	author := participant.NewParticipant("Ana", "Author", "author@example.com")
 	s.userRepo.addUser(author)
 
 	sameDay := dateStr(time.Now().AddDate(0, 0, 3))
@@ -183,7 +191,7 @@ func TestCreateEvent_RejectsDurationTooShort(t *testing.T) {
 
 func TestCreateEvent_RejectsDurationTooLong(t *testing.T) {
 	s := newTestEventHandlerSet()
-	author := participant.NewOrganizer("Ana", "Author", "author@example.com")
+	author := participant.NewParticipant("Ana", "Author", "author@example.com")
 	s.userRepo.addUser(author)
 
 	body := map[string]interface{}{
@@ -200,7 +208,7 @@ func TestCreateEvent_RejectsDurationTooLong(t *testing.T) {
 
 func TestCreateEvent_RejectsDuplicateName(t *testing.T) {
 	s := newTestEventHandlerSet()
-	author := participant.NewOrganizer("Ana", "Author", "author@example.com")
+	author := participant.NewParticipant("Ana", "Author", "author@example.com")
 	s.userRepo.addUser(author)
 	existing := event.NewEvent("Star Party", "desc", author.ID, time.Now(), time.Now().AddDate(0, 0, 1), "org")
 	s.eventRepo.addEvent(existing)
@@ -219,7 +227,7 @@ func TestCreateEvent_RejectsDuplicateName(t *testing.T) {
 
 func TestCreateEvent_RejectsMaxParticipantsBelowOne(t *testing.T) {
 	s := newTestEventHandlerSet()
-	author := participant.NewOrganizer("Ana", "Author", "author@example.com")
+	author := participant.NewParticipant("Ana", "Author", "author@example.com")
 	s.userRepo.addUser(author)
 
 	body := map[string]interface{}{
@@ -237,7 +245,7 @@ func TestCreateEvent_RejectsMaxParticipantsBelowOne(t *testing.T) {
 
 func TestCreateEvent_RejectsMaxParticipantsAboveLimit(t *testing.T) {
 	s := newTestEventHandlerSet()
-	author := participant.NewOrganizer("Ana", "Author", "author@example.com")
+	author := participant.NewParticipant("Ana", "Author", "author@example.com")
 	s.userRepo.addUser(author)
 
 	body := map[string]interface{}{
@@ -255,7 +263,7 @@ func TestCreateEvent_RejectsMaxParticipantsAboveLimit(t *testing.T) {
 
 func TestCreateEvent_AcceptsValidMaxParticipants(t *testing.T) {
 	s := newTestEventHandlerSet()
-	author := participant.NewOrganizer("Ana", "Author", "author@example.com")
+	author := participant.NewParticipant("Ana", "Author", "author@example.com")
 	s.userRepo.addUser(author)
 
 	body := map[string]interface{}{
@@ -368,9 +376,10 @@ func TestUpdateEventStage_OpensVotingInOneOperation(t *testing.T) {
 	assert.Equal(t, float64(3), voting["total_attachments"])
 	cfg := voting["configuration"].(map[string]interface{})
 	assert.Equal(t, float64(2), cfg["attachments_per_evaluator"])
-	assert.Equal(t, 0.6, cfg["quality_good_threshold"])
-	assert.Equal(t, 0.3, cfg["quality_bad_threshold"])
-	assert.Equal(t, float64(3), cfg["adjustment_magnitude"])
+	assert.Equal(t, 0.7, cfg["quality_good_threshold"], "[VOT-02]")
+	assert.Equal(t, 0.45, cfg["quality_bad_threshold"], "[VOT-02]")
+	assert.Equal(t, float64(1), cfg["adjustment_magnitude"], "[VOT-02]")
+	assert.Equal(t, float64(10), cfg["non_evaluator_penalty"], "[VOT-02]")
 	assert.Equal(t, float64(2), cfg["min_evaluations_per_file"])
 	assert.Equal(t, f.event.ID.String(), cfg["event_id"])
 	assert.NotEmpty(t, cfg["id"])
@@ -524,21 +533,23 @@ func TestUpdateEventStage_VotingConfigurationDefaultsAndRules(t *testing.T) {
 }
 
 func TestUpdateEventStage_VotingSetupFailureReturns500WithoutWritingTheStage(t *testing.T) {
-	s := newTestEventHandlerSet()
-	f := seedOpenVoting(s, 4, 3)
-	s.setupRepo.eventRepo = nil
-	s.setupRepo.OpenVotingFunc = func(string, *time.Time, *vote.VotingConfiguration, []*vote.Assignment) error {
-		return errors.New("insert assignments")
-	}
+	t.Run("[VOT-E20] an internal failure saving the voting answers 500 VOTING_SETUP_ERROR and the event stays in participation", func(t *testing.T) {
+		s := newTestEventHandlerSet()
+		f := seedOpenVoting(s, 4, 3)
+		s.setupRepo.eventRepo = nil
+		s.setupRepo.OpenVotingFunc = func(string, *time.Time, *vote.VotingConfiguration, []*vote.Assignment) error {
+			return errors.New("insert assignments")
+		}
 
-	w := patchStage(t, s, f.event.ID, votingBody(dateStr(time.Now().AddDate(0, 0, 3)), map[string]interface{}{"attachments_per_evaluator": 2}))
+		w := patchStage(t, s, f.event.ID, votingBody(dateStr(time.Now().AddDate(0, 0, 3)), map[string]interface{}{"attachments_per_evaluator": 2}))
 
-	require.Equal(t, http.StatusInternalServerError, w.Code, w.Body.String())
-	resp := jsonBody(t, w)
-	assert.Equal(t, "VOTING_SETUP_ERROR", resp["code"])
-	assert.NotContains(t, resp, "data")
-	assert.Equal(t, event.StageParticipation, f.event.Stage)
-	assert.Zero(t, s.eventRepo.stageUpdates)
+		require.Equal(t, http.StatusInternalServerError, w.Code, w.Body.String())
+		resp := jsonBody(t, w)
+		assert.Equal(t, "VOTING_SETUP_ERROR", resp["code"])
+		assert.NotContains(t, resp, "data")
+		assert.Equal(t, event.StageParticipation, f.event.Stage)
+		assert.Zero(t, s.eventRepo.stageUpdates)
+	})
 }
 
 func TestUpdateEventStage_OpeningReplacesAnExistingConfiguration(t *testing.T) {
@@ -582,7 +593,7 @@ func TestUpdateEventStage_OpensVotingWithExclusionByDefault(t *testing.T) {
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	require.NotNil(t, s.setupRepo.config)
 	assert.Equal(t, vote.SanctionExclusion, s.setupRepo.config.NonEvaluatorSanction)
-	assert.Equal(t, vote.DefaultNonEvaluatorPenalty, s.setupRepo.config.NonEvaluatorPenalty)
+	assert.Equal(t, vote.DefaultNonEvaluatorPenaltyFor(s.setupRepo.config.AdjustmentMagnitude), s.setupRepo.config.NonEvaluatorPenalty)
 }
 
 func TestUpdateEventStage_OpensVotingWithPenalty(t *testing.T) {
@@ -618,7 +629,7 @@ func TestUpdateEventStage_RejectsInvalidSanction(t *testing.T) {
 
 // The preview and the opening must agree on which m is acceptable.
 func TestUpdateEventStage_AcceptsRecommendedMAndRejectsBelowMinimum(t *testing.T) {
-	tests := []struct{ k, recommended, belowMin int }{{3, 2, 1}, {4, 3, 1}, {10, 7, 5}}
+	tests := []struct{ k, recommended, belowMin int }{{3, 2, 1}, {4, 3, 2}, {10, 8, 2}}
 	for _, tt := range tests {
 		minM, _, recommendedM := vote.VotingBounds(tt.k)
 		require.Equal(t, tt.recommended, recommendedM)
@@ -635,6 +646,43 @@ func TestUpdateEventStage_AcceptsRecommendedMAndRejectsBelowMinimum(t *testing.T
 		require.Equal(t, http.StatusBadRequest, w.Code, "k=%d below min", tt.k)
 		assert.Equal(t, "MATH_CONSTRAINT_VIOLATION", jsonBody(t, w)["code"])
 	}
+}
+
+func TestUpdateEventStage_AcceptsMBelowTheRecommended(t *testing.T) {
+	s := newTestEventHandlerSet()
+	f := seedOpenVoting(s, 5, 5)
+
+	w := patchStage(t, s, f.event.ID, votingBody(dateStr(time.Now().AddDate(0, 0, 3)), map[string]interface{}{"attachments_per_evaluator": 3}))
+
+	require.Equal(t, http.StatusOK, w.Code, "[VOT-04] m=3 is accepted with k=5, below the recommended 4: %s", w.Body.String())
+	assert.Equal(t, 3, s.setupRepo.config.AttachmentsPerEvaluator)
+	assert.NotContains(t, w.Body.String(), "warning", "[VOT-04] the api accepts it without a warning (DEC-35)")
+}
+
+func TestUpdateEventStage_DefaultAdjustmentAndPenaltyFollowKAndM(t *testing.T) {
+	s := newTestEventHandlerSet()
+	f := seedOpenVoting(s, 100, 100)
+
+	w := patchStage(t, s, f.event.ID, votingBody(dateStr(time.Now().AddDate(0, 0, 3)), map[string]interface{}{"attachments_per_evaluator": 8}))
+
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	assert.Equal(t, 9, s.setupRepo.config.AdjustmentMagnitude, "[VOT-02] k=100, m=8 gives n=9")
+	assert.Equal(t, 18, s.setupRepo.config.NonEvaluatorPenalty, "[VOT-02] max(10, 2·9)")
+	assert.Equal(t, 0.7, s.setupRepo.config.QualityGoodThreshold, "[VOT-02]")
+	assert.Equal(t, 0.45, s.setupRepo.config.QualityBadThreshold, "[VOT-02]")
+}
+
+func TestUpdateEventStage_RejectsAdjustmentAboveItsCap(t *testing.T) {
+	s := newTestEventHandlerSet()
+	f := seedOpenVoting(s, 3, 3)
+
+	w := patchStage(t, s, f.event.ID, votingBody(dateStr(time.Now().AddDate(0, 0, 3)), map[string]interface{}{
+		"attachments_per_evaluator": 2, "adjustment_magnitude": 2,
+	}))
+
+	require.Equal(t, http.StatusBadRequest, w.Code, "[VOT-E5] with 3 proposals n is at most 1")
+	assert.Equal(t, "MATH_CONSTRAINT_VIOLATION", jsonBody(t, w)["code"])
+	assert.Zero(t, s.setupRepo.calls)
 }
 
 func TestUpdateEventStage_RejectsPastEstimatedDate(t *testing.T) {
@@ -743,161 +791,230 @@ func newRegisterableEvent() (*event.Event, uuid.UUID) {
 	return e, authorID
 }
 
-func TestRegisterParticipant_Success(t *testing.T) {
-	s := newTestEventHandlerSet()
-	e, _ := newRegisterableEvent()
-	s.eventRepo.addEvent(e)
-
-	body := map[string]interface{}{"participant_name": "New Person", "participant_email": "new@example.com"}
-	w := performRequest(t, http.MethodPost, s.handler.RegisterParticipant,
-		gin.Params{{Key: "event_id", Value: e.ID.String()}}, "", body)
-
-	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
-	assert.Equal(t, "PARTICIPANT_REGISTERED", jsonBody(t, w)["code"])
+// verifiedParticipant adds to repo an account with its email verified.
+func verifiedParticipant(repo *mockUserRepository, name, email string) *participant.User {
+	u := participant.NewParticipant(name, "", email)
+	verified := time.Now().Add(-time.Hour)
+	u.EmailVerifiedAt = &verified
+	repo.addUser(u)
+	return u
 }
 
-func TestRegisterParticipant_RejectsWrongStage(t *testing.T) {
-	s := newTestEventHandlerSet()
-	e, _ := newRegisterableEvent()
-	e.Stage = event.StageVoting
-	s.eventRepo.addEvent(e)
-
-	body := map[string]interface{}{"participant_name": "New Person", "participant_email": "new@example.com"}
-	w := performRequest(t, http.MethodPost, s.handler.RegisterParticipant,
-		gin.Params{{Key: "event_id", Value: e.ID.String()}}, "", body)
-
-	assert.Equal(t, http.StatusBadRequest, w.Code)
-	assert.Equal(t, "INVALID_REGISTRATION_STAGE", jsonBody(t, w)["code"])
+// register sends the registration of eventID with the session of userID (no session when empty).
+func register(t *testing.T, s *testEventHandlerSet, eventID uuid.UUID, userID string, body interface{}) *httptest.ResponseRecorder {
+	t.Helper()
+	return performAuthedRequest(t, http.MethodPost, s.handler.RegisterParticipant,
+		gin.Params{{Key: "event_id", Value: eventID.String()}}, userID, body)
 }
 
-func TestRegisterParticipant_RejectsPausedEvent(t *testing.T) {
-	s := newTestEventHandlerSet()
-	e, _ := newRegisterableEvent()
-	e.IsPaused = true
-	s.eventRepo.addEvent(e)
+func TestRegisterParticipant(t *testing.T) {
+	t.Run("[INS-01][GAR-19] the account of the session is registered: the name and email in the body are ignored and no account is created", func(t *testing.T) {
+		s := newTestEventHandlerSet()
+		e, _ := newRegisterableEvent()
+		s.eventRepo.addEvent(e)
+		ana := verifiedParticipant(s.userRepo, "Ana", "ana@example.com")
+		victim := verifiedParticipant(s.userRepo, "Victima", "victim@example.com")
+		accounts := len(s.userRepo.users)
 
-	body := map[string]interface{}{"participant_name": "New Person", "participant_email": "new@example.com"}
-	w := performRequest(t, http.MethodPost, s.handler.RegisterParticipant,
-		gin.Params{{Key: "event_id", Value: e.ID.String()}}, "", body)
+		w := register(t, s, e.ID, ana.ID.String(), map[string]interface{}{
+			"participant_name": "Otra", "participant_email": "victim@example.com",
+		})
 
-	assert.Equal(t, http.StatusForbidden, w.Code)
-	assert.Equal(t, "EVENT_PAUSED", jsonBody(t, w)["code"])
-}
-
-func TestRegisterParticipant_RejectsCreatorSelfRegistration(t *testing.T) {
-	s := newTestEventHandlerSet()
-	e, authorID := newRegisterableEvent()
-	s.eventRepo.addEvent(e)
-	author := &participant.User{ID: authorID, Name: "Author", Email: "author@example.com", Role: participant.RoleOrganizer}
-	s.userRepo.addUser(author)
-
-	body := map[string]interface{}{"participant_name": "Author", "participant_email": "author@example.com"}
-	w := performRequest(t, http.MethodPost, s.handler.RegisterParticipant,
-		gin.Params{{Key: "event_id", Value: e.ID.String()}}, "", body)
-
-	assert.Equal(t, http.StatusBadRequest, w.Code)
-	assert.Equal(t, "CREATOR_CANNOT_REGISTER", jsonBody(t, w)["code"])
-}
-
-func TestRegisterParticipant_RejectsDuplicateRegistration(t *testing.T) {
-	s := newTestEventHandlerSet()
-	e, _ := newRegisterableEvent()
-	s.eventRepo.addEvent(e)
-	existing := participant.NewParticipant("Existing", "Person", "existing@example.com")
-	s.userRepo.addUser(existing)
-	s.eventRepo.byParticipant[existing.ID.String()] = []*event.Event{e}
-
-	body := map[string]interface{}{"participant_name": "Existing", "participant_email": "existing@example.com"}
-	w := performRequest(t, http.MethodPost, s.handler.RegisterParticipant,
-		gin.Params{{Key: "event_id", Value: e.ID.String()}}, "", body)
-
-	assert.Equal(t, http.StatusConflict, w.Code)
-	assert.Equal(t, "ALREADY_REGISTERED", jsonBody(t, w)["code"])
-}
-
-func TestRegisterParticipant_RejectsWhenMaxParticipantsReached(t *testing.T) {
-	s := newTestEventHandlerSet()
-	e, _ := newRegisterableEvent()
-	maxP := 1
-	e.MaxParticipants = &maxP
-	s.eventRepo.addEvent(e)
-
-	existing := participant.NewParticipant("Existing", "Person", "existing@example.com")
-	s.userRepo.addUser(existing)
-	s.userRepo.setEventParticipants(e.ID.String(), []*participant.UserWithEventRole{
-		{User: *existing, EventRole: "participant"},
+		require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+		data := jsonBody(t, w)["data"].(map[string]interface{})
+		assert.Equal(t, ana.ID.String(), data["participant_id"])
+		assert.Equal(t, "Ana", data["participant_name"])
+		assert.Equal(t, "ana@example.com", data["participant_email"])
+		assert.Equal(t, "PARTICIPANT_REGISTERED", jsonBody(t, w)["code"])
+		assert.Equal(t, []string{ana.ID.String()}, s.eventRepo.addedParticipants(e.ID.String()), "only the session's account is registered")
+		assert.NotContains(t, s.eventRepo.addedParticipants(e.ID.String()), victim.ID.String())
+		assert.Len(t, s.userRepo.users, accounts, "no account is created")
 	})
 
-	body := map[string]interface{}{"participant_name": "New Person", "participant_email": "new@example.com"}
-	w := performRequest(t, http.MethodPost, s.handler.RegisterParticipant,
-		gin.Params{{Key: "event_id", Value: e.ID.String()}}, "", body)
+	t.Run("[INS-01] a body that is not even JSON is ignored too", func(t *testing.T) {
+		s := newTestEventHandlerSet()
+		e, _ := newRegisterableEvent()
+		s.eventRepo.addEvent(e)
+		ana := verifiedParticipant(s.userRepo, "Ana", "ana@example.com")
 
-	assert.Equal(t, http.StatusBadRequest, w.Code)
-	assert.Equal(t, "MAX_PARTICIPANTS_REACHED", jsonBody(t, w)["code"])
-}
+		w := register(t, s, e.ID, ana.ID.String(), "not json")
+		assert.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+	})
 
-func TestRegisterParticipant_UsesDefaultMaxParticipantsOfTwenty(t *testing.T) {
-	s := newTestEventHandlerSet()
-	e, _ := newRegisterableEvent() // MaxParticipants left nil -> default 20
-	s.eventRepo.addEvent(e)
+	t.Run("[INS-E21] without a session the handler is never reached by the router; called anyway it answers 401 UNAUTHORIZED and creates nothing", func(t *testing.T) {
+		s := newTestEventHandlerSet()
+		e, _ := newRegisterableEvent()
+		s.eventRepo.addEvent(e)
 
-	existingUsers := make([]*participant.UserWithEventRole, 20)
-	for i := 0; i < 20; i++ {
-		u := participant.NewParticipant("P", "P", uuid.NewString()+"@example.com")
-		existingUsers[i] = &participant.UserWithEventRole{User: *u, EventRole: "participant"}
-	}
-	s.userRepo.setEventParticipants(e.ID.String(), existingUsers)
+		w := register(t, s, e.ID, "", map[string]interface{}{"participant_name": "Ana", "participant_email": "ana@example.com"})
+		assert.Equal(t, http.StatusUnauthorized, w.Code)
+		assert.Equal(t, "UNAUTHORIZED", jsonBody(t, w)["error"])
+		assert.Empty(t, s.userRepo.users)
+		assert.Empty(t, s.eventRepo.addedParticipants(e.ID.String()))
+	})
 
-	body := map[string]interface{}{"participant_name": "New Person", "participant_email": "new21@example.com"}
-	w := performRequest(t, http.MethodPost, s.handler.RegisterParticipant,
-		gin.Params{{Key: "event_id", Value: e.ID.String()}}, "", body)
+	t.Run("[INS-E21] a session whose account does not exist answers 401 UNAUTHORIZED", func(t *testing.T) {
+		s := newTestEventHandlerSet()
+		e, _ := newRegisterableEvent()
+		s.eventRepo.addEvent(e)
 
-	assert.Equal(t, http.StatusBadRequest, w.Code)
-	resp := jsonBody(t, w)
-	assert.Equal(t, "MAX_PARTICIPANTS_REACHED", resp["code"])
-	assert.Equal(t, float64(20), resp["max_participants"])
-}
+		w := register(t, s, e.ID, uuid.NewString(), nil)
+		assert.Equal(t, http.StatusUnauthorized, w.Code)
+		assert.Empty(t, s.eventRepo.addedParticipants(e.ID.String()))
+	})
 
-// ---------------------------------------------------------------------------
-// RemoveParticipant
-// ---------------------------------------------------------------------------
+	t.Run("[INS-E22][INV-14] an account without its email verified is not registered: 403 EMAIL_NOT_VERIFIED", func(t *testing.T) {
+		s := newTestEventHandlerSet()
+		e, _ := newRegisterableEvent()
+		s.eventRepo.addEvent(e)
+		unverified := participant.NewParticipant("Ana", "", "ana@example.com")
+		s.userRepo.addUser(unverified)
 
-func TestRemoveParticipant_RejectsNotRegistered(t *testing.T) {
-	s := newTestEventHandlerSet()
-	e, _ := newRegisterableEvent()
-	s.eventRepo.addEvent(e)
+		w := register(t, s, e.ID, unverified.ID.String(), nil)
+		assert.Equal(t, http.StatusForbidden, w.Code)
+		assert.Equal(t, "EMAIL_NOT_VERIFIED", jsonBody(t, w)["code"])
+		assert.Empty(t, s.eventRepo.addedParticipants(e.ID.String()))
+	})
 
-	w := performRequest(t, http.MethodDelete, s.handler.RemoveParticipant,
-		gin.Params{{Key: "event_id", Value: e.ID.String()}, {Key: "participant_id", Value: uuid.New().String()}}, "", nil)
+	t.Run("[INS-03] the stage is checked before reading the account", func(t *testing.T) {
+		s := newTestEventHandlerSet()
+		e, _ := newRegisterableEvent()
+		e.Stage = event.StageVoting
+		s.eventRepo.addEvent(e)
+		s.userRepo.getByIDErr = errors.New("the account must not be read")
 
-	assert.Equal(t, http.StatusNotFound, w.Code)
-	assert.Equal(t, "NOT_REGISTERED", jsonBody(t, w)["code"])
-}
+		w := register(t, s, e.ID, uuid.NewString(), nil)
+		assert.Equal(t, http.StatusBadRequest, w.Code)
+		assert.Equal(t, "INVALID_REGISTRATION_STAGE", jsonBody(t, w)["code"])
+	})
 
-func TestRemoveParticipant_RejectsWrongStage(t *testing.T) {
-	s := newTestEventHandlerSet()
-	e, _ := newRegisterableEvent()
-	e.Stage = event.StageVoting
-	s.eventRepo.addEvent(e)
+	t.Run("[INS-03][INS-E3] the pause is checked before reading the account", func(t *testing.T) {
+		s := newTestEventHandlerSet()
+		e, _ := newRegisterableEvent()
+		e.IsPaused = true
+		s.eventRepo.addEvent(e)
+		s.userRepo.getByIDErr = errors.New("the account must not be read")
 
-	w := performRequest(t, http.MethodDelete, s.handler.RemoveParticipant,
-		gin.Params{{Key: "event_id", Value: e.ID.String()}, {Key: "participant_id", Value: uuid.New().String()}}, "", nil)
+		w := register(t, s, e.ID, uuid.NewString(), nil)
+		assert.Equal(t, http.StatusForbidden, w.Code)
+		assert.Equal(t, "EVENT_PAUSED", jsonBody(t, w)["code"])
+	})
 
-	assert.Equal(t, http.StatusBadRequest, w.Code)
-	assert.Equal(t, "INVALID_REMOVAL_STAGE", jsonBody(t, w)["code"])
-}
+	t.Run("[INS-E4][INS-03] the account of the session is the author's: 400 CREATOR_CANNOT_REGISTER, before the verification", func(t *testing.T) {
+		s := newTestEventHandlerSet()
+		e, authorID := newRegisterableEvent()
+		s.eventRepo.addEvent(e)
+		author := &participant.User{ID: authorID, Name: "Author", Email: "author@example.com", Role: participant.RoleParticipant}
+		s.userRepo.addUser(author) // unverified: the author check comes first
 
-func TestRemoveParticipant_Success(t *testing.T) {
-	s := newTestEventHandlerSet()
-	e, _ := newRegisterableEvent()
-	s.eventRepo.addEvent(e)
-	p := participant.NewParticipant("P", "P", "p@example.com")
-	s.eventRepo.byParticipant[p.ID.String()] = []*event.Event{e}
+		w := register(t, s, e.ID, authorID.String(), nil)
+		assert.Equal(t, http.StatusBadRequest, w.Code)
+		assert.Equal(t, "CREATOR_CANNOT_REGISTER", jsonBody(t, w)["code"])
+	})
 
-	w := performRequest(t, http.MethodDelete, s.handler.RemoveParticipant,
-		gin.Params{{Key: "event_id", Value: e.ID.String()}, {Key: "participant_id", Value: p.ID.String()}}, "", nil)
+	t.Run("[INS-E5][INS-03] the account is already registered: 409 ALREADY_REGISTERED, before the verification", func(t *testing.T) {
+		s := newTestEventHandlerSet()
+		e, _ := newRegisterableEvent()
+		s.eventRepo.addEvent(e)
+		existing := participant.NewParticipant("Existing", "Person", "existing@example.com") // unverified, registered before #639
+		s.userRepo.addUser(existing)
+		s.eventRepo.byParticipant[existing.ID.String()] = []*event.Event{e}
 
-	assert.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		w := register(t, s, e.ID, existing.ID.String(), nil)
+		assert.Equal(t, http.StatusConflict, w.Code)
+		assert.Equal(t, "ALREADY_REGISTERED", jsonBody(t, w)["code"])
+	})
+
+	t.Run("[INS-03][INS-E6] the quota is checked after the verification", func(t *testing.T) {
+		s := newTestEventHandlerSet()
+		e, _ := newRegisterableEvent()
+		maxP := 1
+		e.MaxParticipants = &maxP
+		s.eventRepo.addEvent(e)
+		existing := verifiedParticipant(s.userRepo, "Existing", "existing@example.com")
+		s.userRepo.setEventParticipants(e.ID.String(), []*participant.UserWithEventRole{{User: *existing, EventRole: "participant"}})
+
+		unverified := participant.NewParticipant("Ana", "", "ana@example.com")
+		s.userRepo.addUser(unverified)
+		w := register(t, s, e.ID, unverified.ID.String(), nil)
+		assert.Equal(t, "EMAIL_NOT_VERIFIED", jsonBody(t, w)["code"], "an unverified account hears about the verification, not the quota")
+
+		ana := verifiedParticipant(s.userRepo, "Ana", "ana2@example.com")
+		w = register(t, s, e.ID, ana.ID.String(), nil)
+		assert.Equal(t, http.StatusBadRequest, w.Code)
+		assert.Equal(t, "MAX_PARTICIPANTS_REACHED", jsonBody(t, w)["code"])
+	})
+
+	t.Run("[INS-03][INS-E6] the quota defaults to twenty", func(t *testing.T) {
+		s := newTestEventHandlerSet()
+		e, _ := newRegisterableEvent() // MaxParticipants left nil -> default 20
+		s.eventRepo.addEvent(e)
+		existingUsers := make([]*participant.UserWithEventRole, 20)
+		for i := 0; i < 20; i++ {
+			u := participant.NewParticipant("P", "P", uuid.NewString()+"@example.com")
+			existingUsers[i] = &participant.UserWithEventRole{User: *u, EventRole: "participant"}
+		}
+		s.userRepo.setEventParticipants(e.ID.String(), existingUsers)
+		ana := verifiedParticipant(s.userRepo, "Ana", "new21@example.com")
+
+		w := register(t, s, e.ID, ana.ID.String(), nil)
+		assert.Equal(t, http.StatusBadRequest, w.Code)
+		resp := jsonBody(t, w)
+		assert.Equal(t, "MAX_PARTICIPANTS_REACHED", resp["code"])
+		assert.Equal(t, float64(20), resp["max_participants"])
+	})
+
+	t.Run("[INS-E6][GAR-12] a full event found under the event lock answers 400 MAX_PARTICIPANTS_REACHED with the count and the capacity found there", func(t *testing.T) {
+		s := newTestEventHandlerSet()
+		e, _ := newRegisterableEvent()
+		s.eventRepo.addEvent(e)
+		s.eventRepo.registerErr = &postgres.CapacityReachedError{Count: 4, Capacity: 4}
+		ana := verifiedParticipant(s.userRepo, "Ana", "ana@example.com")
+
+		w := register(t, s, e.ID, ana.ID.String(), nil)
+		assert.Equal(t, http.StatusBadRequest, w.Code)
+		resp := jsonBody(t, w)
+		assert.Equal(t, "MAX_PARTICIPANTS_REACHED", resp["code"])
+		assert.Equal(t, "Maximum number of participants reached for this event", resp["error"])
+		assert.Equal(t, float64(4), resp["current_count"])
+		assert.Equal(t, float64(4), resp["max_participants"])
+	})
+
+	t.Run("[INS-E5][GAR-12] a registration of the same account found under the event lock answers 409 ALREADY_REGISTERED", func(t *testing.T) {
+		s := newTestEventHandlerSet()
+		e, _ := newRegisterableEvent()
+		s.eventRepo.addEvent(e)
+		s.eventRepo.registerErr = postgres.ErrAlreadyRegistered
+		ana := verifiedParticipant(s.userRepo, "Ana", "ana@example.com")
+
+		w := register(t, s, e.ID, ana.ID.String(), nil)
+		assert.Equal(t, http.StatusConflict, w.Code)
+		assert.Equal(t, "ALREADY_REGISTERED", jsonBody(t, w)["code"])
+	})
+
+	t.Run("[INS-E19] a failure saving the registration answers 500 REGISTRATION_ERROR without the internal error", func(t *testing.T) {
+		s := newTestEventHandlerSet()
+		e, _ := newRegisterableEvent()
+		s.eventRepo.addEvent(e)
+		s.eventRepo.registerErr = errors.New("connection refused")
+		ana := verifiedParticipant(s.userRepo, "Ana", "ana@example.com")
+
+		w := register(t, s, e.ID, ana.ID.String(), nil)
+		assert.Equal(t, http.StatusInternalServerError, w.Code)
+		assert.Equal(t, "REGISTRATION_ERROR", jsonBody(t, w)["code"])
+		assert.NotContains(t, w.Body.String(), "connection refused")
+	})
+
+	t.Run("[INS-E19] a failure reading the account answers 500 RETRIEVAL_ERROR", func(t *testing.T) {
+		s := newTestEventHandlerSet()
+		e, _ := newRegisterableEvent()
+		s.eventRepo.addEvent(e)
+		s.userRepo.getByIDErr = errors.New("connection refused")
+
+		w := register(t, s, e.ID, uuid.NewString(), nil)
+		assert.Equal(t, http.StatusInternalServerError, w.Code)
+		assert.Equal(t, "RETRIEVAL_ERROR", jsonBody(t, w)["code"])
+	})
 }
 
 // ---------------------------------------------------------------------------
@@ -1078,111 +1195,184 @@ func attachmentFor(eventID, participantID uuid.UUID) *attachment.Attachment {
 }
 
 // ---------------------------------------------------------------------------
-// UpdateEventStage → results: the stage change must calculate and store the
-// ranking, because the public GET that serves visitors is read-only.
+// UpdateEventStage → results: the stage change and the stored results are written
+// together or not at all (RES-01, GAR-17), because the public GET that serves
+// visitors is read-only.
 // ---------------------------------------------------------------------------
 
-func TestUpdateEventStage_CalculatesAndStoresResultsOnTransition(t *testing.T) {
-	s := newTestEventHandlerSet()
-
-	configRepo := newMockVotingConfigurationRepository()
-	resultsRepo := newMockVotingResultsRepository()
-	voteRepo := newMockVoteRepository()
-	s.handler.voteHandler = NewDistributedVoteHandler(
-		voteRepo, s.eventRepo, s.attachmentRepo, s.userRepo, configRepo, resultsRepo,
-		&config.Config{}, nil,
-	)
-
-	e := event.NewEvent("Event", "desc", uuid.New(), time.Now(), time.Now().AddDate(0, 0, 5), "org")
-	e.Stage = event.StageVoting
-	s.eventRepo.addEvent(e)
-
-	// Three participants with a file each, plus the voting configuration
-	users := make([]*participant.User, 3)
-	roles := make([]*participant.UserWithEventRole, 3)
-	for i := range users {
-		u := participant.NewParticipant("P", "articipant", uuid.NewString()+"@example.com")
-		s.userRepo.addUser(u)
-		users[i] = u
-		roles[i] = &participant.UserWithEventRole{User: *u, EventRole: "participant"}
-		s.attachmentRepo.addAttachment(attachmentFor(e.ID, u.ID))
-	}
-	s.userRepo.setEventParticipants(e.ID.String(), roles)
-	configRepo.byEvent[e.ID.String()] = &vote.VotingConfiguration{
-		ID: uuid.New(), EventID: e.ID, AttachmentsPerEvaluator: 2,
-		QualityGoodThreshold: 0.6, QualityBadThreshold: 0.3, AdjustmentMagnitude: 3, MinEvaluationsPerFile: 1,
-	}
-	// At least one vote: with zero votes there is no ranking to store.
-	attachments := s.attachmentRepo.byEvent[e.ID.String()]
-	voteRepo.votes = append(voteRepo.votes, &vote.Vote{
-		ID: uuid.New(), EventID: e.ID, VoterID: users[0].ID,
-		AttachmentID: attachments[1].ID, RankPosition: 1,
-	})
-
-	w := performAuthedRequest(t, http.MethodPatch, s.handler.UpdateEventStage,
-		gin.Params{{Key: "event_id", Value: e.ID.String()}},
-		"org-1",
-		map[string]interface{}{"stage": "results"})
-
-	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-
-	stored, err := resultsRepo.GetByEventID(e.ID.String())
-	require.NoError(t, err)
-	require.NotNil(t, stored, "entering the results stage must leave a stored ranking behind")
-	assert.NotEmpty(t, stored.GlobalRanking)
+type publishFixture struct {
+	event       *event.Event
+	users       []*participant.User
+	configRepo  *mockVotingConfigurationRepository
+	resultsRepo *mockVotingResultsRepository
 }
 
-// Publishing with missing rankings must still store the result: only one of
-// four evaluators submitted their ranking.
-func TestUpdateEventStage_StoresResultsWithMissingRankings(t *testing.T) {
-	s := newTestEventHandlerSet()
-	configRepo := newMockVotingConfigurationRepository()
-	resultsRepo := newMockVotingResultsRepository()
-	s.handler.voteHandler = NewDistributedVoteHandler(
-		s.voteRepo, s.eventRepo, s.attachmentRepo, s.userRepo, configRepo, resultsRepo,
+// seedPublishable builds an event in voting with four inscribed evaluators, each with a proposal
+// and an assignment of two others' proposals. The first `completed` of them sent their whole
+// ranking; the next one sent a single vote, which leaves its ranking incomplete.
+func seedPublishable(s *testEventHandlerSet, completed int) publishFixture {
+	f := publishFixture{configRepo: newMockVotingConfigurationRepository(), resultsRepo: newMockVotingResultsRepository()}
+	useVoteHandler(s, NewDistributedVoteHandler(
+		s.voteRepo, s.eventRepo, s.attachmentRepo, s.userRepo, f.configRepo, f.resultsRepo,
 		&config.Config{}, nil,
-	)
+	))
 
-	e := event.NewEvent("Event", "desc", uuid.New(), time.Now(), time.Now().AddDate(0, 0, 5), "org")
-	e.Stage = event.StageVoting
-	s.eventRepo.addEvent(e)
+	f.event = event.NewEvent("Event", "desc", uuid.New(), time.Now(), time.Now().AddDate(0, 0, 5), "org")
+	f.event.Stage = event.StageVoting
+	s.eventRepo.addEvent(f.event)
 
-	users := make([]*participant.User, 4)
+	f.users = make([]*participant.User, 4)
+	roles := make([]*participant.UserWithEventRole, 4)
 	attachments := make([]*attachment.Attachment, 4)
-	for i := range users {
-		users[i] = participant.NewParticipant("P", "articipant", uuid.NewString()+"@example.com")
-		s.userRepo.addUser(users[i])
-		attachments[i] = attachmentFor(e.ID, users[i].ID)
+	for i := range f.users {
+		f.users[i] = participant.NewParticipant("P", "articipant", uuid.NewString()+"@example.com")
+		s.userRepo.addUser(f.users[i])
+		roles[i] = &participant.UserWithEventRole{User: *f.users[i], EventRole: "participant"}
+		attachments[i] = attachmentFor(f.event.ID, f.users[i].ID)
 		s.attachmentRepo.addAttachment(attachments[i])
 	}
-	configRepo.byEvent[e.ID.String()] = &vote.VotingConfiguration{
-		ID: uuid.New(), EventID: e.ID, AttachmentsPerEvaluator: 2,
+	s.userRepo.setEventParticipants(f.event.ID.String(), roles)
+	f.configRepo.byEvent[f.event.ID.String()] = &vote.VotingConfiguration{
+		ID: uuid.New(), EventID: f.event.ID, AttachmentsPerEvaluator: 2,
 		QualityGoodThreshold: 0.6, QualityBadThreshold: 0.3, AdjustmentMagnitude: 3, MinEvaluationsPerFile: 1,
 	}
-	for i, u := range users {
-		a := vote.NewAssignment(e.ID, u.ID, []uuid.UUID{attachments[(i+1)%4].ID, attachments[(i+2)%4].ID})
+	for i, u := range f.users {
+		a := vote.NewAssignment(f.event.ID, u.ID, []uuid.UUID{attachments[(i+1)%4].ID, attachments[(i+2)%4].ID})
 		s.voteRepo.assignments[a.ID.String()] = a
-		if i != 0 {
+		ids := a.GetAttachmentUUIDs()
+		switch {
+		case i < completed:
+			a.MarkCompleted()
+		case i == completed:
+			ids = ids[:1] // a partial ranking
+		default:
 			continue
 		}
-		a.MarkCompleted()
-		for rank, id := range a.GetAttachmentUUIDs() {
+		for rank, id := range ids {
 			s.voteRepo.votes = append(s.voteRepo.votes, &vote.Vote{
-				ID: uuid.New(), EventID: e.ID, AssignmentID: a.ID, VoterID: u.ID,
+				ID: uuid.New(), EventID: f.event.ID, AssignmentID: a.ID, VoterID: u.ID,
 				AttachmentID: id, RankPosition: rank + 1,
 			})
 		}
 	}
+	return f
+}
 
-	w := patchStage(t, s, e.ID, map[string]interface{}{"stage": "results"})
+// assertStillInVoting checks that a refused publication left nothing behind: the event in voting,
+// no stored results and nobody notified.
+func assertStillInVoting(t *testing.T, s *testEventHandlerSet, f publishFixture) {
+	t.Helper()
+	stored, ok := s.eventRepo.events[f.event.ID.String()]
+	require.True(t, ok)
+	assert.Equal(t, event.StageVoting, stored.Stage, "the event stays in voting")
+	assert.Empty(t, f.resultsRepo.byEvent, "no results are stored")
+	assert.Empty(t, s.notifRepo.byRecipient(notification.TypeStageChanged), "nobody is notified")
+}
 
-	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-	resp := jsonBody(t, w)
-	assert.Equal(t, "STAGE_UPDATED", resp["code"])
-	assert.Equal(t, map[string]interface{}{"from": "voting", "to": "results"}, resp["transition"])
-	stored, err := resultsRepo.GetByEventID(e.ID.String())
-	require.NoError(t, err)
-	require.NotNil(t, stored)
-	assert.Equal(t, 4, stored.TotalParticipants)
-	assert.Equal(t, 2, stored.TotalVotes)
+func TestUpdateEventStage_PublishesResultsTogetherWithTheStage(t *testing.T) {
+	t.Run("[RES-01][GAR-17] with one completed ranking of four the results are stored with the stage change", func(t *testing.T) {
+		s := newTestEventHandlerSet()
+		f := seedPublishable(s, 1)
+
+		w := patchStage(t, s, f.event.ID, map[string]interface{}{"stage": "results"})
+
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		resp := jsonBody(t, w)
+		assert.Equal(t, "STAGE_UPDATED", resp["code"])
+		assert.Equal(t, map[string]interface{}{"from": "voting", "to": "results"}, resp["transition"])
+		assert.Equal(t, event.StageResult, s.eventRepo.events[f.event.ID.String()].Stage)
+		stored, err := f.resultsRepo.GetByEventID(f.event.ID.String())
+		require.NoError(t, err)
+		require.NotNil(t, stored, "entering the results stage must leave a stored ranking behind")
+		assert.Equal(t, 4, stored.TotalParticipants)
+		assert.Equal(t, 2, stored.TotalVotes, "the partial ranking is discarded")
+		assert.Len(t, s.notifRepo.byRecipient(notification.TypeStageChanged), 4)
+		assert.Equal(t, 1, s.setupRepo.publishCalls, "the stage is written inside PublishResults")
+		assert.Zero(t, s.eventRepo.stageUpdates)
+	})
+}
+
+func TestUpdateEventStage_RefusesToPublishWithoutCompletedRankings(t *testing.T) {
+	t.Run("[RES-E6][RES-01][DEC-12] with only a partial ranking the api answers 409 NO_COMPLETED_RANKINGS and the event stays in voting", func(t *testing.T) {
+		s := newTestEventHandlerSet()
+		f := seedPublishable(s, 0)
+
+		w := patchStage(t, s, f.event.ID, map[string]interface{}{"stage": "results"})
+
+		require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+		assert.Equal(t, "NO_COMPLETED_RANKINGS", jsonBody(t, w)["code"])
+		assertStillInVoting(t, s, f)
+	})
+
+	t.Run("[RES-E6][DEC-12] with no vote at all the api answers 409 NO_COMPLETED_RANKINGS", func(t *testing.T) {
+		s := newTestEventHandlerSet()
+		f := seedPublishable(s, 0)
+		s.voteRepo.votes = nil
+
+		w := patchStage(t, s, f.event.ID, map[string]interface{}{"stage": "results"})
+
+		require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+		assert.Equal(t, "NO_COMPLETED_RANKINGS", jsonBody(t, w)["code"])
+		assertStillInVoting(t, s, f)
+	})
+}
+
+func TestUpdateEventStage_KeepsVotingWhenTheCalculationFails(t *testing.T) {
+	t.Run("[RES-E7][RES-01][GAR-17] when storing the results fails the api answers 500 RESULTS_CALCULATION_ERROR and the event stays in voting", func(t *testing.T) {
+		s := newTestEventHandlerSet()
+		f := seedPublishable(s, 2)
+		f.resultsRepo.createErr = errors.New("connection reset")
+
+		w := patchStage(t, s, f.event.ID, map[string]interface{}{"stage": "results"})
+
+		require.Equal(t, http.StatusInternalServerError, w.Code, w.Body.String())
+		assert.Equal(t, "RESULTS_CALCULATION_ERROR", jsonBody(t, w)["code"])
+		assertStillInVoting(t, s, f)
+	})
+
+	t.Run("[RES-E7][GAR-17] when the calculation cannot run the api answers 500 RESULTS_CALCULATION_ERROR", func(t *testing.T) {
+		s := newTestEventHandlerSet()
+		f := seedPublishable(s, 2)
+		delete(f.configRepo.byEvent, f.event.ID.String())
+
+		w := patchStage(t, s, f.event.ID, map[string]interface{}{"stage": "results"})
+
+		require.Equal(t, http.StatusInternalServerError, w.Code, w.Body.String())
+		assert.Equal(t, "RESULTS_CALCULATION_ERROR", jsonBody(t, w)["code"])
+		assertStillInVoting(t, s, f)
+	})
+
+	t.Run("[RES-E7] without a results calculator the event stays in voting", func(t *testing.T) {
+		s := newTestEventHandlerSet()
+		e := newEventInStage(s, event.StageVoting)
+		seedInscribed(s, e, 3)
+
+		w := patchStage(t, s, e.ID, map[string]interface{}{"stage": "results"})
+
+		require.Equal(t, http.StatusInternalServerError, w.Code, w.Body.String())
+		assert.Equal(t, "RESULTS_CALCULATION_ERROR", jsonBody(t, w)["code"])
+		assert.Equal(t, event.StageVoting, s.eventRepo.events[e.ID.String()].Stage)
+		assert.Empty(t, s.notifRepo.byRecipient(notification.TypeStageChanged))
+	})
+}
+
+func TestUpdateEventStage_SecondPublicationIsAnInvalidTransition(t *testing.T) {
+	t.Run("[EVE-E11][GAR-17] when another request published the event first the api answers 400 INVALID_TRANSITION and notifies nobody again", func(t *testing.T) {
+		s := newTestEventHandlerSet()
+		f := seedPublishable(s, 1)
+		// The other request commits between this one's read of the event and its lock.
+		s.setupRepo.PublishResultsFunc = func(eventID string, _ postgres.ResultsCalculator) (*vote.VotingResults, error) {
+			s.eventRepo.events[eventID].Stage = event.StageResult
+			return nil, postgres.ErrNotInVoting
+		}
+
+		w := patchStage(t, s, f.event.ID, map[string]interface{}{"stage": "results"})
+
+		require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+		resp := jsonBody(t, w)
+		assert.Equal(t, "INVALID_TRANSITION", resp["code"])
+		assert.Equal(t, "results", resp["current_stage"])
+		assert.Equal(t, "results", resp["requested_stage"])
+		assert.Empty(t, s.notifRepo.byRecipient(notification.TypeStageChanged))
+	})
 }

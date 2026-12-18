@@ -77,7 +77,8 @@ type VotingConfiguration struct {
 	// their ranking: SanctionExclusion (Merrifield & Saari 2009) or SanctionPenalty.
 	NonEvaluatorSanction string `json:"non_evaluator_sanction" gorm:"size:20;not null;default:'exclusion'"`
 	// NonEvaluatorPenalty is how many places that proposal drops under SanctionPenalty.
-	NonEvaluatorPenalty int       `json:"non_evaluator_penalty" gorm:"not null;default:10"`
+	// It has no default in the database: the api always writes it (DEC-38).
+	NonEvaluatorPenalty int       `json:"non_evaluator_penalty" gorm:"not null"`
 	CreatedAt           time.Time `json:"created_at" gorm:"autoCreateTime"`
 	UpdatedAt           time.Time `json:"updated_at" gorm:"autoUpdateTime"`
 
@@ -122,7 +123,7 @@ type AttachmentResult struct {
 	// to the proposals of neutral evaluators: positive moves it up, negative down, 0 none.
 	// AdjustmentReason says why (AdjustmentGoodEvaluator, AdjustmentBadEvaluator,
 	// AdjustmentNonEvaluator). Both reveal how its author evaluated, so the public results
-	// only show them to the author and to the event's organizer.
+	// only show them to the proposal's owner and to the event's author and admins (RES-05).
 	Adjustment       int    `json:"adjustment,omitempty"`
 	AdjustmentReason string `json:"adjustment_reason,omitempty"`
 }
@@ -133,14 +134,6 @@ const (
 	AdjustmentBadEvaluator  = "bad_evaluator"  // its author's Q fell to the bad threshold
 	AdjustmentNonEvaluator  = "non_evaluator"  // its author did not complete their ranking
 )
-
-// WithoutEvaluatorDetail returns the result without what reveals how its author evaluated.
-func (r AttachmentResult) WithoutEvaluatorDetail() AttachmentResult {
-	r.Adjustment = 0
-	r.AdjustmentReason = ""
-	r.NonEvaluator = false
-	return r
-}
 
 // HasAdjustedPosition reports whether the attachment has a place in the adjusted ranking G'.
 func (r AttachmentResult) HasAdjustedPosition() bool {
@@ -353,17 +346,20 @@ func (a *Assignment) GetProgress() float64 {
 	return 0.0
 }
 
+// NewVotingConfiguration builds a configuration with the default thresholds. Without k it cannot
+// recommend n, so it takes n = 1, the recommended value for fewer than 20 proposals; opening the
+// voting builds the configuration with BuildVotingConfiguration instead.
 func NewVotingConfiguration(eventID uuid.UUID, m int) *VotingConfiguration {
 	return &VotingConfiguration{
 		ID:                      uuid.New(),
 		EventID:                 eventID,
 		AttachmentsPerEvaluator: m,
-		QualityGoodThreshold:    0.6,
-		QualityBadThreshold:     0.3,
-		AdjustmentMagnitude:     3,
-		MinEvaluationsPerFile:   3,
+		QualityGoodThreshold:    DefaultQualityGoodThreshold,
+		QualityBadThreshold:     DefaultQualityBadThreshold,
+		AdjustmentMagnitude:     MinAdjustmentMagnitude,
+		MinEvaluationsPerFile:   DefaultMinEvaluationsPerFile,
 		NonEvaluatorSanction:    SanctionExclusion,
-		NonEvaluatorPenalty:     DefaultNonEvaluatorPenalty,
+		NonEvaluatorPenalty:     DefaultNonEvaluatorPenaltyFor(MinAdjustmentMagnitude),
 		CreatedAt:               time.Now(),
 	}
 }
@@ -395,13 +391,4 @@ func (vc *VotingConfiguration) Validate() error {
 		return fmt.Errorf("non_evaluator_penalty must be between %d and %d", MinNonEvaluatorPenalty, MaxNonEvaluatorPenalty)
 	}
 	return nil
-}
-
-// IsOptimal checks if the configuration follows mathematical recommendations
-func (vc *VotingConfiguration) IsOptimal(totalAttachments int) bool {
-	// TODO: Implement optimality checks based on mathematical constraints
-	// m ≥ 2*log₂(k) for convergence
-	// Sufficient evaluations per file
-	// Balanced thresholds
-	return true // Placeholder
 }

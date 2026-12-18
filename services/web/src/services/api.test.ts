@@ -8,6 +8,8 @@ import {
   AttachmentService,
   VoteDraftService,
   NotificationService,
+  GoogleAuthService,
+  InvitationService,
   neutralFilename,
   extensionForMime,
 } from "./api";
@@ -64,6 +66,7 @@ describe("EventService.listEvents", () => {
           author_id: "u-9", max_participants: 20, participants_count: 12, participant_ids: ["u-2"],
           participation_estimated_end_date: "2026-10-10", voting_estimated_end_date: null,
           is_paused: false, is_cancelled: false, created_at: "2026-09-28T12:00:00Z",
+          visibility: "public",
         },
       ],
       pagination: { page: 1, limit: 10, total: 1, totalPages: 1 },
@@ -108,6 +111,7 @@ describe("UserService.getMyEvents", () => {
         my_status: null, max_participants: 30, participants_count: 0,
         participation_estimated_end_date: null, voting_estimated_end_date: null,
         is_paused: false, is_cancelled: false, author_id: "u-1", created_at: "2026-10-01T09:00:00Z",
+        visibility: "public",
       },
     ]);
   });
@@ -418,13 +422,33 @@ describe("S-015 · servicios del detalle", () => {
     });
   });
 
-  it("TS-16 getParticipants devuelve solo participantes con su fecha de inscripción", async () => {
+  it("[INS-13] a file the browser gives no type is uploaded declaring the type of its extension", async () => {
+    mockedApiRequest.mockResolvedValueOnce({
+      data: {
+        id: "a-8",
+        filename: "propuesta.docx",
+        size: 1,
+        mime_type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        uploaded_at: "2026-10-05T13:00:00Z",
+      },
+    });
+    const docx = new File(["x"], "propuesta.docx", { type: "" });
+
+    await AttachmentService.uploadAttachment("e-1", "u-1", docx);
+
+    const body = mockedApiRequest.mock.calls[0][1]?.body as FormData;
+    const sent = body.get("file") as File;
+    expect(sent.name).toBe("propuesta.docx");
+    expect(sent.type).toBe("application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+  });
+
+  it("[INS-04] TS-16 getParticipants devuelve solo participantes con su fecha de inscripción en el evento", async () => {
     mockedApiRequest.mockResolvedValueOnce({
       data: {
         event: { id: "e-1", name: "Concurso de afiches", stage: "participation" },
         participants: [
-          { id: "u-9", name: "Org", email: "o@x.com", role: "creator", created_at: "2026-10-01T10:00:00Z" },
-          { id: "u-2", name: "Bruno Ríos", email: "b@x.com", role: "participant", created_at: "2026-10-02T10:00:00Z" },
+          { id: "u-9", name: "Org", email: "o@x.com", role: "creator", created_at: "2026-10-01T10:00:00Z", registered_at: "2026-10-01T10:00:00Z" },
+          { id: "u-2", name: "Bruno Ríos", email: "b@x.com", role: "participant", created_at: "2026-09-01T10:00:00Z", registered_at: "2026-10-02T10:00:00Z" },
         ],
       },
       count: 2,
@@ -434,19 +458,20 @@ describe("S-015 · servicios del detalle", () => {
 
     expect(mockedApiRequest).toHaveBeenCalledWith("/api/v1/events/e-1/participants");
     expect(result).toEqual([
-      { id: "u-2", name: "Bruno Ríos", email: "b@x.com", role: "participant", created_at: "2026-10-02T10:00:00Z" },
+      { id: "u-2", name: "Bruno Ríos", email: "b@x.com", role: "participant", created_at: "2026-09-01T10:00:00Z", registered_at: "2026-10-02T10:00:00Z" },
     ]);
   });
 
-  it("TS-17 la inscripción manda nombre y email sin console.log", async () => {
+  it("[INS-01] TS-17 la inscripción va con la sesión y sin nombre ni email, sin console.log", async () => {
     const log = jest.spyOn(console, "log").mockImplementation(() => undefined);
     mockedApiRequest.mockResolvedValueOnce({ data: {}, code: "PARTICIPANT_REGISTERED" });
 
-    await EventService.registerForEvent("e-1", "Ana Pérez", "ana@example.com");
+    await EventService.registerForEvent("e-1");
 
     const [url, options] = mockedApiRequest.mock.calls[0];
     expect(url).toBe("/api/v1/events/e-1/register");
-    expect(options?.body).toBe('{"participant_name":"Ana Pérez","participant_email":"ana@example.com"}');
+    expect(options?.method).toBe("POST");
+    expect(options?.body).toBeUndefined();
     expect(log).not.toHaveBeenCalled();
     log.mockRestore();
   });
@@ -571,10 +596,12 @@ describe("S-016 · servicios de gestión (Task 2)", () => {
       participants_count: 4,
       participants_with_proposal: 3,
       can_open_voting: true,
-      min_m: 1,
+      min_m: 2,
       max_m: 2,
       recommended_m: 2,
-      defaults: { quality_good_threshold: 0.6, quality_bad_threshold: 0.3, adjustment_magnitude: 3 },
+      max_adjustment_magnitude: 1,
+      recommended_adjustment_by_m: { "2": 1 },
+      defaults: { quality_good_threshold: 0.7, quality_bad_threshold: 0.45, adjustment_magnitude: 1 },
     };
     mockedApiRequest.mockResolvedValueOnce({ data: preview });
 
@@ -731,5 +758,109 @@ describe("EventService: color de portada (S-021)", () => {
     expect(options.method).toBe("PATCH");
     expect(options.body).toBe('{"cover_color":"sky"}');
     expect(event.cover_color).toBe("sky");
+  });
+});
+
+describe("GoogleAuthService (#646)", () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+    jest.clearAllMocks();
+  });
+
+  it("[646-AC-01] registering with Google writes neither the chosen name nor the email to the console", async () => {
+    const log = jest.spyOn(console, "log").mockImplementation(() => undefined);
+    const info = jest.spyOn(console, "info").mockImplementation(() => undefined);
+    mockedApiRequest.mockResolvedValue({
+      token: "jwt-token",
+      user: { id: "u-1", email: "ana@example.com", username: "Ana Elegida", email_verified: true },
+    });
+    const result = await GoogleAuthService.register("google-token", "Ana Elegida");
+    expect(result.user).toMatchObject({ id: "u-1", name: "Ana Elegida", email: "ana@example.com" });
+    const written = [...log.mock.calls, ...info.mock.calls]
+      .map((args) => args.map((a) => (typeof a === "string" ? a : JSON.stringify(a))).join(" "))
+      .join("\n");
+    expect(written).not.toContain("Ana Elegida");
+    expect(written).not.toContain("ana@example.com");
+    expect(written).not.toContain("google-token");
+  });
+});
+
+describe("private events", () => {
+  afterEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it("[EXP-09] maps the visibility and the invitation code of the detail; a missing visibility is public", async () => {
+    mockedApiRequest.mockResolvedValueOnce({ data: { id: "e-1", name: "Privado", visibility: "private", invitation_code: "abc_123" } });
+    const event = await EventService.getEventById("e-1");
+    expect(event?.visibility).toBe("private");
+    expect(event?.invitation_code).toBe("abc_123");
+
+    mockedApiRequest.mockResolvedValueOnce({ data: { id: "e-2", name: "Público" } });
+    const other = await EventService.getEventById("e-2");
+    expect(other?.visibility).toBe("public");
+    expect(other).not.toHaveProperty("invitation_code");
+  });
+
+  it("[EXP-09] the detail, the results and the registration carry the invitation code as a header, only when there is one", async () => {
+    mockedApiRequest.mockResolvedValue({ data: { id: "e-1" } });
+    await EventService.getEventById("e-1", "abc_123");
+    expect(mockedApiRequest).toHaveBeenLastCalledWith("/api/v1/events/e-1", {
+      headers: { "X-Invitation-Code": "abc_123" },
+    });
+    await EventService.getEventById("e-1");
+    expect(mockedApiRequest).toHaveBeenLastCalledWith("/api/v1/events/e-1", { headers: {} });
+
+    await DistributedVotingService.getDistributedResults("e-1", "abc_123");
+    expect(mockedApiRequest).toHaveBeenLastCalledWith("/api/v1/events/e-1/distributed-results", {
+      headers: { "X-Invitation-Code": "abc_123" },
+    });
+
+    await EventService.registerForEvent("e-1", "abc_123");
+    expect(mockedApiRequest).toHaveBeenLastCalledWith("/api/v1/events/e-1/register", {
+      method: "POST",
+      headers: { "X-Invitation-Code": "abc_123" },
+    });
+  });
+
+  it("[EVE-02] the list and my events carry the visibility", async () => {
+    mockedApiRequest.mockResolvedValueOnce({ data: [{ id: "e-1", visibility: "private" }] });
+    const mine = await UserService.getMyEvents("u-1");
+    expect(mine[0].visibility).toBe("private");
+  });
+
+  it("[EVE-19] lists, adds and removes invitees, and regenerates the link", async () => {
+    const body = {
+      data: [
+        { id: "i-1", email: "ana@example.com", invited_at: "2026-12-01T10:00:00Z", notified: true, notified_at: "2026-12-01T10:00:05Z" },
+        { id: "i-2", email: "bruno@example.com", invited_at: "2026-12-02T10:00:00Z", notified: false, notified_at: null },
+      ],
+      max: 200,
+      visibility: "private",
+    };
+    const expected = {
+      invitations: [
+        { id: "i-1", email: "ana@example.com", invited_at: "2026-12-01T10:00:00Z", notified: true, notified_at: "2026-12-01T10:00:05Z" },
+        { id: "i-2", email: "bruno@example.com", invited_at: "2026-12-02T10:00:00Z", notified: false, notified_at: null },
+      ],
+      max: 200,
+    };
+    mockedApiRequest.mockResolvedValue(body);
+
+    expect(await InvitationService.list("e-1")).toEqual(expected);
+    expect(mockedApiRequest).toHaveBeenLastCalledWith("/api/v1/events/e-1/invitations");
+
+    expect(await InvitationService.add("e-1", ["bruno@example.com"])).toEqual(expected);
+    expect(mockedApiRequest).toHaveBeenLastCalledWith("/api/v1/events/e-1/invitations", {
+      method: "POST",
+      body: JSON.stringify({ emails: ["bruno@example.com"] }),
+    });
+
+    expect(await InvitationService.remove("e-1", "i-3")).toEqual(expected);
+    expect(mockedApiRequest).toHaveBeenLastCalledWith("/api/v1/events/e-1/invitations/i-3", { method: "DELETE" });
+
+    mockedApiRequest.mockResolvedValueOnce({ data: { invitation_code: "new_code" } });
+    expect(await InvitationService.regenerateCode("e-1")).toBe("new_code");
+    expect(mockedApiRequest).toHaveBeenLastCalledWith("/api/v1/events/e-1/invitation-code", { method: "POST" });
   });
 });

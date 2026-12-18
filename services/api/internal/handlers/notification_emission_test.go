@@ -100,15 +100,11 @@ func resultsScenario(t *testing.T, s *testEventHandlerSet, withConfig bool) (*ev
 	t.Helper()
 	configRepo := newMockVotingConfigurationRepository()
 	resultsRepo := newMockVotingResultsRepository()
-	s.handler.voteHandler = NewDistributedVoteHandler(
-		newMockVoteRepository(), s.eventRepo, s.attachmentRepo, s.userRepo, configRepo, resultsRepo,
-		&config.Config{}, nil,
-	)
 	voteRepo := newMockVoteRepository()
-	s.handler.voteHandler = NewDistributedVoteHandler(
+	useVoteHandler(s, NewDistributedVoteHandler(
 		voteRepo, s.eventRepo, s.attachmentRepo, s.userRepo, configRepo, resultsRepo,
 		&config.Config{}, nil,
-	)
+	))
 	e := newEventInStage(s, event.StageVoting)
 	users := seedInscribed(s, e, 4) // the 4th has no proposal
 	for _, u := range users[:3] {
@@ -121,11 +117,19 @@ func resultsScenario(t *testing.T, s *testEventHandlerSet, withConfig bool) (*ev
 		}
 	}
 	attachments := s.attachmentRepo.byEvent[e.ID.String()]
-	// Every proposal gets at least one vote, so all three have a position in the ranking.
+	// Two evaluators complete their ranking and every proposal gets at least one vote, so all three
+	// have a position in the ranking.
+	first := vote.NewAssignment(e.ID, users[0].ID, []uuid.UUID{attachments[1].ID, attachments[2].ID})
+	second := vote.NewAssignment(e.ID, users[1].ID, []uuid.UUID{attachments[0].ID, attachments[2].ID})
+	for _, a := range []*vote.Assignment{first, second} {
+		a.MarkCompleted()
+		voteRepo.assignments[a.ID.String()] = a
+	}
 	voteRepo.votes = append(voteRepo.votes,
-		&vote.Vote{ID: uuid.New(), EventID: e.ID, VoterID: users[0].ID, AttachmentID: attachments[1].ID, RankPosition: 1},
-		&vote.Vote{ID: uuid.New(), EventID: e.ID, VoterID: users[0].ID, AttachmentID: attachments[2].ID, RankPosition: 2},
-		&vote.Vote{ID: uuid.New(), EventID: e.ID, VoterID: users[1].ID, AttachmentID: attachments[0].ID, RankPosition: 1},
+		&vote.Vote{ID: uuid.New(), EventID: e.ID, AssignmentID: first.ID, VoterID: users[0].ID, AttachmentID: attachments[1].ID, RankPosition: 1},
+		&vote.Vote{ID: uuid.New(), EventID: e.ID, AssignmentID: first.ID, VoterID: users[0].ID, AttachmentID: attachments[2].ID, RankPosition: 2},
+		&vote.Vote{ID: uuid.New(), EventID: e.ID, AssignmentID: second.ID, VoterID: users[1].ID, AttachmentID: attachments[0].ID, RankPosition: 1},
+		&vote.Vote{ID: uuid.New(), EventID: e.ID, AssignmentID: second.ID, VoterID: users[1].ID, AttachmentID: attachments[2].ID, RankPosition: 2},
 	)
 	return e, users, resultsRepo
 }
@@ -173,32 +177,16 @@ func TestUpdateEventStage_ResultsNotificationCarriesPosition(t *testing.T) { // 
 	assert.Equal(t, notification.Data{"stage": "results"}, got[users[3].ID])
 }
 
-func TestUpdateEventStage_ResultsNotificationWithoutPositionWhenCalculationFails(t *testing.T) { // TS-4
-	s := newTestEventHandlerSet()
-	e, users, _ := resultsScenario(t, s, false)
+func TestUpdateEventStage_NoResultsNotificationWhenCalculationFails(t *testing.T) { // TS-4
+	t.Run("[RES-E7][NOT-01] when the calculation fails nobody is told the event moved to results", func(t *testing.T) {
+		s := newTestEventHandlerSet()
+		e, _, _ := resultsScenario(t, s, false)
 
-	w := patchStage(t, s, e.ID, map[string]interface{}{"stage": "results"})
+		w := patchStage(t, s, e.ID, map[string]interface{}{"stage": "results"})
 
-	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-	got := s.notifRepo.byRecipient(notification.TypeStageChanged)
-	require.Len(t, got, 4)
-	for _, u := range users {
-		assert.Equal(t, notification.Data{"stage": "results"}, got[u.ID])
-	}
-}
-
-func TestUpdateEventStage_ResultsNotificationWithoutVoteHandler(t *testing.T) { // TS-5
-	s := newTestEventHandlerSet()
-	e := newEventInStage(s, event.StageVoting)
-	users := seedInscribed(s, e, 3)
-
-	w := patchStage(t, s, e.ID, map[string]interface{}{"stage": "results"})
-
-	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-	got := s.notifRepo.byRecipient(notification.TypeStageChanged)
-	for _, u := range users {
-		assert.Equal(t, notification.Data{"stage": "results"}, got[u.ID])
-	}
+		require.Equal(t, http.StatusInternalServerError, w.Code, w.Body.String())
+		assert.Empty(t, s.notifRepo.byRecipient(notification.TypeStageChanged))
+	})
 }
 
 // --- cancel / pause / deadline (TS-6 to TS-10, TS-16, TS-17) ---
@@ -323,14 +311,12 @@ func TestRegisterParticipant_EmitsConfirmationAndAggregatedNotice(t *testing.T) 
 	s := newTestEventHandlerSet()
 	e, authorID := newRegisterableEvent()
 	s.eventRepo.addEvent(e)
+	luz := verifiedParticipant(s.userRepo, "Luz Pérez", "luz@example.com")
 
-	w := performRequest(t, http.MethodPost, s.handler.RegisterParticipant, stageParams(e), "",
-		map[string]interface{}{"participant_name": "Luz Pérez", "participant_email": "luz@example.com"})
+	w := register(t, s, e.ID, luz.ID.String(), nil)
 
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	assert.Equal(t, "PARTICIPANT_REGISTERED", jsonBody(t, w)["code"])
-	luz, err := s.userRepo.GetByEmail("luz@example.com")
-	require.NoError(t, err)
 	require.Len(t, s.notifRepo.created, 1)
 	n := s.notifRepo.created[0]
 	assert.Equal(t, notification.TypeRegistrationConfirmed, n.Type)
@@ -340,7 +326,6 @@ func TestRegisterParticipant_EmitsConfirmationAndAggregatedNotice(t *testing.T) 
 }
 
 func TestRegisterParticipant_RejectedDoesNotNotify(t *testing.T) { // TS-12
-	body := map[string]interface{}{"participant_name": "Luz", "participant_email": "luz@example.com"}
 	tests := []struct {
 		name   string
 		setup  func(e *event.Event)
@@ -350,6 +335,7 @@ func TestRegisterParticipant_RejectedDoesNotNotify(t *testing.T) { // TS-12
 		{"wrong stage", func(e *event.Event) { e.Stage = event.StageVoting }, http.StatusBadRequest, "INVALID_REGISTRATION_STAGE"},
 		{"paused", func(e *event.Event) { e.IsPaused = true }, http.StatusForbidden, "EVENT_PAUSED"},
 		{"max reached", func(e *event.Event) { m := 1; e.MaxParticipants = &m }, http.StatusBadRequest, "MAX_PARTICIPANTS_REACHED"},
+		{"email not verified", func(e *event.Event) {}, http.StatusForbidden, "EMAIL_NOT_VERIFIED"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -358,8 +344,12 @@ func TestRegisterParticipant_RejectedDoesNotNotify(t *testing.T) { // TS-12
 			tt.setup(e)
 			s.eventRepo.addEvent(e)
 			seedInscribed(s, e, 1)
+			luz := verifiedParticipant(s.userRepo, "Luz", "luz@example.com")
+			if tt.code == "EMAIL_NOT_VERIFIED" {
+				luz.EmailVerifiedAt = nil
+			}
 
-			w := performRequest(t, http.MethodPost, s.handler.RegisterParticipant, stageParams(e), "", body)
+			w := register(t, s, e.ID, luz.ID.String(), nil)
 
 			assert.Equal(t, tt.status, w.Code, w.Body.String())
 			assert.Equal(t, tt.code, jsonBody(t, w)["code"])
@@ -377,8 +367,7 @@ func TestRegisterParticipant_AlreadyRegisteredDoesNotNotify(t *testing.T) { // T
 	s.userRepo.addUser(existing)
 	s.eventRepo.byParticipant[existing.ID.String()] = []*event.Event{e}
 
-	w := performRequest(t, http.MethodPost, s.handler.RegisterParticipant, stageParams(e), "",
-		map[string]interface{}{"participant_name": "Existing", "participant_email": "existing@example.com"})
+	w := register(t, s, e.ID, existing.ID.String(), nil)
 
 	assert.Equal(t, http.StatusConflict, w.Code, w.Body.String())
 	assert.Equal(t, "ALREADY_REGISTERED", jsonBody(t, w)["code"])
@@ -475,8 +464,8 @@ func TestNotificationInsertFailureDoesNotChangeResponses(t *testing.T) { // TS-1
 		s.notifRepo.createErr, s.notifRepo.upsertErr = boom, boom
 		e, _ := newRegisterableEvent()
 		s.eventRepo.addEvent(e)
-		w := performRequest(t, http.MethodPost, s.handler.RegisterParticipant, stageParams(e), "",
-			map[string]interface{}{"participant_name": "Luz", "participant_email": "luz@example.com"})
+		luz := verifiedParticipant(s.userRepo, "Luz", "luz@example.com")
+		w := register(t, s, e.ID, luz.ID.String(), nil)
 		require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 		assert.Equal(t, "PARTICIPANT_REGISTERED", jsonBody(t, w)["code"])
 	})

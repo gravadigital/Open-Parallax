@@ -61,6 +61,28 @@ describe('EventResults', () => {
     expect(onLoaded).toHaveBeenCalledWith(results);
   });
 
+  it('[RES-14] muestra la posición de cada propuesta en G′, la misma para las que la comparten', async () => {
+    getResults.mockResolvedValue({
+      ...results,
+      adjusted_ranking: [
+        r('a-1', 'u-1', 'Ana Pérez', 'afiche.pdf', 1, 3),
+        r('a-2', 'u-2', 'Bruno Ríos', 'sol.png', 0.5, 1),
+        r('a-3', 'u-3', 'Carla Méndez', 'luna.pdf', 0.5, 1),
+        r('a-4', 'u-4', 'Diego Sosa', 'mar.jpg', 0, 4),
+      ],
+    });
+    renderWithProviders(<EventResults eventId="e-1" currentUserId={null} />);
+    const ranking = await screen.findByRole('list', { name: 'Ranking final' });
+    const items = within(ranking).getAllByRole('listitem');
+    expect(items.map((li) => li.querySelector('.vt-event-results__position')?.textContent)).toEqual(['1', '1', '3', '4']);
+    expect(items.map((li) => within(li).getByText(/Ríos|Méndez|Pérez|Sosa/).textContent)).toEqual([
+      'Bruno Ríos',
+      'Carla Méndez',
+      'Ana Pérez',
+      'Diego Sosa',
+    ]);
+  });
+
   it('muestra aparte, sin posición, las propuestas sin evaluaciones', async () => {
     const none: AttachmentResult = {
       ...r('a-9', 'u-1', 'Ana Pérez', 'nube.pdf', 0, 0),
@@ -97,6 +119,78 @@ describe('EventResults', () => {
       screen.getByText('Quien presentó esta propuesta no completó su evaluación, así que quedó fuera del ranking.')
     ).toBeInTheDocument();
     expect(screen.getByText(new RegExp(`· ${out.filename} \\(Tú\\)$`))).toBeInTheDocument();
+  });
+
+  it('[RES-09] a quien no ve el detalle le muestra solo las propuestas con posición y la cantidad de participantes', async () => {
+    // La api no le manda las propuestas sin posición, ni G ni el total de evaluaciones (RES-05).
+    getResults.mockResolvedValue({
+      ...results,
+      global_ranking: undefined,
+      total_votes: undefined,
+      adjusted_ranking: results.adjusted_ranking.filter((x) => x.attachment_id !== 'a-1' && x.attachment_id !== 'a-5'),
+    });
+    renderWithProviders(<EventResults eventId="e-1" currentUserId="u-7" />);
+    const ranking = await screen.findByRole('list', { name: 'Ranking final' });
+    expect(within(ranking).getAllByRole('listitem')).toHaveLength(3);
+    expect(screen.getByText('5 participantes')).toBeInTheDocument();
+    expect(screen.queryByText(/participantes · \d+ evaluaci/)).not.toBeInTheDocument();
+    expect(screen.queryByText('Fuera del ranking')).not.toBeInTheDocument();
+    expect(screen.queryByText('Sin evaluaciones')).not.toBeInTheDocument();
+    expect(screen.queryByText('Sin posición')).not.toBeInTheDocument();
+  });
+
+  it('[RES-09] al dueño de una propuesta excluida se la muestra fuera del ranking, marcada «Tú»', async () => {
+    const own: AttachmentResult = {
+      ...results.adjusted_ranking.find((x) => x.attachment_id === 'a-1')!,
+      adjusted_rank: 0,
+      excluded: true,
+      non_evaluator: true,
+      adjustment_reason: 'non_evaluator',
+    };
+    getResults.mockResolvedValue({
+      ...results,
+      global_ranking: undefined,
+      total_votes: undefined,
+      adjusted_ranking: [
+        ...results.adjusted_ranking.filter((x) => x.attachment_id !== 'a-1' && x.attachment_id !== 'a-5'),
+        own,
+      ],
+    });
+    renderWithProviders(<EventResults eventId="e-1" currentUserId="u-1" />);
+    expect(await screen.findByText('Fuera del ranking')).toBeInTheDocument();
+    expect(
+      screen.getByText('Quien presentó esta propuesta no completó su evaluación, así que quedó fuera del ranking.')
+    ).toBeInTheDocument();
+    expect(screen.getByText('Ana Pérez · afiche.pdf (Tú)')).toBeInTheDocument();
+    expect(within(screen.getByRole('list', { name: 'Ranking final' })).getAllByRole('listitem')).toHaveLength(3);
+    expect(screen.queryByText('Sin posición')).not.toBeInTheDocument();
+  });
+
+  it('[RES-09] al autor y a los administradores les muestra aparte las sin evaluaciones y las fuera del ranking', async () => {
+    const out: AttachmentResult = {
+      ...results.adjusted_ranking.find((x) => x.attachment_id === 'a-1')!,
+      adjusted_rank: 0,
+      excluded: true,
+      non_evaluator: true,
+      adjustment_reason: 'non_evaluator',
+    };
+    const none: AttachmentResult = {
+      ...r('a-9', 'u-9', 'Iván Gil', 'nube.pdf', 0, 0),
+      vote_count: 0,
+      average_rank: 0,
+      unevaluated: true,
+    };
+    getResults.mockResolvedValue({
+      ...results,
+      adjusted_ranking: [...results.adjusted_ranking.filter((x) => x.attachment_id !== 'a-1'), none, out],
+    });
+    renderWithProviders(<EventResults eventId="e-1" currentUserId={null} />);
+    expect(await screen.findByText('Fuera del ranking')).toBeInTheDocument();
+    expect(screen.getByText('Sin evaluaciones')).toBeInTheDocument();
+    expect(screen.getByText('5 participantes · 12 evaluaciones')).toBeInTheDocument();
+    expect(screen.getByText('Ana Pérez · afiche.pdf')).toBeInTheDocument();
+    expect(screen.getByText('Iván Gil · nube.pdf')).toBeInTheDocument();
+    expect(screen.queryByText('Sin posición')).not.toBeInTheDocument();
   });
 
   it('explica que el orden final incluye el ajuste por cómo evaluó cada autor', async () => {
@@ -162,9 +256,18 @@ describe('EventResults', () => {
     expect(screen.queryByRole('alert')).toBeNull();
     unmount();
 
-    getResults.mockResolvedValueOnce({ ...results, adjusted_ranking: [] });
-    renderWithProviders(<EventResults eventId="e-1" currentUserId={null} />);
-    expect(await screen.findByText('Los resultados todavía no están disponibles.')).toBeInTheDocument();
+    expect(recalculate).not.toHaveBeenCalled();
+  });
+
+  it('[RES-05][RES-09] con los resultados publicados y ninguna propuesta con posición, muestra el ranking vacío con la cantidad de participantes', async () => {
+    getResults.mockResolvedValueOnce({ ...results, global_ranking: undefined, total_votes: undefined, adjusted_ranking: [] });
+    const onLoaded = jest.fn();
+    renderWithProviders(<EventResults eventId="e-1" currentUserId="u-7" onLoaded={onLoaded} />);
+    expect(await screen.findByText('Ranking final')).toBeInTheDocument();
+    expect(screen.getByText('5 participantes')).toBeInTheDocument();
+    expect(screen.getByText('Ninguna propuesta tiene posición en el ranking.')).toBeInTheDocument();
+    expect(screen.queryByText('Los resultados todavía no están disponibles.')).not.toBeInTheDocument();
+    expect(onLoaded).toHaveBeenCalled();
     expect(recalculate).not.toHaveBeenCalled();
   });
 

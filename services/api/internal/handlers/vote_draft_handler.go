@@ -29,9 +29,12 @@ func NewVoteDraftHandler(draftRepo postgres.VoteDraftRepository, voteRepo postgr
 	}
 }
 
+// saveDraftRankingItem carries no binding rules: the draft is not validated (VOT-07), so the
+// position is stored as sent, 0 or negative included, and the only check on an item is that its
+// attachment_id is a UUID, made in SaveDraft (VOT-E14).
 type saveDraftRankingItem struct {
-	AttachmentID string `json:"attachment_id" binding:"required"`
-	Rank         int    `json:"rank"          binding:"required,min=1"`
+	AttachmentID string `json:"attachment_id"`
+	Rank         int    `json:"rank"`
 }
 
 type saveDraftRequest struct {
@@ -52,20 +55,15 @@ func (h *VoteDraftHandler) SaveDraft(c *gin.Context) {
 		return
 	}
 
-	participantID, err := uuid.Parse(participantIDStr)
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid participant_id", "code": "INVALID_PARTICIPANT_ID"})
-		return
-	}
+	// RequireWellFormedIDs already refused a missing or malformed participant id (INS-E18).
+	participantID := uuid.MustParse(participantIDStr)
 
-	// Verify that the authenticated user matches the participant (auth middleware already
-	// enforces this via RequireParticipantOrOwner, but we double-check here for safety)
-	authenticatedUserID, err := auth.GetUserIDFromContext(c)
-	if err != nil {
+	// Only the participant themselves reaches this handler: RequireSelfParticipant rejects
+	// anyone else, the event author and admins included (INS-E18).
+	if _, err := auth.GetUserIDFromContext(c); err != nil {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized", "code": "UNAUTHORIZED"})
 		return
 	}
-	_ = authenticatedUserID // used by middleware; kept here as documentation of the check
 
 	var req saveDraftRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -135,11 +133,15 @@ func (h *VoteDraftHandler) GetDraft(c *gin.Context) {
 
 	h.log.Debug("retrieving vote draft", "event_id", eventIDStr, "participant_id", participantIDStr)
 
-	participantID, err := uuid.Parse(participantIDStr)
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid participant_id", "code": "INVALID_PARTICIPANT_ID"})
+	// The event id is checked like when saving, before the assignment is looked up (VOT-E14,
+	// EVE-E21); RequireWellFormedIDs already refused it on the route.
+	if _, err := uuid.Parse(eventIDStr); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid event_id", "code": "INVALID_EVENT_ID"})
 		return
 	}
+
+	// RequireWellFormedIDs already refused a missing or malformed participant id (INS-E18).
+	participantID := uuid.MustParse(participantIDStr)
 
 	// Get the assignment to resolve its ID
 	assignment, err := h.voteRepo.GetAssignmentByParticipant(eventIDStr, participantIDStr)

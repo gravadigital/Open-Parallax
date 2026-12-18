@@ -76,6 +76,7 @@
 /* FileChip */
 .ui-file-dropzone__chip {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--ref-space-ms);
   padding: var(--space-padding-compact);
@@ -92,7 +93,9 @@
   letter-spacing: var(--type-tracking-wide);
 }
 .ui-file-dropzone__info {
-  flex: 1;
+  /* A base width of its own: on a narrow screen the action wraps to its own line instead of
+     squeezing the name and the date to nothing. */
+  flex: 1 1 9rem;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -106,6 +109,9 @@
 .ui-file-dropzone__meta {
   font: var(--type-caption);
   color: var(--text-muted);
+}
+.ui-file-dropzone__chip > .ui-button {
+  margin-left: auto;
 }
 .ui-file-dropzone__spinner {
   width: 16px;

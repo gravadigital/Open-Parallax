@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -146,7 +147,7 @@ func TestCreateVotingConfiguration_Success(t *testing.T) {
 	body := map[string]interface{}{
 		"attachments_per_evaluator": 2,
 		"min_evaluations_per_file":  1,
-		"adjustment_magnitude":      3,
+		"adjustment_magnitude":      1,
 	}
 	w := performRequest(t, http.MethodPost, s.handler.CreateVotingConfiguration,
 		gin.Params{{Key: "event_id", Value: e.ID.String()}}, "", body)
@@ -226,9 +227,43 @@ func TestCreateVotingConfiguration_DefaultMinEvaluationsIsMinOfThreeAndM(t *test
 	data := jsonBody(t, w)["data"].(map[string]interface{})
 	assert.Equal(t, float64(2), data["attachments_per_evaluator"])
 	assert.Equal(t, float64(2), data["min_evaluations_per_file"])
-	assert.Equal(t, 0.6, data["quality_good_threshold"])
-	assert.Equal(t, 0.3, data["quality_bad_threshold"])
-	assert.Equal(t, float64(3), data["adjustment_magnitude"])
+	assert.Equal(t, 0.7, data["quality_good_threshold"], "[VOT-02]")
+	assert.Equal(t, 0.45, data["quality_bad_threshold"], "[VOT-02]")
+	assert.Equal(t, float64(1), data["adjustment_magnitude"], "[VOT-02] recommended n for k=3, m=2")
+	assert.Equal(t, float64(10), data["non_evaluator_penalty"], "[VOT-02] max(10, 2n)")
+}
+
+func TestCreateVotingConfiguration_DefaultAdjustmentAndPenaltyFollowKAndM(t *testing.T) {
+	s := newTestHandlerSet()
+	e := newParticipationEvent()
+	s.eventRepo.addEvent(e)
+	users := addParticipants(s, e.ID, 100)
+	addAttachments(s, e.ID, users)
+
+	w := performRequest(t, http.MethodPost, s.handler.CreateVotingConfiguration,
+		gin.Params{{Key: "event_id", Value: e.ID.String()}}, "",
+		map[string]interface{}{"attachments_per_evaluator": 8})
+
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+	saved := s.configRepo.byEvent[e.ID.String()]
+	assert.Equal(t, 9, saved.AdjustmentMagnitude, "[VOT-02] k=100, m=8 gives n=9")
+	assert.Equal(t, 18, saved.NonEvaluatorPenalty, "[VOT-02] max(10, 2·9)")
+}
+
+func TestCreateVotingConfiguration_RejectsAdjustmentAboveItsCap(t *testing.T) {
+	s := newTestHandlerSet()
+	e := newParticipationEvent()
+	s.eventRepo.addEvent(e)
+	users := addParticipants(s, e.ID, 30)
+	addAttachments(s, e.ID, users)
+
+	w := performRequest(t, http.MethodPost, s.handler.CreateVotingConfiguration,
+		gin.Params{{Key: "event_id", Value: e.ID.String()}}, "",
+		map[string]interface{}{"attachments_per_evaluator": 8, "adjustment_magnitude": 4})
+
+	assert.Equal(t, http.StatusBadRequest, w.Code, "[VOT-E5] n=4 is above max(1, floor(30/10))")
+	assert.Equal(t, "MATH_CONSTRAINT_VIOLATION", jsonBody(t, w)["code"])
+	assert.Empty(t, s.configRepo.byEvent)
 }
 
 func TestCreateVotingConfiguration_RejectsCloseThresholdsWith400(t *testing.T) {
@@ -272,7 +307,7 @@ func TestCreateVotingConfiguration_AppliesSmartDefaults_ForThresholds(t *testing
 
 	body := map[string]interface{}{
 		"attachments_per_evaluator": 3,
-		"adjustment_magnitude":      5,
+		"adjustment_magnitude":      1,
 		"min_evaluations_per_file":  2,
 	}
 	w := performRequest(t, http.MethodPost, s.handler.CreateVotingConfiguration,
@@ -281,9 +316,9 @@ func TestCreateVotingConfiguration_AppliesSmartDefaults_ForThresholds(t *testing
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	saved := s.configRepo.byEvent[e.ID.String()]
 	require.NotNil(t, saved)
-	assert.Equal(t, 0.6, saved.QualityGoodThreshold)
-	assert.Equal(t, 0.3, saved.QualityBadThreshold)
-	assert.Equal(t, 5, saved.AdjustmentMagnitude)
+	assert.Equal(t, 0.7, saved.QualityGoodThreshold, "[VOT-02]")
+	assert.Equal(t, 0.45, saved.QualityBadThreshold, "[VOT-02]")
+	assert.Equal(t, 1, saved.AdjustmentMagnitude)
 	assert.Equal(t, 2, saved.MinEvaluationsPerFile)
 }
 
@@ -314,7 +349,7 @@ func TestCreateVotingConfiguration_AppliesSmartDefaults_ForMagnitudeAndMinEval(t
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	saved := s.configRepo.byEvent[e.ID.String()]
 	require.NotNil(t, saved)
-	assert.Equal(t, 3, saved.AdjustmentMagnitude)
+	assert.Equal(t, 1, saved.AdjustmentMagnitude, "[VOT-02] recommended n for k=4, m=3")
 	assert.Equal(t, 3, saved.MinEvaluationsPerFile)
 }
 
@@ -329,9 +364,9 @@ func TestGenerateAssignmentsHandler_Success(t *testing.T) {
 	users := addParticipants(s, e.ID, 4)
 	addAttachments(s, e.ID, users)
 	s.configRepo.byEvent[e.ID.String()] = &vote.VotingConfiguration{
-		ID: uuid.New(), EventID: e.ID, AttachmentsPerEvaluator: 2,
-		QualityGoodThreshold: 0.6, QualityBadThreshold: 0.3,
-		AdjustmentMagnitude: 3, MinEvaluationsPerFile: 1,
+		ID: uuid.New(), EventID: e.ID, AttachmentsPerEvaluator: 3,
+		QualityGoodThreshold: 0.7, QualityBadThreshold: 0.45,
+		AdjustmentMagnitude: 1, MinEvaluationsPerFile: 1,
 	}
 
 	w := performRequest(t, http.MethodPost, s.handler.GenerateAssignments,
@@ -392,8 +427,8 @@ func TestGenerateAssignmentsHandler_OnlyParticipantsWithProposalEvaluate(t *test
 	addAttachments(s, e.ID, users[:3]) // 5 inscribed, 3 proposals
 	s.configRepo.byEvent[e.ID.String()] = &vote.VotingConfiguration{
 		ID: uuid.New(), EventID: e.ID, AttachmentsPerEvaluator: 2,
-		QualityGoodThreshold: 0.6, QualityBadThreshold: 0.3,
-		AdjustmentMagnitude: 3, MinEvaluationsPerFile: 2,
+		QualityGoodThreshold: 0.7, QualityBadThreshold: 0.45,
+		AdjustmentMagnitude: 1, MinEvaluationsPerFile: 2,
 	}
 
 	w := performRequest(t, http.MethodPost, s.handler.GenerateAssignments,
@@ -684,6 +719,36 @@ func TestGetDistributedResults_RejectsWrongStage(t *testing.T) {
 	}
 }
 
+func TestGetDistributedResults_FailsWhenTheResultsCannotBeStored(t *testing.T) {
+	t.Run("[RES-E5] when storing the recalculated results fails the api answers 500 Failed to calculate results", func(t *testing.T) {
+		s := newTestHandlerSet()
+		e := newResultsEvent()
+		s.eventRepo.addEvent(e)
+		users := addParticipants(s, e.ID, 3)
+		attachments := addAttachments(s, e.ID, users)
+		s.configRepo.byEvent[e.ID.String()] = &vote.VotingConfiguration{
+			ID: uuid.New(), EventID: e.ID, AttachmentsPerEvaluator: 2,
+			QualityGoodThreshold: 0.6, QualityBadThreshold: 0.3, AdjustmentMagnitude: 3, MinEvaluationsPerFile: 1,
+		}
+		complete := vote.NewAssignment(e.ID, users[0].ID, []uuid.UUID{attachments[1].ID, attachments[2].ID})
+		complete.MarkCompleted()
+		s.voteRepo.assignments[complete.ID.String()] = complete
+		for rank, id := range complete.GetAttachmentUUIDs() {
+			s.voteRepo.votes = append(s.voteRepo.votes, &vote.Vote{
+				ID: uuid.New(), EventID: e.ID, AssignmentID: complete.ID, VoterID: users[0].ID,
+				AttachmentID: id, RankPosition: rank + 1,
+			})
+		}
+		s.resultsRepo.createErr = errors.New("connection reset")
+
+		w := performRequest(t, http.MethodPost, s.handler.GetDistributedResults,
+			gin.Params{{Key: "event_id", Value: e.ID.String()}}, "", nil)
+
+		require.Equal(t, http.StatusInternalServerError, w.Code, w.Body.String())
+		assert.Equal(t, "Failed to calculate results", jsonBody(t, w)["error"])
+	})
+}
+
 func TestGetDistributedResults_RejectsMissingConfig(t *testing.T) {
 	s := newTestHandlerSet()
 	e := newResultsEvent()
@@ -697,7 +762,7 @@ func TestGetDistributedResults_RejectsMissingConfig(t *testing.T) {
 
 // ---------------------------------------------------------------------------
 // GetStoredResults — public read-only view: never recalculates, only serves
-// what CalculateAndPersistResults stored when the event entered results.
+// what CalculateAndStoreResults stored when the event entered results.
 // ---------------------------------------------------------------------------
 
 func newResultsEvent() *event.Event {
@@ -714,7 +779,7 @@ func TestGetStoredResults_ReturnsStoredRankingWithoutRecalculating(t *testing.T)
 		ID:                uuid.New(),
 		EventID:           e.ID,
 		GlobalRanking:     vote.AttachmentResultSlice{{AttachmentID: uuid.New(), Filename: "winner.pdf", MBCScore: 1}},
-		AdjustedRanking:   vote.AttachmentResultSlice{{AttachmentID: uuid.New(), Filename: "winner.pdf", MBCScore: 1}},
+		AdjustedRanking:   vote.AttachmentResultSlice{{AttachmentID: uuid.New(), Filename: "winner.pdf", MBCScore: 1, AdjustedRank: 1, VoteCount: 1}},
 		TotalParticipants: 3,
 		TotalVotes:        3,
 	}
@@ -727,7 +792,7 @@ func TestGetStoredResults_ReturnsStoredRankingWithoutRecalculating(t *testing.T)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	resp := jsonBody(t, w)
 	data := resp["data"].(map[string]interface{})
-	ranking := data["global_ranking"].([]interface{})
+	ranking := data["adjusted_ranking"].([]interface{})
 	require.Len(t, ranking, 1)
 	assert.Equal(t, "winner.pdf", ranking[0].(map[string]interface{})["filename"])
 }
@@ -858,11 +923,11 @@ func TestGetStoredResults_OmitsParticipantQualities(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// CalculateAndPersistResults — called when the organizer moves the event into
+// CalculateAndStoreResults — runs inside the transaction that moves the event into
 // the results stage, so the read-only endpoint has a row to serve.
 // ---------------------------------------------------------------------------
 
-func TestCalculateAndPersistResults_StoresRankingForVisitors(t *testing.T) {
+func TestCalculateAndStoreResults_StoresRankingForVisitors(t *testing.T) {
 	s := newTestHandlerSet()
 	e := newResultsEvent()
 	s.eventRepo.addEvent(e)
@@ -872,12 +937,18 @@ func TestCalculateAndPersistResults_StoresRankingForVisitors(t *testing.T) {
 		ID: uuid.New(), EventID: e.ID, AttachmentsPerEvaluator: 2,
 		QualityGoodThreshold: 0.6, QualityBadThreshold: 0.3, AdjustmentMagnitude: 3, MinEvaluationsPerFile: 1,
 	}
+	completed := vote.NewAssignment(e.ID, users[0].ID, []uuid.UUID{attachments[1].ID, attachments[2].ID})
+	completed.MarkCompleted()
+	s.voteRepo.assignments[completed.ID.String()] = completed
 	s.voteRepo.votes = append(s.voteRepo.votes, &vote.Vote{
-		ID: uuid.New(), EventID: e.ID, VoterID: users[0].ID,
+		ID: uuid.New(), EventID: e.ID, AssignmentID: completed.ID, VoterID: users[0].ID,
 		AttachmentID: attachments[1].ID, RankPosition: 1,
+	}, &vote.Vote{
+		ID: uuid.New(), EventID: e.ID, AssignmentID: completed.ID, VoterID: users[0].ID,
+		AttachmentID: attachments[2].ID, RankPosition: 2,
 	})
 
-	_, calcErr := s.handler.CalculateAndPersistResults(e.ID.String())
+	_, calcErr := s.handler.CalculateAndStoreResults(s.handler.repositories(), e.ID.String())
 	require.NoError(t, calcErr, "stage change must leave a stored ranking behind")
 
 	stored, err := s.resultsRepo.GetByEventID(e.ID.String())
@@ -889,22 +960,22 @@ func TestCalculateAndPersistResults_StoresRankingForVisitors(t *testing.T) {
 	}
 }
 
-func TestCalculateAndPersistResults_RejectsVotingStage(t *testing.T) {
+func TestCalculateAndStoreResults_RejectsVotingStage(t *testing.T) {
 	s := newTestHandlerSet()
 	e := newVotingEvent()
 	s.eventRepo.addEvent(e)
 	s.configRepo.byEvent[e.ID.String()] = vote.NewVotingConfiguration(e.ID, 2)
 
-	_, err := s.handler.CalculateAndPersistResults(e.ID.String())
+	_, err := s.handler.CalculateAndStoreResults(s.handler.repositories(), e.ID.String())
 
 	assert.Error(t, err)
 	assert.Empty(t, s.resultsRepo.byEvent)
 }
 
-func TestCalculateAndPersistResults_RejectsUnknownEvent(t *testing.T) {
+func TestCalculateAndStoreResults_RejectsUnknownEvent(t *testing.T) {
 	s := newTestHandlerSet()
 
-	_, err := s.handler.CalculateAndPersistResults(uuid.NewString())
+	_, err := s.handler.CalculateAndStoreResults(s.handler.repositories(), uuid.NewString())
 	assert.Error(t, err)
 }
 
@@ -924,8 +995,9 @@ func TestGetVotingStatistics_ReportsCompletionRateAndNonVoters(t *testing.T) {
 	s.voteRepo.assignments[completed.ID.String()] = completed
 	s.voteRepo.assignments[notCompleted.ID.String()] = notCompleted
 
-	w := performRequest(t, http.MethodGet, s.handler.GetVotingStatistics,
-		gin.Params{{Key: "event_id", Value: e.ID.String()}}, "", nil)
+	// Who sent their ranking is only for the event's author and the admins (VOT-10).
+	w := performAs(t, http.MethodGet, s.handler.GetVotingStatistics,
+		gin.Params{{Key: "event_id", Value: e.ID.String()}}, "", nil, e.AuthorID, participant.RoleParticipant)
 
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	data := jsonBody(t, w)["data"].(map[string]interface{})
@@ -936,8 +1008,48 @@ func TestGetVotingStatistics_ReportsCompletionRateAndNonVoters(t *testing.T) {
 	assert.Equal(t, false, status[users[1].ID.String()])
 }
 
+func TestGetVotingStatistics_DoesNotReportEvaluatorQuality(t *testing.T) {
+	t.Run("[VOT-10] the voting progress reports votes and completion but no quality of the evaluators", func(t *testing.T) {
+		s := newTestHandlerSet()
+		e := newVotingEvent()
+		s.eventRepo.addEvent(e)
+		users := addParticipants(s, e.ID, 3)
+
+		// Even with a quality stored on the assignments, the progress does not expose it (DEC-04).
+		good, bad := 0.9, 0.1
+		first := vote.NewAssignment(e.ID, users[0].ID, []uuid.UUID{uuid.New()})
+		first.MarkCompleted()
+		first.QualityScore = &good
+		second := vote.NewAssignment(e.ID, users[1].ID, []uuid.UUID{uuid.New()})
+		second.MarkCompleted()
+		second.QualityScore = &bad
+		third := vote.NewAssignment(e.ID, users[2].ID, []uuid.UUID{uuid.New()})
+		for _, a := range []*vote.Assignment{first, second, third} {
+			s.voteRepo.assignments[a.ID.String()] = a
+		}
+
+		w := performRequest(t, http.MethodGet, s.handler.GetVotingStatistics,
+			gin.Params{{Key: "event_id", Value: e.ID.String()}}, "", nil)
+
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		data := jsonBody(t, w)["data"].(map[string]interface{})
+		keys := make([]string, 0, len(data))
+		for k := range data {
+			keys = append(keys, k)
+		}
+		assert.ElementsMatch(t, []string{
+			"event_id", "total_votes", "total_assignments", "completed_assignments", "completion_rate",
+			"attachments_with_votes", "unique_voters", "participant_voting_status",
+			"conflicts_declared", "conflicts_by_proposal",
+		}, keys)
+		assert.EqualValues(t, 3, data["total_assignments"])
+		assert.EqualValues(t, 2, data["completed_assignments"])
+		assert.NotContains(t, w.Body.String(), "quality")
+	})
+}
+
 // ---------------------------------------------------------------------------
-// GetVotingConfiguration / UpdateVotingConfiguration / DeleteVotingConfiguration
+// GetVotingConfiguration / DeleteVotingConfiguration
 // ---------------------------------------------------------------------------
 
 func getConfigRequest(t *testing.T, s *testHandlerSet, eventID string) *httptest.ResponseRecorder {
@@ -963,9 +1075,9 @@ func TestGetVotingConfiguration_ReturnsAppliedConfiguration(t *testing.T) {
 			assert.Equal(t, cfg.ID.String(), data["id"])
 			assert.Equal(t, e.ID.String(), data["event_id"])
 			assert.EqualValues(t, 2, data["attachments_per_evaluator"])
-			assert.EqualValues(t, 0.6, data["quality_good_threshold"])
-			assert.EqualValues(t, 0.3, data["quality_bad_threshold"])
-			assert.EqualValues(t, 3, data["adjustment_magnitude"])
+			assert.EqualValues(t, 0.7, data["quality_good_threshold"])
+			assert.EqualValues(t, 0.45, data["quality_bad_threshold"])
+			assert.EqualValues(t, 1, data["adjustment_magnitude"])
 			assert.EqualValues(t, 3, data["min_evaluations_per_file"])
 			createdAt, ok := data["created_at"].(string)
 			assert.True(t, ok && createdAt != "")
@@ -983,10 +1095,31 @@ func TestGetVotingConfiguration_OmitsUpdatedAt(t *testing.T) {
 
 	require.Equal(t, http.StatusOK, w.Code)
 	data := jsonBody(t, w)["data"].(map[string]interface{})
-	assert.Len(t, data, 10)
+	assert.Len(t, data, 11)
 	assert.NotContains(t, data, "updated_at")
 	assert.Equal(t, "exclusion", data["non_evaluator_sanction"])
 	assert.EqualValues(t, 10, data["non_evaluator_penalty"])
+}
+
+func TestGetVotingConfiguration_ReportsTheRecommendedAdjustmentForItsProposals(t *testing.T) {
+	s := newTestHandlerSet()
+	e := newVotingEvent()
+	s.eventRepo.addEvent(e)
+	cfg := vote.NewVotingConfiguration(e.ID, 8)
+	cfg.AdjustmentMagnitude = 3
+	s.configRepo.byEvent[e.ID.String()] = cfg
+	for i := 0; i < 30; i++ {
+		a := vote.NewAssignment(e.ID, uuid.New(), []uuid.UUID{uuid.New()})
+		s.voteRepo.assignments[a.ID.String()] = a
+	}
+
+	w := getConfigRequest(t, s, e.ID.String())
+
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	data := jsonBody(t, w)["data"].(map[string]interface{})
+	// With 30 evaluators (one assignment each) and m = 8, the recommended n is 3: the web
+	// tells a recommended configuration from a custom one without computing it.
+	assert.EqualValues(t, 3, data["recommended_adjustment_magnitude"])
 }
 
 func TestGetVotingConfiguration_InvalidEventID(t *testing.T) {
@@ -1050,7 +1183,7 @@ func TestGetVotingConfiguration_OnlyTheAuthorOrAdmin(t *testing.T) {
 	}
 
 	t.Run("author", func(t *testing.T) {
-		w := serve(e.ID.String(), e.AuthorID, participant.RoleOrganizer)
+		w := serve(e.ID.String(), e.AuthorID, participant.RoleParticipant)
 		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 		assert.Equal(t, e.ID.String(), jsonBody(t, w)["data"].(map[string]interface{})["event_id"])
 	})
@@ -1070,27 +1203,11 @@ func TestGetVotingConfiguration_OnlyTheAuthorOrAdmin(t *testing.T) {
 		assert.Equal(t, http.StatusNotFound, w.Code)
 		assert.Equal(t, "CONFIG_NOT_FOUND", jsonBody(t, w)["code"])
 	})
-	t.Run("non-admin with unknown event gets NOT_FOUND from middleware", func(t *testing.T) {
+	t.Run("[EVE-E22] non-admin with unknown event gets EVENT_NOT_FOUND from middleware", func(t *testing.T) {
 		w := serve(uuid.NewString(), uuid.New(), participant.RoleParticipant)
 		assert.Equal(t, http.StatusNotFound, w.Code)
-		assert.Equal(t, "NOT_FOUND", jsonBody(t, w)["error"])
+		assert.Equal(t, "EVENT_NOT_FOUND", jsonBody(t, w)["code"])
 	})
-}
-
-func TestUpdateVotingConfiguration_RejectsWhenAssignmentsExist(t *testing.T) {
-	s := newTestHandlerSet()
-	e := newParticipationEvent()
-	s.eventRepo.addEvent(e)
-	s.configRepo.byEvent[e.ID.String()] = vote.NewVotingConfiguration(e.ID, 2)
-	existingAssignment := vote.NewAssignment(e.ID, uuid.New(), []uuid.UUID{uuid.New()})
-	s.voteRepo.assignments[existingAssignment.ID.String()] = existingAssignment
-
-	body := map[string]interface{}{"attachments_per_evaluator": 3, "min_evaluations_per_file": 1, "adjustment_magnitude": 3}
-	w := performRequest(t, http.MethodPut, s.handler.UpdateVotingConfiguration,
-		gin.Params{{Key: "event_id", Value: e.ID.String()}}, "", body)
-
-	assert.Equal(t, http.StatusBadRequest, w.Code)
-	assert.Equal(t, "ASSIGNMENTS_EXIST", jsonBody(t, w)["code"])
 }
 
 func TestDeleteVotingConfiguration_RejectsWhenAssignmentsExist(t *testing.T) {
@@ -1150,13 +1267,15 @@ func TestPreviewVotingConfiguration_Success(t *testing.T) {
 	assert.Equal(t, float64(2), data["min_m"])
 	assert.Equal(t, float64(2), data["max_m"])
 	assert.Equal(t, float64(2), data["recommended_m"])
+	assert.Equal(t, float64(1), data["max_adjustment_magnitude"], "[VOT-01]")
+	assert.Equal(t, map[string]interface{}{"2": float64(1)}, data["recommended_adjustment_by_m"], "[VOT-01]")
 	assert.Equal(t, map[string]interface{}{
-		"quality_good_threshold": 0.6,
-		"quality_bad_threshold":  0.3,
-		"adjustment_magnitude":   float64(3),
+		"quality_good_threshold": 0.7,
+		"quality_bad_threshold":  0.45,
+		"adjustment_magnitude":   float64(1),
 		"non_evaluator_sanction": "exclusion",
 		"non_evaluator_penalty":  float64(10),
-	}, data["defaults"])
+	}, data["defaults"], "[VOT-01]")
 }
 
 func TestPreviewVotingConfiguration_TenProposals(t *testing.T) {
@@ -1165,9 +1284,33 @@ func TestPreviewVotingConfiguration_TenProposals(t *testing.T) {
 	assert.Equal(t, float64(12), data["participants_count"])
 	assert.Equal(t, float64(10), data["participants_with_proposal"])
 	assert.Equal(t, true, data["can_open_voting"])
-	assert.Equal(t, float64(6), data["min_m"])
+	assert.Equal(t, float64(3), data["min_m"], "[VOT-01] min(3, k-1)")
 	assert.Equal(t, float64(9), data["max_m"])
-	assert.Equal(t, float64(7), data["recommended_m"])
+	assert.Equal(t, float64(8), data["recommended_m"], "[VOT-01] min(8, k-1)")
+	assert.Equal(t, float64(1), data["max_adjustment_magnitude"])
+	byM := data["recommended_adjustment_by_m"].(map[string]interface{})
+	assert.Len(t, byM, 7, "[VOT-01] one recommended n for each accepted m, 3 to 9")
+	for m := 3; m <= 9; m++ {
+		assert.Equal(t, float64(1), byM[strconv.Itoa(m)], "m=%d", m)
+	}
+}
+
+func TestPreviewVotingConfiguration_ReportsTheCapAndTheRecommendedAdjustmentForEachM(t *testing.T) {
+	data := previewFor(t, 100, 100)
+
+	assert.Equal(t, float64(3), data["min_m"])
+	assert.Equal(t, float64(50), data["max_m"], "[VOT-01] m never exceeds 50 (VOT-E21)")
+	assert.Equal(t, float64(8), data["recommended_m"])
+	assert.Equal(t, float64(10), data["max_adjustment_magnitude"], "[VOT-01] max(1, floor(100/10))")
+	byM := data["recommended_adjustment_by_m"].(map[string]interface{})
+	assert.Len(t, byM, 48, "[VOT-01] one n for each accepted m, 3 to 50")
+	assert.Equal(t, float64(10), byM["3"], "[VOT-01] k/(4·√3) = 14.4, capped at 10")
+	assert.Equal(t, float64(9), byM["8"], "[VOT-01] k/(4·√8) = 8.8")
+	assert.Equal(t, float64(4), byM["50"], "[VOT-01] k/(4·√50) = 3.5")
+	assert.NotContains(t, byM, "51")
+	defaults := data["defaults"].(map[string]interface{})
+	assert.Equal(t, float64(9), defaults["adjustment_magnitude"], "[VOT-01] the default n is the recommended one for the recommended m")
+	assert.Equal(t, float64(18), defaults["non_evaluator_penalty"], "[VOT-01] max(10, 2·9)")
 }
 
 func TestPreviewVotingConfiguration_TwoProposalsCannotOpen(t *testing.T) {
@@ -1177,6 +1320,7 @@ func TestPreviewVotingConfiguration_TwoProposalsCannotOpen(t *testing.T) {
 	assert.Equal(t, float64(1), data["min_m"])
 	assert.Equal(t, float64(1), data["max_m"])
 	assert.Equal(t, float64(1), data["recommended_m"])
+	assert.Equal(t, map[string]interface{}{"1": float64(1)}, data["recommended_adjustment_by_m"])
 }
 
 func TestPreviewVotingConfiguration_NoProposalsClampsToZero(t *testing.T) {
@@ -1188,6 +1332,8 @@ func TestPreviewVotingConfiguration_NoProposalsClampsToZero(t *testing.T) {
 	assert.Equal(t, float64(0), data["min_m"])
 	assert.Equal(t, float64(0), data["max_m"])
 	assert.Equal(t, float64(0), data["recommended_m"])
+	assert.Equal(t, float64(1), data["max_adjustment_magnitude"])
+	assert.Equal(t, map[string]interface{}{}, data["recommended_adjustment_by_m"])
 }
 
 func TestPreviewVotingConfiguration_RejectsInvalidAndUnknownEventID(t *testing.T) {
@@ -1229,7 +1375,7 @@ func TestPreviewVotingConfiguration_OnlyTheAuthorCanSeeIt(t *testing.T) {
 	assert.Equal(t, http.StatusForbidden, w.Code)
 	assert.Equal(t, "FORBIDDEN", jsonBody(t, w)["error"])
 
-	w = serve(e.AuthorID, participant.RoleOrganizer)
+	w = serve(e.AuthorID, participant.RoleParticipant)
 	assert.Equal(t, http.StatusOK, w.Code, w.Body.String())
 }
 
@@ -1262,6 +1408,7 @@ func setupAnonymityScenario(s *testHandlerSet, e *event.Event) anonymityScenario
 	}
 	assignment := vote.NewAssignment(e.ID, users[0].ID, []uuid.UUID{atts[1].ID, atts[2].ID})
 	s.voteRepo.assignments[assignment.ID.String()] = assignment
+	s.configRepo.byEvent[e.ID.String()] = vote.NewVotingConfiguration(e.ID, 2)
 	return anonymityScenario{e: e, p: users, a: atts, assignment: assignment}
 }
 
@@ -1281,7 +1428,9 @@ func TestGetParticipantAssignment_ReturnsAnonymousPayload(t *testing.T) {
 	assert.Equal(t, sc.p[0].ID.String(), resp["participant_id"])
 
 	a := resp["assignment"].(map[string]interface{})
-	assert.ElementsMatch(t, []string{"id", "event_id", "is_completed", "completed_at", "attachments"}, keys(a))
+	assert.ElementsMatch(t, []string{"id", "event_id", "is_completed", "completed_at", "attachments", "conflicts_declared", "conflict_limit"}, keys(a))
+	assert.EqualValues(t, 0, a["conflicts_declared"], "VOT-06: how many conflicts the evaluator declared")
+	assert.EqualValues(t, 1, a["conflict_limit"], "VOT-06: and how many they may declare, max(1, ⌊2/4⌋)")
 	assert.Equal(t, sc.assignment.ID.String(), a["id"])
 	assert.Equal(t, false, a["is_completed"])
 	assert.Nil(t, a["completed_at"])
@@ -1488,6 +1637,26 @@ func TestSubmitRankingVotes_ReturnsErrorWhenSaveFails(t *testing.T) {
 	assert.Empty(t, s.voteRepo.votes)
 }
 
+// The event was in voting when the handler read it, but the author published the results before
+// the ranking was stored: the repository finds it in results once it holds the event row.
+func TestSubmitRankingVotes_RefusedWhenPublishedWhileStoring(t *testing.T) {
+	t.Run("[GAR-23][VOT-E10] a ranking the repository refuses because the event moved to results answers 400 with the current stage and notifies nobody", func(t *testing.T) {
+		s := newTestHandlerSet()
+		sc := setupAnonymityScenario(s, newVotingEvent())
+		s.voteRepo.replaceVotesErr = &postgres.NotInVotingError{Stage: event.StageResult}
+		body := submitBody(sc.assignment, [2]interface{}{sc.a[1].ID, 1}, [2]interface{}{sc.a[2].ID, 2})
+
+		w := performRequest(t, http.MethodPost, s.handler.SubmitRankingVotes, assignmentParams(sc.e, sc.p[0]), "", body)
+
+		require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+		resp := jsonBody(t, w)
+		assert.Equal(t, "Voting is only allowed during voting stage", resp["error"])
+		assert.Equal(t, "results", resp["current_stage"])
+		assert.Empty(t, s.voteRepo.votes)
+		assert.Empty(t, s.notifRepo.created, "no «ranking sent» notice for a refused ranking")
+	})
+}
+
 func TestSubmitRankingVotes_RejectsUnassignedAttachment(t *testing.T) {
 	s := newTestHandlerSet()
 	sc := setupAnonymityScenario(s, newVotingEvent())
@@ -1509,4 +1678,26 @@ func TestSubmitRankingVotes_RejectsMalformedPathIDs(t *testing.T) {
 		gin.Params{{Key: "event_id", Value: sc.e.ID.String()}, {Key: "participant_id", Value: "not-a-uuid"}}, "", body)
 
 	assert.Contains(t, []int{http.StatusBadRequest, http.StatusForbidden}, w.Code, "must not panic")
+}
+
+// The event id of the participant's own operations is checked before the event is looked up: a
+// missing or malformed one answers 400 INVALID_EVENT_ID, never 404 or a 400 without a code (EVE-E21).
+func TestParticipantOperations_RejectMissingOrMalformedEventID(t *testing.T) {
+	t.Run("[EVE-E21][VOT-E14] viewing the assignment and sending the ranking with a missing or malformed event id answer 400 INVALID_EVENT_ID", func(t *testing.T) {
+		s := newTestHandlerSet()
+		sc := setupAnonymityScenario(s, newVotingEvent())
+		body := submitBody(sc.assignment, [2]interface{}{sc.a[1].ID, 1})
+		for _, id := range []string{"", "not-a-uuid"} {
+			params := gin.Params{{Key: "event_id", Value: id}, {Key: "participant_id", Value: sc.p[0].ID.String()}}
+
+			w := performRequest(t, http.MethodGet, s.handler.GetParticipantAssignment, params, "", nil)
+			assert.Equal(t, http.StatusBadRequest, w.Code, "assignment, event id %q", id)
+			assert.Equal(t, "INVALID_EVENT_ID", jsonBody(t, w)["code"], "assignment, event id %q", id)
+
+			w = performRequest(t, http.MethodPost, s.handler.SubmitRankingVotes, params, "", body)
+			assert.Equal(t, http.StatusBadRequest, w.Code, "ranking, event id %q", id)
+			assert.Equal(t, "INVALID_EVENT_ID", jsonBody(t, w)["code"], "ranking, event id %q", id)
+		}
+		assert.Empty(t, s.voteRepo.replaceCalls)
+	})
 }

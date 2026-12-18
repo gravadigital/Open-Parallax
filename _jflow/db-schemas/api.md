@@ -12,18 +12,18 @@ the deviations are listed in the adoption report.
 | Engine | PostgreSQL 15 |
 | Other services that use it | ninguno |
 | Extensions | `uuid-ossp` (identificadores `uuid_generate_v4()`) |
-| Migrations | Go, numeradas y registradas en orden en `migrations.go`, cada una en su transacción, registradas en `schema_migrations`. La 002 crea las tablas con `AutoMigrate` de GORM sobre los modelos de `migrations/models.go` |
+| Migrations | Go, numeradas y registradas en orden en `migrations.go`, cada una en su transacción, registradas en `schema_migrations`. La 002 crea las tablas con `AutoMigrate` de GORM sobre los modelos de `migrations/models.go`. Una migración que borra registros con archivo (la 029) devuelve sus claves y el archivo se borra en el almacenamiento después de confirmarla; el que no se puede borrar queda en el log y la migración no falla (DEC-10) |
 
 ## Schema decisions
 
 | Decision | Value |
 |---|---|
-| Concurrency | No aplica: sin columna de versión. El ranking bloquea la fila de la asignación (GAR-08) |
+| Concurrency | No aplica: sin columna de versión. El ranking bloquea la fila de la asignación (GAR-08); regenerar el código de invitación y editar la lista de invitados bloquean la fila del evento, como la inscripción (GAR-30); el enlace de recuperación se guarda con una escritura condicional sobre el momento del último pedido que guardó uno, para que quede el del último pedido (GAR-24) |
 | Multi-tenancy | No aplica: una sola instalación |
 | History | No se guarda historia: los votos se reemplazan al reenviar el ranking y los resultados al recalcular |
 | Deletion | Borrado físico; no hay `deleted_at`. Las notificaciones se borran a los 90 días |
 | Currency | No aplica |
-| Re-delivered tokens | No aplica: el token de recuperación se entrega una sola vez y se guarda tal cual (sin hash) |
+| Re-delivered tokens | No aplica: el token de recuperación se entrega una sola vez, solo en el email, y se guarda solo como hash SHA-256 (GAR-22); el de verificación del email también (#639). El código de invitación de un evento privado se guarda en claro: el autor copia el enlace en cualquier momento (DEC-T16) |
 
 ## Schema
 
@@ -38,7 +38,6 @@ Enum event_stage {
 Enum user_role {
   admin [note: 'admin']
   participant [note: 'participant']
-  organizer [note: 'organizer']
 }
 
 Enum event_participant_role {
@@ -58,6 +57,16 @@ Enum notification_type {
   vote_reminder [note: 'NOT-09']
 }
 
+Enum event_visibility {
+  public [note: 'pública']
+  private [note: 'privada']
+}
+
+Enum conflict_reason {
+  institutional [note: 'institucional']
+  personal [note: 'personal']
+}
+
 // participant
 Table users {
   id uuid [pk, default: `uuid_generate_v4()`]
@@ -67,8 +76,16 @@ Table users {
   password_hash text [note: 'contraseña (bcrypt)']
   role user_role [note: 'rol global']
   google_id varchar [unique, note: 'identidad de Google · dato personal']
-  password_reset_token varchar(64) [unique, note: 'token de recuperación']
+  password_reset_token_hash varchar(64) [unique, note: 'token de recuperación (hash SHA-256, GAR-22)']
   password_reset_expires_at timestamptz [note: 'vencimiento del token de recuperación']
+  password_reset_requested_at timestamptz [note: 'último pedido de recuperación que guardó un enlace; no se borra al usarlo (GAR-24)']
+  email_verified_at timestamptz [note: 'email verificado']
+  email_verification_token_hash varchar(64) [unique, note: 'token de verificación (hash SHA-256)']
+  email_verification_expires_at timestamptz [note: 'vencimiento del token de verificación']
+  email_verification_sent_at timestamptz [note: 'último envío de verificación']
+  sessions_valid_from timestamptz [note: 'sesiones válidas desde (INV-15)']
+  name_pending boolean [not null, default: false, note: 'nombre por elegir (ACC-16)']
+  link_removed_password boolean [not null, default: false, note: 'contraseña borrada al vincular, con el nombre por elegir (ACC-12, ACC-16)']
   created_at timestamptz
   updated_at timestamptz
   Note: 'Entidad: Usuario'
@@ -91,9 +108,24 @@ Table events {
   participation_estimated_end_date date [note: 'cierre estimado de Participación']
   voting_estimated_end_date date [note: 'cierre estimado de Votación']
   cover_color varchar(32) [not null, default: 'lavender', note: 'color de portada']
+  visibility event_visibility [not null, default: 'public', note: 'visibilidad']
+  invitation_code varchar(64) [unique, note: 'código de invitación (solo privados, DEC-T16)']
   created_at timestamptz
   updated_at timestamptz
   Note: 'Entidad: Evento'
+}
+
+Table event_invitations {
+  id uuid [pk, default: `uuid_generate_v4()`]
+  event_id uuid [not null, ref: > events.id]
+  email varchar(255) [not null, note: 'email · dato personal (en minúsculas)']
+  invited_at timestamptz [not null, note: 'fecha en que se agregó']
+  notified_at timestamptz [note: 'fecha de envío del aviso']
+  removed_at timestamptz [note: 'fecha en que se quitó']
+  indexes {
+    (event_id, email) [unique, name: 'uq_event_invitations_event_email']
+  }
+  Note: 'Entidad: Invitación'
 }
 
 Table event_participants {
@@ -117,6 +149,9 @@ Table attachments {
   description text [note: 'descripción']
   vote_count bigint [default: 0, note: 'votos recibidos (GAR-14)']
   uploaded_at timestamptz [note: 'fecha de subida']
+  indexes {
+    (event_id, participant_id) [unique, name: 'uq_attachments_event_participant', note: 'INV-13 (GAR-16)']
+  }
   Note: 'Entidad: Propuesta'
 }
 
@@ -124,13 +159,13 @@ Table attachments {
 Table voting_configurations {
   id uuid [pk, default: `uuid_generate_v4()`]
   event_id uuid [not null, unique, ref: > events.id]
-  attachments_per_evaluator bigint [not null, note: 'm']
+  attachments_per_evaluator bigint [not null, note: 'm: de 1 a 50; al abrir, de min(3, k − 1) a min(k − 1, 50) (VOT-04, VOT-E21)']
   min_evaluations_per_file bigint [not null, default: 3, note: 'evaluaciones mínimas por propuesta']
-  quality_good_threshold numeric(3,2) [not null, default: 0.65, note: 'umbral de buen evaluador (la api escribe 0,6 por defecto)']
-  quality_bad_threshold numeric(3,2) [not null, default: 0.35, note: 'umbral de mal evaluador (la api escribe 0,3 por defecto)']
-  adjustment_magnitude bigint [not null, default: 3, note: 'n']
+  quality_good_threshold numeric(3,2) [not null, default: 0.70, note: 'umbral de buen evaluador']
+  quality_bad_threshold numeric(3,2) [not null, default: 0.45, note: 'umbral de mal evaluador']
+  adjustment_magnitude bigint [not null, note: 'n: la api siempre la escribe, calculada o elegida']
   non_evaluator_sanction varchar(20) [not null, default: 'exclusion', note: 'sanción a quien no evalúa']
-  non_evaluator_penalty integer [not null, default: 10, note: 'penalización']
+  non_evaluator_penalty integer [not null, note: 'penalización: la api siempre la escribe']
   use_expertise_matching boolean [default: false, note: 'Técnica: sin uso']
   enable_co_idetection boolean [default: true, note: 'Técnica: sin uso']
   randomization_seed bigint [note: 'Técnica: sin uso']
@@ -145,13 +180,13 @@ Table assignments {
   id uuid [pk, default: `uuid_generate_v4()`]
   event_id uuid [not null, ref: > events.id]
   participant_id uuid [not null, ref: > users.id, note: 'evaluador']
-  attachment_ids "uuid[]" [note: 'propuestas']
+  attachment_ids "uuid[]" [note: 'propuestas: m, menos los conflictos declarados sin reemplazo (INV-02)']
   assignment_round bigint [default: 1, note: 'Técnica: siempre 1']
   is_completed boolean [default: false, note: 'completa (GAR-14)']
   completed_at timestamptz [note: 'fecha de completitud']
   quality_score numeric(5,4) [note: 'Técnica: nunca se escribe; Q vive en voting_results']
   expertise_match_score numeric(3,2) [note: 'Técnica: sin uso']
-  conflict_of_interest boolean [default: false, note: 'Técnica: sin uso']
+  conflict_of_interest boolean [default: false, note: 'Técnica: sin uso (los conflictos viven en conflict_declarations)']
   created_at timestamptz
   updated_at timestamptz
   indexes {
@@ -191,6 +226,22 @@ Table vote_drafts {
     (assignment_id, participant_id) [unique, name: 'uq_vote_draft_assignment_participant']
   }
   Note: 'Entidad: Borrador de voto'
+}
+
+Table conflict_declarations {
+  id uuid [pk, default: `uuid_generate_v4()`]
+  event_id uuid [not null, ref: > events.id]
+  assignment_id uuid [not null, ref: > assignments.id, note: 'asignación']
+  participant_id uuid [not null, ref: > users.id, note: 'evaluador']
+  attachment_id uuid [not null, ref: > attachments.id, note: 'propuesta']
+  reason conflict_reason [not null, note: 'motivo']
+  replacement_attachment_id uuid [ref: > attachments.id, note: 'propuesta de reemplazo; vacía si no había ninguna']
+  declared_at timestamptz [not null, default: `CURRENT_TIMESTAMP`, note: 'fecha']
+  indexes {
+    (assignment_id, attachment_id) [unique, name: 'uq_conflict_declarations_assignment_attachment']
+    event_id [name: 'idx_conflict_declarations_event']
+  }
+  Note: 'Entidad: Conflicto de interés'
 }
 
 Table voting_results {
@@ -240,9 +291,41 @@ Table schema_migrations {
 ```
 
 Foreign keys have the names GORM generated (`fk_users_authored_events`, `fk_events_votes`…) with no `ON DELETE`, except
-those of `notifications` and `vote_drafts`, which are `ON DELETE CASCADE`. On a fresh database `events.is_cancelled`
+those of `notifications`, `vote_drafts` and `conflict_declarations`, which are `ON DELETE CASCADE`. On a fresh database `events.is_cancelled`
 and `events.is_paused` are nullable (the `NOT NULL` of migrations 018 and 020 only applies to databases that already
 had the columns).
+
+Migration 030 (#639) adds the verification of the email and `sessions_valid_from`: `email_verified_at` takes the moment
+of the deploy in the accounts with `google_id` and stays empty in the others (DEC-17, 639-AC-01); `sessions_valid_from`
+stays empty in every account, so no existing session stops being valid.
+
+Migration 031 (#642) removes the global role organizer: every account with it becomes `participant` and keeps its
+events, registrations, proposals and votes (642-AC-01); the enum `user_role` is rebuilt without the value, so the
+database rejects any write with it (DEC-21).
+
+Migration 034 (#655) sets the defaults of the quality thresholds to the api's, 0.70 and 0.45 (DEC-37), and drops those
+of `adjustment_magnitude` and `non_evaluator_penalty`, which depend on k and n and the api always writes. It also
+recalibrates the events in voting, paused or not (DEC-39, 655-AC-01), with k the number of assignments of the event and m
+the stored one: `adjustment_magnitude = 3` becomes the recommended n (VOT-04); the thresholds 0.60 and 0.30, together,
+become 0.70 and 0.45; `non_evaluator_penalty = 10` becomes max(10, 2·n) with the n that stays. The column comment of
+`attachments_per_evaluator` no longer names the bound of 2·log₂k, and the diagnostic view `system_validation` rates m
+against the bounds of VOT-04 (`OPTIMAL` from min(8, k − 1), `ACCEPTABLE` from min(3, k − 1), `optimal_m` = min(8, k − 1)).
+
+Migration 037 (#657) adds `conflict_declarations` and the enum `conflict_reason`, and recreates the validation functions of
+the assignments and the votes: an assignment has m proposals minus its conflicts declared without a replacement, never one
+with a declared conflict; a vote's position goes up to the size of its assignment, whose score it uses. No existing row
+changes: no event had conflicts.
+
+Migration 035 (#719) adds `users.name_pending`, false in every existing account, also those already linked to Google
+(DEC-41, 719-AC-01): linking Google sets it when the email was not verified (GAR-18) and choosing the name clears it
+(ACC-16).
+
+Migration 036 (#719) adds `users.link_removed_password`, false in every existing account: the link sets it when it removes the
+password and leaves the name to choose, so the notice of ACC-12 still shows after a name chosen on a later Google entry;
+choosing the name clears it.
+
+Migration 038 (#156) adds the enum `event_visibility`, `events.visibility` and `events.invitation_code`, and the table
+`event_invitations`. Every existing event stays `public`, without a code (156-AC-01).
 
 ## Constraints DBML does not express
 
@@ -251,6 +334,9 @@ had the columns).
 | `valid_email` | users | check | `email ~* '^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$'` | — |
 | `valid_event_dates` | events | check | `end_date >= start_date` | GAR-09 |
 | `valid_cover_color` | events | check | `cover_color` en la paleta de 16 | — |
+| `chk_events_invitation_code_private` | events | check | `(visibility = 'private') = (invitation_code IS NOT NULL)`: un evento privado tiene código y uno público no | — |
+| `chk_event_invitations_email_lower` | event_invitations | check | `email = lower(email)` | — |
+| `trg_validate_event_invitation` | event_invitations | trigger | `validate_event_invitation()`: solo un evento privado tiene invitaciones | — |
 | `enforce_future_start_date` | events | trigger | `BEFORE INSERT OR UPDATE OF start_date`: rechaza un inicio más de un día en el pasado («start_date cannot be in the past») | GAR-09 |
 | `valid_file_size` | attachments | check | `file_size > 0 AND file_size <= 104857600` | — |
 | `valid_filename` | attachments | check | `length(filename) > 0` | — |
@@ -261,12 +347,13 @@ had the columns).
 | `valid_non_evaluator_sanction` | voting_configurations | check | `exclusion` o `penalty` | — |
 | `valid_non_evaluator_penalty` | voting_configurations | check | entre 1 y 100 | — |
 | `valid_quality_score` | assignments | check | nulo o entre 0 y 1 | — |
-| `trigger_validate_assignment` | assignments | trigger | `validate_assignment_constraints()`: con configuración, exactamente m propuestas, todas del evento, ninguna del evaluador («Participant cannot be assigned to evaluate their own proposals (conflict of interest)») | GAR-01, GAR-02 |
+| `trigger_validate_assignment` | assignments | trigger | `validate_assignment_constraints()`: con configuración, m propuestas menos los conflictos declarados sin reemplazo, todas del evento, ninguna del evaluador («Participant cannot be assigned to evaluate their own proposals (conflict of interest)»); nunca una propuesta con un conflicto declarado | GAR-01, GAR-02, GAR-28 |
+| `trigger_validate_conflict_declaration` | conflict_declarations | trigger | `validate_conflict_declaration()`: la asignación es del mismo evento y evaluador, no está completa y tiene la propuesta; a lo sumo max(1, ⌊m/4⌋) por asignación; el reemplazo es del evento, no del evaluador ni ya asignado; un conflicto no se modifica | GAR-28 |
 | `valid_rank_position` | votes | check | `rank_position > 0` | GAR-03 |
 | `valid_confidence`, `valid_evaluation_time` | votes | check | rangos de columnas sin uso | — |
 | `valid_participant_counts` | voting_results | check | `total_participants > 0 AND total_votes >= 0` | — |
 | `valid_evaluator_counts` | voting_results | check | `good_evaluator_count >= 0 AND bad_evaluator_count >= 0 AND good_evaluator_count + bad_evaluator_count <= total_participants` | — |
-| `trigger_validate_vote` | votes | trigger | `validate_vote_constraints()`: el evaluador tiene asignación, la propuesta está en ella, posición ≤ m; calcula `score = (m − posición + 1) · 100 / m` | GAR-03 |
+| `trigger_validate_vote` | votes | trigger | `validate_vote_constraints()`: el evaluador tiene asignación, la propuesta está en ella, posición ≤ m′ (las propuestas de la asignación); calcula `score = (m′ − posición + 1) · 100 / m′` | GAR-03 |
 | `trigger_update_assignment_completion_insert`, `_delete` | votes | trigger | `update_assignment_completion()`: marca o desmarca `is_completed` y `completed_at` | GAR-14 |
 | `trigger_update_vote_count` | votes | trigger | `update_attachment_vote_count()`: mantiene `attachments.vote_count` | GAR-14 |
 | `uq_notifications_registered_unread` | notifications | partial unique | `(recipient_id, event_id, type) WHERE read_at IS NULL AND type = 'participant_registered'` | — |

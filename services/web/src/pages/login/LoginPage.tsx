@@ -16,10 +16,9 @@ type LoginField = 'email' | 'password';
 type InputRef = HTMLInputElement | HTMLTextAreaElement;
 
 const LOGIN_ERROR_CODES = [
-  'INVALID_CREDENTIALS',
-  'OAUTH_ACCOUNT_NO_PASSWORD',
-  'ACCOUNT_NO_PASSWORD',
+  'INVALID_CREDENTIALS', // ACC-E4: one answer for a missing account, a wrong password or no password
   'INVALID_PAYLOAD',
+  'TOO_MANY_REQUESTS', // ACC-E25
 ];
 
 const LoginPage: React.FC = () => {
@@ -66,7 +65,13 @@ const LoginPage: React.FC = () => {
     }
     setSubmitting(true);
     try {
-      const { user, token } = await UserService.authenticateUser(formData.email.trim(), formData.password);
+      const { user, token, nameRequired } = await UserService.authenticateUser(formData.email.trim(), formData.password);
+      if (nameRequired) {
+        // ACC-16: the account was recovered with Google and its name is still to choose; the
+        // session stays in memory until the owner chooses it.
+        navigate('/complete-profile', { state: { sessionToken: token, suggestedName: '', next } });
+        return;
+      }
       login(user, token);
       navigate(safeNextPath(next), { replace: true });
     } catch (err) {

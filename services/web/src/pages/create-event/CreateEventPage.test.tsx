@@ -186,6 +186,7 @@ describe('CreateEventPage — crear', () => {
       organizer: 'Club de Diseño',
       max_participants: 22,
       cover_color: 'lavender',
+      visibility: 'public',
     });
     expect(JSON.parse(screen.getByTestId('location-state').textContent ?? 'null')).toEqual({
       notice: 'eventCreated',
@@ -519,5 +520,72 @@ describe('CreateEventPage — color de portada (S-021)', () => {
 
     userEvent.click(screen.getByRole('button', { name: 'Editar identificación' }));
     expect(screen.queryByRole('radiogroup', { name: 'Color de portada' })).toBeNull();
+  });
+});
+
+describe('CreateEventPage — visibility', () => {
+  const visibilityRadio = (name: string) => screen.getByRole('radio', { name }) as HTMLInputElement;
+
+  it('[EVE-02] the first step asks whether the event is public or private, public by default, each explained', () => {
+    renderPage();
+    const group = screen.getByRole('group', { name: 'Visibilidad' });
+    expect(within(group).getAllByRole('radio')).toHaveLength(2);
+    expect(visibilityRadio('Público')).toBeChecked();
+    expect(visibilityRadio('Privado')).not.toBeChecked();
+    expect(visibilityRadio('Público')).toHaveAccessibleDescription(
+      'Aparece en la lista de eventos y cualquier persona puede verlo.'
+    );
+    expect(visibilityRadio('Privado')).toHaveAccessibleDescription(
+      'No aparece en la lista: solo lo ven quienes tengan el enlace de invitación o estén en la lista de invitados.'
+    );
+    expect(group).toHaveAccessibleDescription('No se puede cambiar después de crear el evento.');
+  });
+
+  it('[EVE-02] the review shows the visibility and a private event is created private', async () => {
+    createEvent.mockResolvedValue({ id: 'e-9' });
+    renderPage();
+    userEvent.click(visibilityRadio('Privado'));
+    goToStep3();
+    const review = screen.getByText('Visibilidad', { selector: 'dt' }).parentElement as HTMLElement;
+    expect(within(review).getByText('Privado')).toBeInTheDocument();
+    next('Crear evento');
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/events/e-9/manage'));
+    expect(createEvent).toHaveBeenCalledWith(expect.objectContaining({ visibility: 'private' }));
+  });
+
+  it('[EVE-02] the review shows «Público» for a public event', () => {
+    renderPage();
+    goToStep3();
+    const review = screen.getByText('Visibilidad', { selector: 'dt' }).parentElement as HTMLElement;
+    expect(within(review).getByText('Público')).toBeInTheDocument();
+  });
+
+  it('[EVE-02] the draft in the browser keeps the visibility', () => {
+    const first = renderPage();
+    userEvent.type(nameField(), 'Concurso privado');
+    userEvent.click(visibilityRadio('Privado'));
+    userEvent.click(screen.getByRole('button', { name: 'Guardar borrador' }));
+    expect(JSON.parse(localStorage.getItem('openparallax_event_draft') ?? '{}').visibility).toBe('private');
+    first.unmount();
+
+    renderPage();
+    expect(visibilityRadio('Privado')).toBeChecked();
+  });
+
+  it('[EVE-02] choosing private alone already asks before discarding', () => {
+    renderPage();
+    userEvent.click(visibilityRadio('Privado'));
+    userEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+    expect(screen.getByRole('alertdialog', { name: '¿Descartar el evento?' })).toBeInTheDocument();
+  });
+
+  it('[EVE-02] with «Privado» the preview panel is of the card, not of the list', () => {
+    renderPage();
+    expect(screen.getByText('Vista previa en la lista')).toBeInTheDocument();
+    userEvent.click(visibilityRadio('Privado'));
+    expect(screen.getByText('Vista previa de la tarjeta')).toBeInTheDocument();
+    expect(screen.queryByText('Vista previa en la lista')).toBeNull();
+    userEvent.click(visibilityRadio('Público'));
+    expect(screen.getByText('Vista previa en la lista')).toBeInTheDocument();
   });
 });

@@ -12,3 +12,4 @@ export * from './eventDetail';
 export * from './manage';
 export * from './ranking';
 export * from './notifications';
+export * from './invitations';

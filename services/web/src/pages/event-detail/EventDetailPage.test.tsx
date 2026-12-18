@@ -9,6 +9,7 @@ import {
   AttachmentService,
   DistributedVotingService,
   EventService,
+  UserService,
   VoteDraftService,
   extensionForMime,
 } from '../../services/api';
@@ -21,6 +22,7 @@ jest.mock('../../services/api');
 const getEvent = EventService.getEventById as jest.Mock;
 const listEvents = EventService.listEvents as jest.Mock;
 const register = EventService.registerForEvent as jest.Mock;
+const resend = UserService.resendVerificationEmail as jest.Mock;
 const getParticipants = EventService.getParticipants as jest.Mock;
 const getAttachments = AttachmentService.getEventAttachments as jest.Mock;
 const upload = AttachmentService.uploadAttachment as jest.Mock;
@@ -31,6 +33,7 @@ const submitRanking = DistributedVotingService.submitRankingVotes as jest.Mock;
 const getDraft = VoteDraftService.getDraft as jest.Mock;
 const saveDraft = VoteDraftService.saveDraft as jest.Mock;
 const openAttachment = AttachmentService.openAssignedAttachment as jest.Mock;
+const declareConflict = DistributedVotingService.declareConflict as jest.Mock;
 
 const now = new Date(2026, 9, 5, 10, 0);
 
@@ -275,7 +278,7 @@ describe('EventDetailPage', () => {
   });
 
   describe('Participación', () => {
-    it('TS-50: sin sesión "Inscribirme" lleva al login con next', async () => {
+    it('[INS-02] TS-50: sin sesión "Inscribirme" lleva al login con next', async () => {
       renderPage();
       await loaded();
       userEvent.click(screen.getByRole('button', { name: 'Inscribirme al evento' }));
@@ -295,7 +298,7 @@ describe('EventDetailPage', () => {
       await act(async () => {
         resolve();
       });
-      expect(register).toHaveBeenCalledWith('e-1', 'Ana Pérez', 'ana@example.com');
+      expect(register).toHaveBeenCalledWith('e-1', null);
       expect(auth.joinEvent).toHaveBeenCalledWith('e-1');
       expect(await screen.findByRole('heading', { level: 2, name: 'Sube tu propuesta' })).toBeInTheDocument();
       expect(screen.getByText('Inscrito · falta tu archivo')).toBeInTheDocument();
@@ -328,6 +331,50 @@ describe('EventDetailPage', () => {
       userEvent.click(screen.getByRole('button', { name: 'Inscribirme al evento' }));
       expect(await screen.findByRole('alert')).toHaveTextContent('No pudimos inscribirte. Intenta de nuevo.');
       expect(document.body.textContent).not.toContain('server-secret');
+    });
+
+    describe('[INS-10] cuenta sin el email verificado', () => {
+      const notVerified = () =>
+        register.mockRejectedValueOnce(new ApiError({ status: 403, body: { error: 'x', code: 'EMAIL_NOT_VERIFIED' } }));
+      const tryToRegister = async () => {
+        renderPage(signedIn());
+        await loaded();
+        userEvent.click(screen.getByRole('button', { name: 'Inscribirme al evento' }));
+        return screen.findByText('Confirma tu email para inscribirte. Te enviamos un enlace a ana@example.com.');
+      };
+
+      it('[INS-10][INS-E22] «Participar» muestra que falta confirmar el email, con «Reenviar enlace»', async () => {
+        notVerified();
+        const message = await tryToRegister();
+        expect(message.closest('section')).toHaveTextContent('Tu próximo paso');
+        expect(screen.getByRole('button', { name: 'Reenviar enlace' })).toBeInTheDocument();
+        expect(document.body.textContent).not.toContain('EMAIL_NOT_VERIFIED');
+        expect(screen.queryByRole('alert')).toBeNull();
+      });
+
+      it('[INS-10][ACC-14] «Reenviar enlace» pide otro enlace y lo dice', async () => {
+        notVerified();
+        resend.mockResolvedValueOnce(undefined);
+        await tryToRegister();
+        userEvent.click(screen.getByRole('button', { name: 'Reenviar enlace' }));
+        expect(await screen.findByText('Te enviamos un enlace nuevo a ana@example.com.')).toBeInTheDocument();
+        expect(resend).toHaveBeenCalledTimes(1);
+      });
+
+      it.each([
+        ['ACC-E19', 429, 'VERIFICATION_EMAIL_TOO_SOON', 'Espera un momento antes de pedir otro enlace.'],
+        ['ACC-E20', 409, 'EMAIL_ALREADY_VERIFIED', 'Tu email ya está confirmado.'],
+        ['ACC-E21', 500, 'EMAIL_SEND_ERROR', 'No pudimos enviarte el email. Intenta de nuevo en unos minutos.'],
+        ['ACC-E22', 503, 'EMAIL_DISABLED', 'No pudimos enviarte el email. Intenta de nuevo en unos minutos.'],
+        ['ACC-E24', 429, 'TOO_MANY_REQUESTS', 'Demasiados intentos. Espera un minuto.'],
+      ])('[%s] «Reenviar enlace» que responde %i %s', async (_id, status, code, text) => {
+        notVerified();
+        resend.mockRejectedValueOnce(new ApiError({ status, body: { error: 'server text', code } }));
+        await tryToRegister();
+        userEvent.click(screen.getByRole('button', { name: 'Reenviar enlace' }));
+        expect(await screen.findByText(text)).toBeInTheDocument();
+        expect(document.body.textContent).not.toContain('server text');
+      });
     });
 
     describe('inscrito sin propuesta', () => {
@@ -417,6 +464,19 @@ describe('EventDetailPage', () => {
         );
       });
 
+      it('[INS-E11] a name of more than 255 characters is rejected with its message and nothing is uploaded', async () => {
+        renderPage(signedIn());
+        await screen.findByRole('heading', { level: 2, name: 'Sube tu propuesta' });
+        fireEvent.change(dropzoneInput(), {
+          target: { files: [new File(['x'], `${'a'.repeat(252)}.pdf`, { type: 'application/pdf' })] },
+        });
+        expect(screen.getByRole('alert')).toHaveTextContent(
+          'El nombre del archivo es demasiado largo. Usa uno de hasta 255 caracteres.'
+        );
+        expect(screen.getByRole('button', { name: 'Enviar propuesta' })).toBeDisabled();
+        expect(upload).not.toHaveBeenCalled();
+      });
+
       it('TS-58: falla de subida conserva archivo y comentario', async () => {
         upload.mockRejectedValueOnce(new ApiError({ status: 500, body: { error: 'x', code: 'FILE_SAVE_ERROR' } }));
         renderPage(signedIn());
@@ -437,6 +497,38 @@ describe('EventDetailPage', () => {
         userEvent.upload(dropzoneInput(), pdfFile());
         userEvent.click(screen.getByRole('button', { name: 'Enviar propuesta' }));
         expect(await screen.findByRole('alert')).toHaveTextContent('El archivo es demasiado grande. Sube uno más liviano.');
+      });
+
+      it('[INS-E15] a second proposal in the event shows that one was already uploaded', async () => {
+        upload.mockRejectedValueOnce(
+          new ApiError({ status: 409, body: { error: 'x', code: 'DUPLICATE_ATTACHMENT', existing_attachment_id: 'a-1' } }),
+        );
+        renderPage(signedIn());
+        await screen.findByRole('heading', { level: 2, name: 'Sube tu propuesta' });
+        userEvent.upload(dropzoneInput(), pdfFile());
+        userEvent.click(screen.getByRole('button', { name: 'Enviar propuesta' }));
+        expect(await screen.findByRole('alert')).toHaveTextContent('Ya subiste una propuesta a este evento.');
+      });
+
+      it('[INS-08] after an upload rejected as a duplicate the page shows the proposal already uploaded', async () => {
+        upload.mockRejectedValueOnce(
+          new ApiError({ status: 409, body: { error: 'x', code: 'DUPLICATE_ATTACHMENT', existing_attachment_id: 'a-1' } }),
+        );
+        getAttachments.mockResolvedValueOnce([]).mockResolvedValue([myAtt]);
+        renderPage(signedIn());
+        await screen.findByRole('heading', { level: 2, name: 'Sube tu propuesta' });
+        userEvent.upload(dropzoneInput(), pdfFile());
+        userEvent.type(screen.getByLabelText(/Comentario/), 'Hola');
+        userEvent.click(screen.getByRole('button', { name: 'Enviar propuesta' }));
+        expect(await screen.findByRole('heading', { level: 2, name: 'Tu propuesta está enviada' })).toBeInTheDocument();
+        expect(screen.getByRole('alert')).toHaveTextContent('Ya subiste una propuesta a este evento.');
+        expect(screen.getByText('afiche.pdf')).toBeInTheDocument();
+        expect(screen.queryByText('propuesta.pdf')).toBeNull();
+        expect(screen.queryByText('Inscrito · falta tu archivo')).toBeNull();
+        expect(screen.queryByRole('button', { name: /Enviar propuesta/ })).toBeNull();
+        expect(screen.queryByLabelText(/Comentario/)).toBeNull();
+        const progress = screen.getByRole('heading', { level: 2, name: 'Tu progreso' }).closest('section')!;
+        expect(within(progress).getByText('Enviada')).toBeInTheDocument();
       });
     });
 
@@ -494,6 +586,21 @@ describe('EventDetailPage', () => {
         userEvent.click(screen.getByRole('button', { name: 'Enviar propuesta' }));
         await waitFor(() => expect(upload).toHaveBeenCalledTimes(2));
         expect(remove).toHaveBeenCalledTimes(1);
+      });
+
+      it('[INS-08] DELETE ok and POST rejected as a duplicate: shows the proposal another tab uploaded', async () => {
+        const other: Attachment = { ...myAtt, id: 'a-9', original_name: 'otra.pdf' };
+        remove.mockResolvedValue(undefined);
+        upload.mockRejectedValueOnce(
+          new ApiError({ status: 409, body: { error: 'x', code: 'DUPLICATE_ATTACHMENT', existing_attachment_id: 'a-9' } }),
+        );
+        getAttachments.mockResolvedValueOnce([myAtt]).mockResolvedValue([other]);
+        await startReplace();
+        userEvent.click(screen.getByRole('button', { name: 'Enviar nueva versión' }));
+        expect(await screen.findByText('otra.pdf')).toBeInTheDocument();
+        expect(screen.getByRole('heading', { level: 2, name: 'Tu propuesta está enviada' })).toBeInTheDocument();
+        expect(screen.getByRole('alert')).toHaveTextContent('Ya subiste una propuesta a este evento.');
+        expect(screen.queryByRole('button', { name: /Enviar/ })).toBeNull();
       });
     });
 
@@ -584,7 +691,7 @@ describe('EventDetailPage', () => {
       expect(screen.getByRole('list', { name: 'Tu ranking de propuestas' })).toBeInTheDocument();
       const aside = screen.getByRole('complementary');
       expect(within(aside).getByText('¿Cómo cuenta tu voto?')).toBeInTheDocument();
-      expect(within(aside).getByText(/Cuanto más coherente y honesto, más influye en el resultado final/)).toBeInTheDocument();
+      expect(within(aside).getByText(/Tu orden se compara con el ranking de la comunidad/)).toBeInTheDocument();
       const progress = within(aside).getByRole('heading', { level: 4, name: 'Tu progreso' }).closest('section')!;
       expect(within(progress).getByText('Propuesta enviada')).toBeInTheDocument();
       expect(within(progress).getByText('Enviar ranking')).toBeInTheDocument();
@@ -891,7 +998,7 @@ describe('EventDetailPage', () => {
       expect(screen.queryByRole('alert')).toBeNull();
     });
 
-    it('TS-42: visitante o no inscripto no piden la asignación', async () => {
+    it('TS-42: visitante o no inscrito no piden la asignación', async () => {
       getEvent.mockResolvedValue(resultsEv);
       const first = renderPage(guest);
       await screen.findByRole('list', { name: 'Ranking final' });
@@ -907,8 +1014,8 @@ describe('EventDetailPage', () => {
       await ready();
       const aside = screen.getByRole('complementary');
       expect(within(aside).getByText('¿Cómo cuenta tu voto?')).toBeInTheDocument();
-      expect(within(aside).getByText(/Cuanto más coherente y honesto/)).toBeInTheDocument();
-      expect(aside.textContent).not.toMatch(/pese más|pesa más/);
+      expect(within(aside).getByText(/si coinciden, tu propuesta gana puestos en el ranking final; si se alejan mucho, los pierde, y en el medio queda donde está/i)).toBeInTheDocument();
+      expect(aside.textContent).not.toMatch(/pese más|pesa más|más influye/);
     });
 
     it('TS-44: sin asignación no hay lista ni borrador', async () => {
@@ -931,6 +1038,105 @@ describe('EventDetailPage', () => {
       expect(await screen.findByRole('alert')).toHaveTextContent('No pudimos abrir el archivo. Intenta de nuevo.');
       expect(titles()).toEqual(['Propuesta 1', 'Propuesta 2', 'Propuesta 3']);
       expect(saveDraft).not.toHaveBeenCalled();
+    });
+
+    describe('conflicto de interés (VOT-18)', () => {
+      const withConflicts = (declared: number, limit: number) => ({ ...A, conflicts_declared: declared, conflict_limit: limit });
+
+      it('[VOT-18][VOT-15] each proposal offers to declare a conflict; the dialog asks the reason, says how many are left and replaces it', async () => {
+        getAssignment.mockResolvedValue(withConflicts(0, 2));
+        const replacedAssignment = {
+          ...withConflicts(1, 2),
+          attachments: [A.attachments[0], { ...A.attachments[1], id: 'f9' }, A.attachments[2]],
+        };
+        declareConflict.mockResolvedValue({ assignment: replacedAssignment, replaced: true, conflicts_declared: 1, conflict_limit: 2 });
+        renderPage(signedIn());
+        await ready();
+
+        userEvent.click(screen.getByRole('button', { name: 'Declarar un conflicto de interés con Propuesta 2' }));
+        const dialog = await screen.findByRole('dialog', { name: 'Conflicto de interés con Propuesta 2' });
+        expect(within(dialog).getByText(/la reemplazamos por otra en tu asignación. No se puede deshacer./)).toBeInTheDocument();
+        expect(within(dialog).getByText('Te quedan 2 conflictos por declarar en este evento, contando este.')).toBeInTheDocument();
+        const confirm = within(dialog).getByRole('button', { name: 'Declarar conflicto' });
+        expect(confirm).toBeDisabled();
+
+        getAssignment.mockResolvedValue(replacedAssignment);
+        userEvent.click(within(dialog).getByRole('radio', { name: /Personal/ }));
+        userEvent.click(confirm);
+
+        await waitFor(() => expect(declareConflict).toHaveBeenCalledWith('e-1', 'u-1', 'f2', 'personal'));
+        expect(await screen.findByText('Listo: la Propuesta 2 ahora es otra propuesta.')).toBeInTheDocument();
+        expect(screen.queryByRole('dialog')).toBeNull();
+        await waitFor(() => expect(getAssignment).toHaveBeenCalledTimes(2));
+      });
+
+      it('[VOT-18] without a replacement the page says how many proposals are left to rank', async () => {
+        getAssignment.mockResolvedValue(withConflicts(0, 1));
+        const smaller = { ...withConflicts(1, 1), attachments: [A.attachments[0], A.attachments[2]] };
+        declareConflict.mockResolvedValue({ assignment: smaller, replaced: false, conflicts_declared: 1, conflict_limit: 1 });
+        renderPage(signedIn());
+        await ready();
+
+        userEvent.click(screen.getByRole('button', { name: 'Declarar un conflicto de interés con Propuesta 2' }));
+        const dialog = await screen.findByRole('dialog');
+        getAssignment.mockResolvedValue(smaller);
+        userEvent.click(within(dialog).getByRole('radio', { name: /Institucional/ }));
+        userEvent.click(within(dialog).getByRole('button', { name: 'Declarar conflicto' }));
+
+        expect(
+          await screen.findByText('No había otra propuesta para reemplazarla: ahora ordenas 2 propuestas.')
+        ).toBeInTheDocument();
+        expect(declareConflict).toHaveBeenCalledWith('e-1', 'u-1', 'f2', 'institutional');
+      });
+
+      it('[VOT-18][VOT-E23] with no conflicts left the action is no longer offered and the page says so', async () => {
+        getAssignment.mockResolvedValue(withConflicts(1, 1));
+        renderPage(signedIn());
+        await ready();
+        expect(screen.queryByRole('button', { name: /Declarar un conflicto de interés/ })).toBeNull();
+        expect(screen.getByText('Ya declaraste todos los conflictos que permite este evento.')).toBeInTheDocument();
+      });
+
+      it('[VOT-18][VOT-E24] once the ranking is sent the action is not offered', async () => {
+        getAssignment.mockResolvedValue({ ...withConflicts(0, 1), is_completed: true, completed_at: '2026-10-05T09:00:00Z' });
+        renderPage(signedIn());
+        await ready();
+        expect(screen.queryByRole('button', { name: /Declarar un conflicto de interés/ })).toBeNull();
+      });
+
+      it('[VOT-E26][VOT-E24][VOT-E22] the refusals show their message in the dialog', async () => {
+        getAssignment.mockResolvedValue(withConflicts(0, 1));
+        declareConflict.mockRejectedValueOnce(
+          new ApiError({ status: 409, body: { error: 'x', code: 'CONFLICT_NOT_ALLOWED' } })
+        );
+        renderPage(signedIn());
+        await ready();
+        userEvent.click(screen.getByRole('button', { name: 'Declarar un conflicto de interés con Propuesta 1' }));
+        let dialog = await screen.findByRole('dialog');
+        userEvent.click(within(dialog).getByRole('radio', { name: /Personal/ }));
+        userEvent.click(within(dialog).getByRole('button', { name: 'Declarar conflicto' }));
+        expect(
+          await within(dialog).findByText('No se puede declarar este conflicto: no hay otra propuesta para reemplazarla.')
+        ).toBeInTheDocument();
+
+        declareConflict.mockRejectedValueOnce(
+          new ApiError({ status: 409, body: { error: 'x', code: 'RANKING_ALREADY_SUBMITTED' } })
+        );
+        dialog = screen.getByRole('dialog');
+        userEvent.click(within(dialog).getByRole('button', { name: 'Declarar conflicto' }));
+        expect(
+          await within(dialog).findByText('Ya enviaste tu ranking: no se pueden declarar conflictos.')
+        ).toBeInTheDocument();
+
+        declareConflict.mockRejectedValueOnce(
+          new ApiError({ status: 400, body: { error: 'x', code: 'INVALID_EVENT_STAGE', current_stage: 'results' } })
+        );
+        dialog = screen.getByRole('dialog');
+        userEvent.click(within(dialog).getByRole('button', { name: 'Declarar conflicto' }));
+        expect(
+          await within(dialog).findByText('La votación ya cerró. No se pueden declarar conflictos.')
+        ).toBeInTheDocument();
+      });
     });
   });
 
@@ -1031,6 +1237,160 @@ describe('EventDetailPage', () => {
       getEvent.mockResolvedValue({ ...ev, stage: 'voting', is_cancelled: true });
       renderPage(signedIn());
       expect(await screen.findByRole('heading', { level: 2, name: 'Este evento fue cancelado' })).toBeInTheDocument();
+    });
+  });
+  describe('private events', () => {
+    const privateEv: Event = { ...ev, visibility: 'private' };
+    const renderAt = (route: string, auth: Record<string, unknown> = guest) =>
+      renderWithProviders(
+        <Routes>
+          <Route path="/events/:eventId" element={<EventDetailPage />} />
+          <Route path="/events/:eventId/manage" element={<p>gestion</p>} />
+          <Route path="/login" element={<p>login</p>} />
+          <Route path="/events" element={<p>lista</p>} />
+        </Routes>,
+        { route, auth }
+      );
+    const notFound = (code = 'EVENT_NOT_FOUND') => new ApiError({ status: 404, body: { error: 'x', code } });
+    const STORED = 'openparallax.invitation.e-1';
+
+    beforeEach(() => sessionStorage.clear());
+
+    it('[EXP-09] the page of a private event marks it «Privado» and hides «Compartir» from whoever is not its author or an admin', async () => {
+      getEvent.mockResolvedValue(privateEv);
+      renderAt('/events/e-1#invite=Ab_9-x');
+      await loaded();
+      const hero = document.querySelector('header.ev-hero') as HTMLElement;
+      expect(within(hero).getByText('Privado')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Compartir' })).toBeNull();
+    });
+
+    it('[EXP-09] a public event is not marked «Privado» and keeps «Compartir»', async () => {
+      renderPage();
+      await loaded();
+      expect(screen.queryByText('Privado')).toBeNull();
+      expect(screen.getByRole('button', { name: 'Compartir' })).toBeInTheDocument();
+    });
+
+    it('[EXP-09] an admin shares the invitation link of a private event', async () => {
+      getEvent.mockResolvedValue({ ...privateEv, invitation_code: 'Ab_9-x' });
+      renderAt('/events/e-1', { ...signedIn(), user: { ...sampleUser, role: 'admin' } });
+      await loaded();
+      userEvent.click(screen.getByRole('button', { name: 'Compartir' }));
+      const share = await screen.findByRole('dialog', { name: 'Concurso de afiches' });
+      expect(within(share).getByLabelText('Enlace de invitación')).toHaveValue(
+        `${window.location.origin}/events/e-1#invite=Ab_9-x`
+      );
+      expect(
+        within(share).getByText('Es el enlace de invitación: quien lo abra verá el evento aunque no esté en la lista de invitados.')
+      ).toBeInTheDocument();
+    });
+
+    it('[EXP-09] the page opened through the invitation link asks the event and its results with the code', async () => {
+      getEvent.mockResolvedValue({ ...resultsEv, visibility: 'private' });
+      renderAt('/events/e-1#invite=Ab_9-x');
+      await loaded();
+      expect(getEvent).toHaveBeenCalledWith('e-1', 'Ab_9-x');
+      await waitFor(() => expect(getResults).toHaveBeenCalledWith('e-1', 'Ab_9-x'));
+    });
+
+    it('[EXP-09] without an invitation link the event is asked without a code', async () => {
+      renderPage();
+      await loaded();
+      expect(getEvent).toHaveBeenCalledWith('e-1', null);
+    });
+
+    it('[EXP-10] without a session, the not-found page of an event offers «Iniciar sesión», back to the event with its invitation kept in the tab, never in the query', async () => {
+      getEvent.mockRejectedValue(notFound());
+      renderAt('/events/e-1#invite=Ab_9-x');
+      expect(await screen.findByRole('heading', { level: 1, name: 'No encontramos esta página' })).toBeInTheDocument();
+      expect(
+        screen.getByText('Puede que el enlace esté mal escrito, que el evento ya no esté disponible o que sea privado. Si te invitaron, inicia sesión para verlo.')
+      ).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Ir a Eventos' })).toBeInTheDocument();
+      userEvent.click(screen.getByRole('button', { name: 'Iniciar sesión' }));
+      expect(screen.getByTestId('location')).toHaveTextContent(/^\/login\?next=%2Fevents%2Fe-1$/);
+      expect(sessionStorage.getItem(STORED)).toBe('Ab_9-x');
+    });
+
+    it('[EXP-10] without a session and without an invitation, «Iniciar sesión» comes back to the common link', async () => {
+      getEvent.mockRejectedValue(notFound());
+      renderAt('/events/e-1');
+      await screen.findByRole('heading', { level: 1, name: 'No encontramos esta página' });
+      userEvent.click(screen.getByRole('button', { name: 'Iniciar sesión' }));
+      expect(screen.getByTestId('location')).toHaveTextContent(/^\/login\?next=%2Fevents%2Fe-1$/);
+      expect(sessionStorage.getItem(STORED)).toBeNull();
+    });
+
+    it('[EXP-10] with a session, the not-found page stays as it was', async () => {
+      getEvent.mockRejectedValue(notFound());
+      renderAt('/events/e-1#invite=Ab_9-x', signedIn());
+      await screen.findByRole('heading', { level: 1, name: 'No encontramos esta página' });
+      expect(screen.queryByRole('button', { name: 'Iniciar sesión' })).toBeNull();
+      expect(screen.getByText('Puede que el enlace esté mal escrito o que el evento ya no esté disponible.')).toBeInTheDocument();
+    });
+
+    it('[INS-02] without a session, registering goes to sign in with the common link as next and the code kept in the tab', async () => {
+      getEvent.mockResolvedValue(privateEv);
+      renderAt('/events/e-1#invite=Ab_9-x');
+      await loaded();
+      userEvent.click(screen.getByRole('button', { name: 'Inscribirme al evento' }));
+      expect(screen.getByTestId('location')).toHaveTextContent(/^\/login\?next=%2Fevents%2Fe-1$/);
+      expect(sessionStorage.getItem(STORED)).toBe('Ab_9-x');
+      expect(register).not.toHaveBeenCalled();
+    });
+
+    it('[INS-02][EXP-10] back from signing in, the page without fragment sends the code kept for the event', async () => {
+      sessionStorage.setItem(STORED, 'Ab_9-x');
+      sessionStorage.setItem('openparallax.invitation.e-2', 'Otro_1');
+      getEvent.mockResolvedValueOnce(privateEv).mockResolvedValueOnce({ ...privateEv, participant_ids: [...(ev.participant_ids ?? []), 'u-1'] });
+      register.mockResolvedValue(undefined);
+      renderAt('/events/e-1', signedIn());
+      await loaded();
+      expect(getEvent).toHaveBeenCalledWith('e-1', 'Ab_9-x');
+      userEvent.click(screen.getByRole('button', { name: 'Inscribirme al evento' }));
+      await waitFor(() => expect(register).toHaveBeenCalledWith('e-1', 'Ab_9-x'));
+    });
+
+    it('[INS-02] a link opened with its fragment replaces the code kept for the event', async () => {
+      sessionStorage.setItem(STORED, 'Viejo_1');
+      getEvent.mockResolvedValue(privateEv);
+      renderAt('/events/e-1#invite=Nuevo_1');
+      await loaded();
+      expect(getEvent).toHaveBeenCalledWith('e-1', 'Nuevo_1');
+      await waitFor(() => expect(sessionStorage.getItem(STORED)).toBe('Nuevo_1'));
+    });
+
+    it('[INS-02] registering through the invitation link sends its code', async () => {
+      getEvent.mockResolvedValueOnce(privateEv).mockResolvedValueOnce({ ...privateEv, participant_ids: [...(ev.participant_ids ?? []), 'u-1'] });
+      register.mockResolvedValue(undefined);
+      renderAt('/events/e-1#invite=Ab_9-x', signedIn());
+      await loaded();
+      userEvent.click(screen.getByRole('button', { name: 'Inscribirme al evento' }));
+      await waitFor(() => expect(register).toHaveBeenCalledWith('e-1', 'Ab_9-x'));
+      expect(await screen.findByRole('heading', { level: 2, name: 'Sube tu propuesta' })).toBeInTheDocument();
+    });
+
+    it('[INS-02] an account without invitation reads why it cannot register (NOT_INVITED)', async () => {
+      getEvent.mockResolvedValue(privateEv);
+      register.mockRejectedValue(new ApiError({ status: 403, body: { error: 'x', code: 'NOT_INVITED' } }));
+      renderAt('/events/e-1', { ...signedIn(), user: { ...sampleUser, role: 'admin' } });
+      await loaded();
+      userEvent.click(screen.getByRole('button', { name: 'Inscribirme al evento' }));
+      expect(
+        await screen.findByText(
+          'Tu cuenta no está invitada a este evento privado: para inscribirte necesitas el enlace de invitación o que tu email esté en la lista de invitados.'
+        )
+      ).toBeInTheDocument();
+    });
+
+    it('[INS-02] when the link was regenerated meanwhile, registering shows that the event is not found', async () => {
+      getEvent.mockResolvedValue(privateEv);
+      register.mockRejectedValue(notFound());
+      renderAt('/events/e-1#invite=old', signedIn());
+      await loaded();
+      userEvent.click(screen.getByRole('button', { name: 'Inscribirme al evento' }));
+      expect(await screen.findByRole('heading', { level: 1, name: 'No encontramos esta página' })).toBeInTheDocument();
     });
   });
 });

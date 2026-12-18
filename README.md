@@ -25,12 +25,12 @@ romperla.
 
 ## Qué hace
 
-Eventos que pasan por `creación → participación → votación → resultados`; inscripción pública con
-un enlace para compartir; una propuesta por participante; reparto y ranking configurables;
+Eventos que pasan por `creación → participación → votación → resultados`; inscripción con un enlace
+para compartir, con una cuenta que confirmó su email; una propuesta por participante; reparto y ranking configurables;
 resultados publicados; y avisos en la web y por email en cada cambio de etapa. Se entra con email y
 contraseña, o con Google.
 
-Descripción completa en [documentation/features.md](documentation/features.md) (en inglés).
+Descripción completa en [documentation/features.md](documentation/features.md).
 
 ## Cómo levantarlo
 
@@ -50,7 +50,9 @@ make logs    # sigue los logs
 | pgAdmin (opcional: `docker compose --profile tools up -d pgadmin`) | http://localhost:5050 |
 
 Para usarlo en local, crea una cuenta desde la web («Crear cuenta»): cualquier cuenta puede crear
-eventos. Los emails (recuperación de contraseña, avisos) no salen de la máquina: llegan a Mailpit.
+eventos. Para inscribirse en un evento, la cuenta confirma su email con el enlace que recibe. Los
+emails (confirmación del email, recuperación de contraseña, avisos) no salen de la máquina: llegan a
+Mailpit.
 
 La configuración está en `.env` (no se versiona), que se crea copiando
 [`.env.example`](.env.example): ahí están todas las variables con su default y para qué sirven. Si
@@ -62,8 +64,8 @@ activarlo, crea un *OAuth client ID* de tipo *Web application* en
 `http://localhost:3000` como *Authorized JavaScript origin* y pon su Client ID en `GOOGLE_CLIENT_ID`
 de tu `.env`.
 
-**Roles admin y organizer.** Solo se asignan escribiendo en la base (`users.role`); toda cuenta nueva
-es `participant`.
+**Rol admin.** Solo se asigna escribiendo en la base (`users.role`); toda cuenta nueva es
+`participant`, y no hay otro rol global.
 
 ## Comandos
 
@@ -92,7 +94,7 @@ Para trabajar en el código hacen falta también **Go** (versión en
 | [docker-compose.yml](docker-compose.yml) | El producto completo, en local |
 | [_jflow/](_jflow/) | La definición del producto: qué hace, reglas, decisiones, contratos |
 | [docs/](docs/) | La guía de operación y el reporte de adopción |
-| [documentation/](documentation/README.md) | La documentación pública de uso e instalación (en inglés) |
+| [documentation/](documentation/README.md) | La documentación pública de uso e instalación |
 
 ## Documentación
 
@@ -100,7 +102,7 @@ Para trabajar en el código hacen falta también **Go** (versión en
 - [`docs/adopcion.md`](docs/adopcion.md): el reporte de la adopción de jiku flow — bugs sospechados,
   comportamientos a confirmar y mejoras sugeridas.
 - [`documentation/`](documentation/README.md): uso, instalación, configuración y referencia de la
-  api, en inglés.
+  api.
 - [`CHANGELOG.md`](CHANGELOG.md): los cambios por versión.
 - La definición del producto (qué hace, reglas y decisiones) está en
   [`_jflow/prd/index.md`](_jflow/prd/index.md), y el contrato HTTP en

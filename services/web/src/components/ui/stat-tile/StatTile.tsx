@@ -12,7 +12,7 @@ export interface StatTileProps {
   progress?: boolean;
   variant?: 'default' | 'compact';
   loading?: boolean;
-  /** Lectura completa, p. ej. "Inscriptos: 4 de 20". */
+  /** Lectura completa, p. ej. "Inscritos: 4 de 20". */
   accessibleText?: string;
 }
 

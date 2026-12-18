@@ -1,4 +1,5 @@
-import { apiRequest, checkApiHealth, downloadFile, fetchFile, saveBlob, getErrorCode, API_CONFIG } from "../config/api";
+import { apiRequest, checkApiHealth, downloadFile, fetchFile, saveBlob, getErrorCode, invitationHeaders, API_CONFIG } from "../config/api";
+import { withDeclaredType } from "../domain/files";
 import {
   Event,
   EventCreateInput,
@@ -6,6 +7,8 @@ import {
   EventListItem,
   EventListPage,
   EventStage,
+  EventVisibility,
+  InvitationList,
   MyEvent,
   User,
   EventParticipant,
@@ -15,6 +18,8 @@ import {
   ReminderType,
   ReminderResult,
   AnonymousAssignment,
+  ConflictDeclarationResult,
+  ConflictReason,
   RankingVote,
   VotingResults,
   VotingStatistics,
@@ -54,10 +59,26 @@ interface ApiUser {
   id: string;
   name: string;
   email: string;
-  role: "participant" | "organizer" | "admin";
+  role: "participant" | "admin";
   joined_event_ids?: string[];
   created_event_ids?: string[];
+  email_verified?: boolean;
+  /** El nombre está por elegir (ACC-16): la web lo pide antes de guardar la sesión. */
+  name_required?: boolean;
 }
+
+const toSessionUser = (apiUser: ApiUser): User => ({
+  id: apiUser.id,
+  name: apiUser.name,
+  email: apiUser.email,
+  role: apiUser.role,
+  joinedEventIDs: apiUser.joined_event_ids || [],
+  createdEventIDs: apiUser.created_event_ids || [],
+  emailVerified: apiUser.email_verified === true,
+});
+
+/** A missing or unknown visibility is public (EVE-01). */
+const toVisibility = (raw: unknown): EventVisibility => (raw === "private" ? "private" : "public");
 
 // Mapea el detalle de la api (`EventDetail`) al tipo del front.
 // `organizer` nunca se inventa: la api ya cae al nombre del autor.
@@ -82,6 +103,24 @@ const toEvent = (raw: any): Event => ({
   is_paused: raw.is_paused || false,
   is_cancelled: raw.is_cancelled || false,
   cover_color: isCoverColor(raw.cover_color) ? raw.cover_color : DEFAULT_COVER_COLOR,
+  visibility: toVisibility(raw.visibility),
+  ...(typeof raw.invitation_code === "string" && raw.invitation_code
+    ? { invitation_code: raw.invitation_code }
+    : {}),
+});
+
+/** The api's invitees list (GET, POST and DELETE answer the same body). */
+const toInvitationList = (response: any): InvitationList => ({
+  invitations: Array.isArray(response?.data)
+    ? response.data.map((i: any) => ({
+        id: i.id,
+        email: i.email,
+        invited_at: i.invited_at,
+        notified: i.notified === true,
+        notified_at: i.notified_at ?? null,
+      }))
+    : [],
+  max: typeof response?.max === "number" ? response.max : 0,
 });
 
 export const EventService = {
@@ -120,6 +159,7 @@ export const EventService = {
           is_paused: e.is_paused ?? false,
           is_cancelled: e.is_cancelled ?? false,
           created_at: e.created_at,
+          visibility: toVisibility(e.visibility),
         };
       });
       const pagination = response.pagination ?? {};
@@ -158,9 +198,12 @@ export const EventService = {
     return toEvent(response.data);
   },
 
-  async getEventById(id: string): Promise<Event | null> {
+  /** `invitationCode`: the code of the invitation link the page was opened with, if any (EXP-09). */
+  async getEventById(id: string, invitationCode?: string | null): Promise<Event | null> {
     try {
-      const response = await apiRequest<{ data: any }>(`${API_CONFIG.ENDPOINTS.EVENTS}/${id}`);
+      const response = await apiRequest<{ data: any }>(`${API_CONFIG.ENDPOINTS.EVENTS}/${id}`, {
+        headers: invitationHeaders(invitationCode),
+      });
 
       if (!response || !response.data) {
         return null;
@@ -263,20 +306,15 @@ export const EventService = {
     }
   },
 
-  async registerForEvent(eventId: string, participantName: string, participantEmail: string): Promise<void> {
+  /**
+   * Inscribe a la cuenta de la sesión (INS-01): la api no recibe nombre ni email. In a private event
+   * the invitation code of the link opens the registration to whoever has it (INS-02).
+   */
+  async registerForEvent(eventId: string, invitationCode?: string | null): Promise<void> {
     try {
       await apiRequest<any>(
         API_CONFIG.ENDPOINTS.EVENT_REGISTER(eventId),
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            participant_name: participantName,
-            participant_email: participantEmail
-          }),
-        }
+        { method: "POST", headers: invitationHeaders(invitationCode) }
       );
     } catch (error) {
       console.error("❌ Failed to register for event:", error);
@@ -299,12 +337,45 @@ export const EventService = {
           email: p.email,
           role: p.role,
           created_at: p.created_at,
+          registered_at: p.registered_at,
         }));
     } catch (error) {
       console.error("❌ Failed to fetch participants:", error);
       throw error;
     }
   }
+};
+
+/** Invitations of a private event (EVE-19): only its author and the admins. */
+export const InvitationService = {
+  async list(eventId: string): Promise<InvitationList> {
+    return toInvitationList(await apiRequest<any>(API_CONFIG.ENDPOINTS.EVENT_INVITATIONS(eventId)));
+  },
+
+  /** Adds the emails to the list; one already in it changes nothing. Answers the whole list. */
+  async add(eventId: string, emails: string[]): Promise<InvitationList> {
+    return toInvitationList(
+      await apiRequest<any>(API_CONFIG.ENDPOINTS.EVENT_INVITATIONS(eventId), {
+        method: "POST",
+        body: JSON.stringify({ emails }),
+      })
+    );
+  },
+
+  async remove(eventId: string, invitationId: string): Promise<InvitationList> {
+    return toInvitationList(
+      await apiRequest<any>(API_CONFIG.ENDPOINTS.EVENT_INVITATION(eventId, invitationId), { method: "DELETE" })
+    );
+  },
+
+  /** A new invitation link: the previous one stops working. Answers the new code. */
+  async regenerateCode(eventId: string): Promise<string> {
+    const response = await apiRequest<{ data: { invitation_code: string } }>(
+      API_CONFIG.ENDPOINTS.EVENT_INVITATION_CODE(eventId),
+      { method: "POST" }
+    );
+    return response.data.invitation_code;
+  },
 };
 
 export const UserService = {
@@ -329,7 +400,8 @@ export const UserService = {
           email: apiUser.email,
           role: apiUser.role,
           joinedEventIDs: apiUser.joined_event_ids || [],
-          createdEventIDs: apiUser.created_event_ids || []
+          createdEventIDs: apiUser.created_event_ids || [],
+          emailVerified: apiUser.email_verified === true,
         },
         token: response.token
       };
@@ -361,7 +433,10 @@ export const UserService = {
     }
   },
 
-  async authenticateUser(email: string, password: string): Promise<{ user: User; token: string }> {
+  async authenticateUser(
+    email: string,
+    password: string
+  ): Promise<{ user: User; token: string; nameRequired: boolean }> {
     try {
       const response = await apiRequest<{ message: string; user: ApiUser; token: string }>(
         API_CONFIG.ENDPOINTS.USER_AUTHENTICATE,
@@ -374,22 +449,28 @@ export const UserService = {
         }
       );
 
-      const apiUser = response.user;
       return {
-        user: {
-          id: apiUser.id,
-          name: apiUser.name,
-          email: apiUser.email,
-          role: apiUser.role,
-          joinedEventIDs: apiUser.joined_event_ids || [],
-          createdEventIDs: apiUser.created_event_ids || []
-        },
-        token: response.token
+        user: toSessionUser(response.user),
+        token: response.token,
+        nameRequired: response.user.name_required === true,
       };
     } catch (error) {
       console.error("Failed to authenticate user:", error);
       throw error;
     }
+  },
+
+  /**
+   * ACC-16: la cuenta recuperada con Google elige su nombre con la sesión que la web tiene en
+   * memoria (todavía no guardada).
+   */
+  async chooseName(sessionToken: string, username: string): Promise<User> {
+    const response = await apiRequest<{ user: ApiUser }>(API_CONFIG.ENDPOINTS.USER_NAME, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${sessionToken}` },
+      body: JSON.stringify({ username }),
+    });
+    return toSessionUser(response.user);
   },
 
   async forgotPassword(email: string): Promise<void> {
@@ -403,6 +484,22 @@ export const UserService = {
     await apiRequest<{ message: string }>(API_CONFIG.ENDPOINTS.USER_RESET_PASSWORD, {
       method: "POST",
       body: JSON.stringify({ token, password }),
+    });
+  },
+
+  /** Verifica el email con el token del enlace (ACC-13); devuelve la cuenta verificada. */
+  async verifyEmail(token: string): Promise<{ userId: string }> {
+    const response = await apiRequest<{ user_id: string }>(API_CONFIG.ENDPOINTS.USER_VERIFY_EMAIL, {
+      method: "POST",
+      body: JSON.stringify({ token }),
+    });
+    return { userId: response.user_id };
+  },
+
+  /** Pide otro enlace de verificación para la cuenta de la sesión (ACC-14). */
+  async resendVerificationEmail(): Promise<void> {
+    await apiRequest<{ message: string }>(API_CONFIG.ENDPOINTS.USER_VERIFICATION_EMAIL, {
+      method: "POST",
     });
   },
 
@@ -427,6 +524,7 @@ export const UserService = {
         is_paused: e.is_paused ?? false,
         is_cancelled: e.is_cancelled ?? false,
         created_at: e.created_at,
+        visibility: toVisibility(e.visibility),
         role: e.role,
         my_status: e.my_status ?? null,
       }));
@@ -462,7 +560,7 @@ export const AttachmentService = {
   async uploadAttachment(eventId: string, participantId: string, file: File, description?: string): Promise<Attachment> {
     try {
       const formData = new FormData();
-      formData.append("file", file);
+      formData.append("file", withDeclaredType(file));
       if (description) {
         formData.append("description", description);
       }
@@ -590,7 +688,7 @@ export const DistributedVotingService = {
       }>(API_CONFIG.ENDPOINTS.GET_ASSIGNMENT(eventId, participantId));
       return response.assignment;
     } catch (error) {
-      // Inscripto sin propuesta: no es un error, simplemente no evalúa
+      // Inscrito sin propuesta: no es un error, simplemente no evalúa
       if (getErrorCode(error) === 'NO_ASSIGNMENT') {
         return null;
       }
@@ -625,10 +723,11 @@ export const DistributedVotingService = {
    * Obtener resultados calculados con Modified Borda Count
    * (lectura pura, no recalcula; público aunque no haya sesión)
    */
-  async getDistributedResults(eventId: string): Promise<VotingResults> {
+  async getDistributedResults(eventId: string, invitationCode?: string | null): Promise<VotingResults> {
     try {
       const response = await apiRequest<{ data: VotingResults }>(
-        API_CONFIG.ENDPOINTS.DISTRIBUTED_RESULTS(eventId)
+        API_CONFIG.ENDPOINTS.DISTRIBUTED_RESULTS(eventId),
+        { headers: invitationHeaders(invitationCode) }
       );
       console.log('✅ Distributed voting results loaded');
       return response.data;
@@ -653,6 +752,20 @@ export const DistributedVotingService = {
   /**
    * Obtener estadísticas de votación del evento
    */
+  /** Declara un conflicto de interés con una propuesta asignada y la reemplaza (VOT-15). */
+  async declareConflict(
+    eventId: string,
+    participantId: string,
+    attachmentId: string,
+    reason: ConflictReason
+  ): Promise<ConflictDeclarationResult> {
+    return apiRequest<ConflictDeclarationResult>(API_CONFIG.ENDPOINTS.DECLARE_CONFLICT(eventId, participantId), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ attachment_id: attachmentId, reason }),
+    });
+  },
+
   async getVotingStatistics(eventId: string): Promise<VotingStatistics> {
     try {
       const response = await apiRequest<{ data: VotingStatistics }>(
@@ -739,12 +852,18 @@ interface GoogleApiUser {
   id: string;
   email: string;
   username: string;
+  email_verified?: boolean;
+  /** El nombre está por elegir (ACC-16): la web no muestra `username` y lo pide antes de entrar. */
+  name_required?: boolean;
 }
 
 interface GoogleVerifyResponse {
   status: 'existing_user' | 'new_user';
   token?: string;
   user?: GoogleApiUser;
+  /** El usuario existente se vinculó por su email y se le borró la contraseña (ACC-04, ACC-12). */
+  password_removed?: boolean;
+  /** Usuario nuevo, o existente con el nombre por elegir (ACC-16): el nombre de Google para proponerlo. */
   profile?: { suggested_name: string; email: string };
 }
 
@@ -776,7 +895,6 @@ export const GoogleAuthService = {
         body: JSON.stringify({ token, username }),
       }
     );
-    console.log('✅ Google register successful:', response.user.username);
     const apiUser = response.user;
     return {
       user: {
@@ -786,6 +904,7 @@ export const GoogleAuthService = {
         role: 'participant',
         joinedEventIDs: [],
         createdEventIDs: [],
+        emailVerified: apiUser.email_verified === true,
       },
       token: response.token,
     };

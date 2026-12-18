@@ -23,6 +23,10 @@ type Config struct {
 		Port        string
 		GinMode     string
 		FrontendURL string
+		// TrustedProxies are the addresses (IPs or CIDRs, comma separated) of the reverse proxies
+		// whose X-Forwarded-For identifies the client for the rate limits. Empty: none, the client
+		// is the address that connects.
+		TrustedProxies string
 	}
 
 	Upload struct {
@@ -30,12 +34,17 @@ type Config struct {
 		MaxFileSize int64
 	}
 
+	// Invitations of private events (#156).
+	Invitations struct {
+		// MaxPerEvent is the maximum of invitees per event (MAX_EVENT_INVITATIONS, INV-18).
+		MaxPerEvent int
+	}
+
 	Storage struct {
 		Provider  string // "local" or "s3"
 		LocalPath string
 		// S3-compatible object storage (Garage). Endpoints carry the scheme.
 		S3Endpoint        string
-		S3PresignEndpoint string
 		S3Region          string
 		S3Bucket          string
 		S3AccessKeyID     string
@@ -57,6 +66,25 @@ type Config struct {
 		FromAddress  string
 		FromName     string
 		Secure       bool // true = SSL/TLS directo (puerto 465), false = STARTTLS (puerto 587)
+		// TimeoutSeconds bounds connecting to the SMTP server and each exchange with it (the
+		// handshake and authentication, then each message), so a server that never answers
+		// fails the send instead of hanging it.
+		TimeoutSeconds int
+	}
+
+	// EmailVerification holds the parameters of the email verification link (ACC-13, ACC-14, ACC-E24).
+	EmailVerification struct {
+		TTLHours              int // vencimiento del enlace de verificación
+		ResendIntervalSeconds int // intervalo entre enlaces de verificación, per account
+		RateLimitPerMinute    int // límite de intentos de verificación, per client
+	}
+
+	// AccessLimits are the attempts per client and minute on signing in, creating an account and
+	// asking to recover the password (ACC-E25, ACC-E26, ACC-E27), counted as ACC-E24 counts.
+	AccessLimits struct {
+		LoginPerMinute            int // límite de intentos de inicio de sesión
+		RegistrationPerMinute     int // límite de intentos de registro
+		PasswordRecoveryPerMinute int // límite de intentos de recuperación
 	}
 
 	Google struct {
@@ -88,15 +116,16 @@ func Load() *Config {
 	config.Server.Port = getEnv("PORT", "8080")
 	config.Server.GinMode = getEnv("GIN_MODE", "debug")
 	config.Server.FrontendURL = getEnv("FRONTEND_URL", "http://localhost:3000")
+	config.Server.TrustedProxies = getEnv("TRUSTED_PROXIES", "")
 
 	config.Upload.Dir = getEnv("UPLOADS_DIR", "./uploads")
 	config.Upload.MaxFileSize = getEnvAsInt64("MAX_FILE_SIZE", 10485760)
+	config.Invitations.MaxPerEvent = int(getEnvAsInt64("MAX_EVENT_INVITATIONS", 200))
 
 	// Storage configuration
 	config.Storage.Provider = getEnv("STORAGE_PROVIDER", "local") // "local" or "s3"
 	config.Storage.LocalPath = getEnv("STORAGE_LOCAL_PATH", "./uploads")
 	config.Storage.S3Endpoint = getEnv("S3_ENDPOINT", "http://localhost:3900")
-	config.Storage.S3PresignEndpoint = getEnv("S3_PRESIGN_ENDPOINT", "")
 	// Must match the server's s3_region; Garage's default is "garage".
 	config.Storage.S3Region = getEnv("S3_REGION", "garage")
 	config.Storage.S3Bucket = getEnv("S3_BUCKET", "openparallax")
@@ -105,7 +134,7 @@ func Load() *Config {
 
 	config.CORS.AllowOrigins = getEnv("CORS_ALLOW_ORIGINS", "*")
 	config.CORS.AllowMethods = getEnv("CORS_ALLOW_METHODS", "GET,POST,PUT,PATCH,DELETE,HEAD,OPTIONS")
-	config.CORS.AllowHeaders = getEnv("CORS_ALLOW_HEADERS", "Origin,Content-Length,Content-Type,Authorization")
+	config.CORS.AllowHeaders = getEnv("CORS_ALLOW_HEADERS", "Origin,Content-Length,Content-Type,Authorization,X-Invitation-Code")
 
 	config.Email.Enabled = getEnvAsBool("EMAIL_ENABLED", false)
 	config.Email.SMTPHost = getEnv("SMTP_HOST", "")
@@ -115,6 +144,13 @@ func Load() *Config {
 	config.Email.FromAddress = getEnv("EMAIL_FROM", "")
 	config.Email.FromName = getEnv("EMAIL_FROM_NAME", "OpenParallax")
 	config.Email.Secure = getEnvAsBool("SMTP_SECURE", false)
+	config.Email.TimeoutSeconds = int(getEnvAsInt64("SMTP_TIMEOUT_SECONDS", 10))
+	config.EmailVerification.TTLHours = int(getEnvAsInt64("EMAIL_VERIFICATION_TTL_HOURS", 24))
+	config.EmailVerification.ResendIntervalSeconds = int(getEnvAsInt64("EMAIL_VERIFICATION_RESEND_INTERVAL_SECONDS", 60))
+	config.EmailVerification.RateLimitPerMinute = int(getEnvAsInt64("EMAIL_VERIFICATION_RATE_LIMIT_PER_MINUTE", 20))
+	config.AccessLimits.LoginPerMinute = int(getEnvAsInt64("LOGIN_RATE_LIMIT_PER_MINUTE", 10))
+	config.AccessLimits.RegistrationPerMinute = int(getEnvAsInt64("REGISTRATION_RATE_LIMIT_PER_MINUTE", 5))
+	config.AccessLimits.PasswordRecoveryPerMinute = int(getEnvAsInt64("PASSWORD_RECOVERY_RATE_LIMIT_PER_MINUTE", 3))
 	config.Google.ClientID = getEnv("GOOGLE_CLIENT_ID", "")
 	config.Google.TokenInfoURL = getEnv("GOOGLE_TOKENINFO_URL", "https://oauth2.googleapis.com/tokeninfo")
 	config.Google.UserInfoURL = getEnv("GOOGLE_USERINFO_URL", "https://www.googleapis.com/oauth2/v3/userinfo")
@@ -128,6 +164,30 @@ func Load() *Config {
 func (c *Config) Validate() error {
 	if c.Auth.JWTSecret == "" {
 		return errors.New("JWT_SECRET is required: set it to a long random value (the Makefile and docker-compose.yml set one for local development)")
+	}
+	if c.Email.TimeoutSeconds <= 0 {
+		return errors.New("SMTP_TIMEOUT_SECONDS must be a whole number of seconds greater than 0")
+	}
+	if c.EmailVerification.TTLHours <= 0 {
+		return errors.New("EMAIL_VERIFICATION_TTL_HOURS must be a whole number of hours greater than 0")
+	}
+	if c.EmailVerification.ResendIntervalSeconds <= 0 {
+		return errors.New("EMAIL_VERIFICATION_RESEND_INTERVAL_SECONDS must be a whole number of seconds greater than 0")
+	}
+	if c.EmailVerification.RateLimitPerMinute <= 0 {
+		return errors.New("EMAIL_VERIFICATION_RATE_LIMIT_PER_MINUTE must be a whole number greater than 0")
+	}
+	if c.AccessLimits.LoginPerMinute <= 0 {
+		return errors.New("LOGIN_RATE_LIMIT_PER_MINUTE must be a whole number greater than 0")
+	}
+	if c.AccessLimits.RegistrationPerMinute <= 0 {
+		return errors.New("REGISTRATION_RATE_LIMIT_PER_MINUTE must be a whole number greater than 0")
+	}
+	if c.AccessLimits.PasswordRecoveryPerMinute <= 0 {
+		return errors.New("PASSWORD_RECOVERY_RATE_LIMIT_PER_MINUTE must be a whole number greater than 0")
+	}
+	if c.Invitations.MaxPerEvent <= 0 {
+		return errors.New("MAX_EVENT_INVITATIONS must be a whole number greater than 0")
 	}
 	return nil
 }

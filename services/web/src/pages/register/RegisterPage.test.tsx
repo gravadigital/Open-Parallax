@@ -5,7 +5,8 @@ import userEvent from '@testing-library/user-event';
 import RegisterPage from './RegisterPage';
 import { renderWithProviders, sampleUser } from '../../test-utils/renderWithProviders';
 import { ApiError } from '../../config/api';
-import { UserService } from '../../services/api';
+import { EventService, UserService } from '../../services/api';
+import EventDetailPage from '../event-detail/EventDetailPage';
 
 jest.mock('../../context/AuthContext');
 jest.mock('../../services/api');
@@ -43,6 +44,7 @@ const fillAndSubmit = () => {
 beforeEach(() => {
   jest.clearAllMocks();
   localStorage.clear();
+  sessionStorage.clear();
   createUser.mockReset();
 });
 
@@ -82,6 +84,53 @@ describe('RegisterPage', () => {
     renderRegister('/register');
     fillAndSubmit();
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/events$/));
+  });
+
+  it('[INS-02] creating the account comes back to the event, whose page sends again the code kept in the tab', async () => {
+    sessionStorage.setItem('openparallax.invitation.e-1', 'Ab_9-x');
+    (EventService.getEventById as jest.Mock).mockResolvedValue({
+      id: 'e-1', title: 'Concurso privado', description: 'x', stage: 'participation', date: '2026-10-01',
+      participant_ids: [], creator_id: 'u-9', cover_color: 'lavender', visibility: 'private',
+    });
+    createUser.mockResolvedValue({ user: sampleUser, token: 'jwt-new' });
+    renderWithProviders(
+      <Routes>
+        <Route path="/register" element={<RegisterPage />} />
+        <Route path="/events/:eventId" element={<EventDetailPage />} />
+      </Routes>,
+      { route: '/register?next=%2Fevents%2Fe-1', auth: guest }
+    );
+    expect(screen.getByRole('link', { name: 'Inicia sesión' })).toHaveAttribute('href', '/login?next=%2Fevents%2Fe-1');
+    fillAndSubmit();
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/events\/e-1$/));
+    await waitFor(() => expect(EventService.getEventById).toHaveBeenCalledWith('e-1', 'Ab_9-x'));
+  });
+
+  it('[ACC-01] al crear la cuenta deja el aviso del enlace de verificación para el email de la cuenta', async () => {
+    createUser.mockResolvedValue({ user: { ...sampleUser, emailVerified: false }, token: 'jwt-new' });
+    renderRegister('/register');
+    fillAndSubmit();
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/events$/));
+    expect(sessionStorage.getItem('verificationSentTo')).toBe('ana@example.com');
+  });
+
+  it('[ACC-E21] si el email de verificación no se pudo enviar, la cuenta no se creó y lo dice', async () => {
+    createUser.mockRejectedValue(apiErr(500, 'EMAIL_SEND_ERROR'));
+    const view = renderRegister();
+    fillAndSubmit();
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('No pudimos enviarte el email. Intenta de nuevo en unos minutos.');
+    expect(view.auth.login).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem('verificationSentTo')).toBeNull();
+  });
+
+  it('[ACC-E26] demasiados intentos: lo dice y la cuenta no se creó', async () => {
+    createUser.mockRejectedValue(apiErr(429, 'TOO_MANY_REQUESTS'));
+    const view = renderRegister();
+    fillAndSubmit();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Demasiados intentos. Espera un minuto.');
+    expect(view.auth.login).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem('verificationSentTo')).toBeNull();
   });
 
   it('TS-32: validación', () => {

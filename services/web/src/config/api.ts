@@ -16,6 +16,12 @@ export const API_CONFIG: ApiConfig = {
     EVENT_PARTICIPANTS: (eventId: string) => `/api/v1/events/${eventId}/participants`,
     EVENT_SHARE: (eventId: string) => `/api/v1/events/${eventId}/share`,
 
+    // Private events (EVE-19)
+    EVENT_INVITATION_CODE: (eventId: string) => `/api/v1/events/${eventId}/invitation-code`,
+    EVENT_INVITATIONS: (eventId: string) => `/api/v1/events/${eventId}/invitations`,
+    EVENT_INVITATION: (eventId: string, invitationId: string) =>
+      `/api/v1/events/${eventId}/invitations/${invitationId}`,
+
     // Attachments
     UPLOAD_ATTACHMENT: (eventId: string, participantId: string) =>
       `/api/v1/events/${eventId}/participant/${participantId}/attachment`,
@@ -37,6 +43,8 @@ export const API_CONFIG: ApiConfig = {
       `/api/v1/events/${eventId}/participants/${participantId}/assignment`,
     SUBMIT_RANKING_VOTES: (eventId: string, participantId: string) =>
       `/api/v1/events/${eventId}/participants/${participantId}/ranking-votes`,
+    DECLARE_CONFLICT: (eventId: string, participantId: string) =>
+      `/api/v1/events/${eventId}/participants/${participantId}/conflicts`,
     DISTRIBUTED_RESULTS: (eventId: string) =>
       `/api/v1/events/${eventId}/distributed-results`,
     VOTING_STATISTICS: (eventId: string) =>
@@ -70,6 +78,11 @@ export const API_CONFIG: ApiConfig = {
     // Recuperación de contraseña
     USER_FORGOT_PASSWORD: '/api/v1/users/forgot-password',
     USER_RESET_PASSWORD: '/api/v1/users/reset-password',
+
+    // Verificación del email (ACC-13, ACC-14)
+    USER_VERIFY_EMAIL: '/api/v1/users/verify-email',
+    USER_VERIFICATION_EMAIL: '/api/v1/users/verification-email',
+    USER_NAME: '/api/v1/users/name',
   }
 };
 
@@ -78,6 +91,16 @@ export const DEFAULT_HEADERS: Record<string, string> = {
   'Content-Type': 'application/json',
   'Accept': 'application/json',
 };
+
+/**
+ * Header that carries the invitation code of a private event: with the current code the api treats
+ * the event as public for that request (EXP-09, INS-02).
+ */
+export const INVITATION_CODE_HEADER = 'X-Invitation-Code';
+
+/** The headers of an event request made through an invitation link; none without a code. */
+export const invitationHeaders = (code?: string | null): Record<string, string> =>
+  code ? { [INVITATION_CODE_HEADER]: code } : {};
 
 const FORM_B_CODE = /^[A-Z][A-Z0-9_]*$/;
 
@@ -143,7 +166,11 @@ export const apiRequest = async <T = any>(
   const headers: Record<string, string> = {
     ...(isFormData ? {} : DEFAULT_HEADERS),
     ...(options.headers as Record<string, string> || {}),
-    ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
+    // An explicit session (the one held in memory while the name is chosen, ACC-16) wins over the
+    // stored one.
+    ...(token && !(options.headers as Record<string, string> | undefined)?.Authorization
+      ? { 'Authorization': `Bearer ${token}` }
+      : {}),
   };
 
   const config: RequestInit = {

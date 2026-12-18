@@ -9,8 +9,10 @@ import ProgressChecklist from '../../components/events/progress-checklist/Progre
 import ShareDialog from '../../components/events/share-dialog/ShareDialog';
 import EventResults from '../../components/voting/event-results/EventResults';
 import SortableRankList from '../../components/voting/sortable-rank-list/SortableRankList';
+import ConflictDialog from '../../components/voting/conflict-dialog/ConflictDialog';
 import Countdown from '../../components/events/countdown/Countdown';
 import NotFoundPage from '../not-found/NotFoundPage';
+import EmailVerificationCallout from '../../components/auth/email-verification-callout/EmailVerificationCallout';
 import { useAuth } from '../../context/AuthContext';
 import { ApiError, getErrorCode } from '../../config/api';
 import {
@@ -26,6 +28,8 @@ import type { AssignmentStatus, NextStepState } from '../../domain/eventDetail';
 import { currentDeadline, endOfDay } from '../../domain';
 import type { FileRejection } from '../../domain/files';
 import { loginPathFor } from '../../domain/redirect';
+import { isPrivateEvent } from '../../domain/invitations';
+import { storeInvitationCode, useInvitationCode } from '../../hooks/useInvitationCode';
 import { STAGE_ORDER, stageNameKey } from '../../domain/stages';
 import { scopedMessageKeyForError, useT } from '../../i18n';
 import { useRankingVote } from './useRankingVote';
@@ -37,7 +41,15 @@ import {
   VoteDraftService,
 } from '../../services/api';
 import type { VoteDraftResponse } from '../../services/api';
-import type { AnonymousAssignment, AssignedAttachment, Attachment, Event, EventStage, VotingResults } from '../../types';
+import type {
+  AnonymousAssignment,
+  AssignedAttachment,
+  Attachment,
+  ConflictReason,
+  Event,
+  EventStage,
+  VotingResults,
+} from '../../types';
 import '../../components/ui/visually-hidden.css';
 import './EventDetailPage.css';
 
@@ -46,6 +58,7 @@ const REGISTER_ERROR_CODES = [
   'EVENT_PAUSED',
   'INVALID_REGISTRATION_STAGE',
   'ALREADY_REGISTERED',
+  'NOT_INVITED',
 ] as const;
 
 const UPLOAD_ERROR_CODES = [
@@ -59,9 +72,23 @@ const UPLOAD_ERROR_CODES = [
 
 const NOT_FOUND_CODES = ['EVENT_NOT_FOUND', 'INVALID_EVENT_ID', 'MISSING_EVENT_ID'];
 
+// Errores de declarar un conflicto de interés con su propio mensaje (VOT-E23 a VOT-E26).
+const CONFLICT_ERROR_CODES = [
+  'CONFLICT_LIMIT_REACHED',
+  'RANKING_ALREADY_SUBMITTED',
+  'ATTACHMENT_NOT_ASSIGNED',
+  'CONFLICT_NOT_ALLOWED',
+] as const;
+
+// Tras estos errores la asignación de la pantalla ya no es la de la api: se recarga.
+const CONFLICT_RELOAD_CODES = ['RANKING_ALREADY_SUBMITTED', 'ATTACHMENT_NOT_ASSIGNED', 'NO_ASSIGNMENT'];
+
+type ConflictNotice = { kind: 'replaced'; proposal: string } | { kind: 'removed'; count: number };
+
 const REJECTION_KEYS: Record<FileRejection, TranslationKey> = {
   too_large: 'eventDetail.upload.tooLarge',
   invalid_type: 'eventDetail.upload.invalidType',
+  name_too_long: 'eventDetail.upload.nameTooLong',
   multiple: 'eventDetail.upload.multiple',
 };
 
@@ -73,6 +100,11 @@ const EventDetailPage: React.FC = () => {
   const { user, loading: authLoading, joinEvent } = useAuth();
   const navigate = useNavigate();
   const userId = user?.id ?? null;
+
+  // The code of the invitation link (`#invite=…`, or the one kept in this tab for the event) goes
+  // with the page's requests to the api (EXP-09, INS-02).
+  const invitationCode = useInvitationCode(eventId);
+
 
   const [loadStatus, setLoadStatus] = React.useState<LoadStatus>('loading');
   const [event, setEvent] = React.useState<Event | null>(null);
@@ -93,6 +125,8 @@ const EventDetailPage: React.FC = () => {
   const [fileError, setFileError] = React.useState<TranslationKey | null>(null);
   const [actionError, setActionError] = React.useState<TranslationKey | null>(null);
   const [notice, setNotice] = React.useState(false);
+  // INS-10: la api rechazó la inscripción porque la cuenta no verificó su email.
+  const [needsVerification, setNeedsVerification] = React.useState(false);
 
   const requestRef = React.useRef(0);
   const noticeTimer = React.useRef<number | undefined>(undefined);
@@ -122,7 +156,7 @@ const EventDetailPage: React.FC = () => {
       const request = ++requestRef.current;
       if (!silent) setLoadStatus('loading');
       try {
-        const loaded = await EventService.getEventById(eventId);
+        const loaded = await EventService.getEventById(eventId, invitationCode);
         if (request !== requestRef.current) return;
         // Un evento en Creación no existe para quien no es su autor (el autor ya fue redirigido).
         if (!loaded || (loaded.stage === 'creation' && loaded.creator_id !== userId)) {
@@ -170,7 +204,7 @@ const EventDetailPage: React.FC = () => {
         setLoadStatus(notFound ? 'notFound' : 'error');
       }
     },
-    [eventId, userId]
+    [eventId, userId, invitationCode]
   );
 
   React.useEffect(() => {
@@ -228,23 +262,87 @@ const EventDetailPage: React.FC = () => {
     }
   };
 
+  // ---------- Conflicto de interés (VOT-15, VOT-18) ----------
+  const [conflictTarget, setConflictTarget] = React.useState<{ attachment: AssignedAttachment; number: number } | null>(
+    null
+  );
+  const [conflictBusy, setConflictBusy] = React.useState(false);
+  const [conflictError, setConflictError] = React.useState<TranslationKey | null>(null);
+  const [conflictNotice, setConflictNotice] = React.useState<ConflictNotice | null>(null);
+  const conflictsRemaining =
+    assignment && assignment.conflict_limit !== undefined
+      ? Math.max(assignment.conflict_limit - (assignment.conflicts_declared ?? 0), 0)
+      : null;
+
+  const openConflict = (attachment: AssignedAttachment, number: number): void => {
+    setConflictError(null);
+    setConflictNotice(null);
+    setConflictTarget({ attachment, number });
+  };
+
+  const handleDeclareConflict = async (reason: ConflictReason): Promise<void> => {
+    if (!event || !userId || !conflictTarget || conflictBusy) return;
+    setConflictBusy(true);
+    setConflictError(null);
+    try {
+      const result = await DistributedVotingService.declareConflict(
+        event.id,
+        userId,
+        conflictTarget.attachment.id,
+        reason
+      );
+      setConflictTarget(null);
+      setConflictNotice(
+        result.replaced
+          ? { kind: 'replaced', proposal: t('ranking.proposal', { number: conflictTarget.number }) }
+          : { kind: 'removed', count: result.assignment.attachments.length }
+      );
+      // La api ya cambió la asignación y el borrador: se vuelven a leer los dos.
+      await loadAll(true);
+    } catch (err) {
+      const code = getErrorCode(err) ?? '';
+      if (code === 'INVALID_EVENT_STAGE') {
+        setConflictError('eventDetail.conflict.errors.closed');
+        void loadAll(true);
+      } else {
+        setConflictError(scopedMessageKeyForError(err, CONFLICT_ERROR_CODES, 'eventDetail.conflict.errors.generic'));
+        if (CONFLICT_RELOAD_CODES.includes(code)) void loadAll(true);
+      }
+    } finally {
+      setConflictBusy(false);
+    }
+  };
+
   // ---------- Acciones ----------
   const handleRegister = async (): Promise<void> => {
     if (!event) return;
     if (!user) {
+      // `next` never carries the code: it stays in this tab's storage (already kept by
+      // `useInvitationCode`) and the page sends it again on its return (INS-02).
+      if (invitationCode) storeInvitationCode(event.id, invitationCode);
       navigate(loginPathFor(`/events/${event.id}`));
       return;
     }
     clearNotice();
     setActionError(null);
+    setNeedsVerification(false);
     setRegistering(true);
     try {
-      await EventService.registerForEvent(event.id, user.name, user.email);
+      await EventService.registerForEvent(event.id, invitationCode);
       joinEvent(event.id);
       await loadAll(true);
     } catch (err) {
-      setActionError(scopedMessageKeyForError(err, REGISTER_ERROR_CODES, 'eventDetail.errors.register'));
       const code = getErrorCode(err);
+      if (code === 'EMAIL_NOT_VERIFIED') {
+        setNeedsVerification(true);
+        return;
+      }
+      if (code === 'EVENT_NOT_FOUND') {
+        // The invitation link was regenerated meanwhile: the event no longer exists for this account.
+        setLoadStatus('notFound');
+        return;
+      }
+      setActionError(scopedMessageKeyForError(err, REGISTER_ERROR_CODES, 'eventDetail.errors.register'));
       if (code === 'ALREADY_REGISTERED' || code === 'MAX_PARTICIPANTS_REACHED') {
         await loadAll(true);
       }
@@ -314,6 +412,13 @@ const EventDetailPage: React.FC = () => {
         setReplacing(false);
       }
       setActionError(scopedMessageKeyForError(err, UPLOAD_ERROR_CODES, 'eventDetail.errors.upload'));
+      if (getErrorCode(err) === 'DUPLICATE_ATTACHMENT') {
+        // The participant already has a proposal (e.g. uploaded from another tab): show it instead of the form.
+        setSelectedFile(null);
+        setComment('');
+        setReplacing(false);
+        await loadAll(true);
+      }
     } finally {
       setSending(false);
     }
@@ -335,7 +440,12 @@ const EventDetailPage: React.FC = () => {
     );
   }
 
-  if (loadStatus === 'notFound') return <NotFoundPage />;
+  if (loadStatus === 'notFound') {
+    // Without a session the event may be private: it offers to sign in and come back here (EXP-10).
+    // `next` is the common link: the invitation code, if any, stays stored in this tab.
+    const loginPath = !userId && eventId ? loginPathFor(`/events/${eventId}`) : undefined;
+    return <NotFoundPage loginPath={loginPath} />;
+  }
 
   if (loadStatus === 'error' || !event) {
     return (
@@ -355,6 +465,10 @@ const EventDetailPage: React.FC = () => {
   if (userId && event.creator_id === userId) {
     return <Navigate to={`/events/${event.id}/manage`} replace />;
   }
+
+  const isPrivate = isPrivateEvent(event);
+  // In a private event only its author and the admins share it, with the invitation link (EXP-09).
+  const canShare = !isPrivate || Boolean(event.invitation_code);
 
   const assignmentStatus: AssignmentStatus =
     assignment === undefined ? null : assignment === null ? 'none' : ranking.completed ? 'completed' : 'pending';
@@ -491,6 +605,9 @@ const EventDetailPage: React.FC = () => {
               <li>{t('eventDetail.requirements.size')}</li>
               {deadlineText && <li>{t('eventDetail.requirements.closes', { date: deadlineText })}</li>}
             </ul>
+            {needsVerification && user && (
+              <EmailVerificationCallout email={user.email} message="auth.emailVerification.required" />
+            )}
             {feedback}
           </NextStepCard>
         );
@@ -552,14 +669,28 @@ const EventDetailPage: React.FC = () => {
                   mode="editable"
                   attachments={assignment.attachments}
                   order={ranking.order}
-                  disabled={ranking.submitting}
+                  disabled={ranking.submitting || conflictBusy}
                   onChange={ranking.change}
                   onOpenFile={handleOpenFile}
+                  onDeclareConflict={
+                    state === 'vote' && conflictsRemaining !== null && conflictsRemaining > 0 ? openConflict : undefined
+                  }
                 />
                 <p className="edp-ranking__help">{t('eventDetail.ranking.help')}</p>
+                {state === 'vote' && conflictsRemaining === 0 && (
+                  <p className="edp-ranking__help">{t('eventDetail.conflict.limitReached')}</p>
+                )}
+                {!conflictTarget && conflictError && <Callout tone="error">{t(conflictError)}</Callout>}
                 <div role="status" aria-live="polite">
                   {ranking.draftSaved && <p className="edp-ranking__saved">{t('eventDetail.ranking.draftSaved')}</p>}
                   {ranking.received && <Callout tone="success">{t('eventDetail.rankingReceived')}</Callout>}
+                  {conflictNotice && (
+                    <Callout tone="success">
+                      {conflictNotice.kind === 'replaced'
+                        ? t('eventDetail.conflict.replaced', { proposal: conflictNotice.proposal })
+                        : t('eventDetail.conflict.removed', { count: conflictNotice.count })}
+                    </Callout>
+                  )}
                 </div>
                 {ranking.error && <Callout tone="error">{t(ranking.error)}</Callout>}
               </>
@@ -590,7 +721,12 @@ const EventDetailPage: React.FC = () => {
                 />
               </section>
             )}
-            <EventResults eventId={event.id} currentUserId={userId} onLoaded={setResults} />
+            <EventResults
+              eventId={event.id}
+              currentUserId={userId}
+              invitationCode={invitationCode}
+              onLoaded={setResults}
+            />
           </>
         );
     }
@@ -619,15 +755,20 @@ const EventDetailPage: React.FC = () => {
         back={{ label: t('eventDetail.back'), to: '/events' }}
         coverColor={event.cover_color}
         pills={
-          <StatusPill tone={pill.tone}>{t(pill.key, pill.params)}</StatusPill>
+          <>
+            <StatusPill tone={pill.tone}>{t(pill.key, pill.params)}</StatusPill>
+            {isPrivate && <StatusPill tone="neutral">{t('events.private')}</StatusPill>}
+          </>
         }
         title={event.title}
         meta={meta}
         actions={
           <div className="edp-hero-actions">
-            <Button variant="secondary" iconStart={<ShareIcon />} onClick={() => setShareOpen(true)}>
-              {t('eventDetail.share')}
-            </Button>
+            {canShare && (
+              <Button variant="secondary" iconStart={<ShareIcon />} onClick={() => setShareOpen(true)}>
+                {t('eventDetail.share')}
+              </Button>
+            )}
             {countdown}
           </div>
         }
@@ -692,13 +833,28 @@ const EventDetailPage: React.FC = () => {
 
       </div>
 
-      <ShareDialog
-        open={shareOpen}
-        eventId={event.id}
-        eventName={event.title}
-        stage={event.stage}
-        onClose={() => setShareOpen(false)}
+      <ConflictDialog
+        open={conflictTarget !== null}
+        proposal={conflictTarget ? t('ranking.proposal', { number: conflictTarget.number }) : ''}
+        remaining={conflictsRemaining ?? 0}
+        busy={conflictBusy}
+        error={conflictError}
+        onConfirm={(reason) => void handleDeclareConflict(reason)}
+        onClose={() => {
+          setConflictTarget(null);
+          setConflictError(null);
+        }}
       />
+      {canShare && (
+        <ShareDialog
+          open={shareOpen}
+          eventId={event.id}
+          eventName={event.title}
+          stage={event.stage}
+          invitationCode={isPrivate ? event.invitation_code : undefined}
+          onClose={() => setShareOpen(false)}
+        />
+      )}
     </div>
   );
 };

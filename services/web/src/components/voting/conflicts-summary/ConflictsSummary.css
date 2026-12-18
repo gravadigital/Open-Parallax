@@ -1,0 +1,38 @@
+/* Conflictos de interés declarados, en la gestión durante la votación (VOT-17). */
+.vt-cfs-card {
+  min-width: 0;
+}
+
+.vt-cfs-total {
+  margin: 0 0 var(--space-stack-sm);
+  font: var(--type-ui);
+  color: var(--text-primary);
+}
+
+.vt-cfs-list {
+  display: grid;
+  gap: var(--space-stack-sm);
+  margin: 0 0 var(--space-stack-sm);
+  padding: 0;
+  list-style: none;
+}
+
+.vt-cfs-row {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.vt-cfs-row__name {
+  font: var(--type-ui);
+  color: var(--text-primary);
+}
+
+.vt-cfs-row__count,
+.vt-cfs-row__reasons,
+.vt-cfs-help {
+  margin: 0;
+  font: var(--type-caption);
+  color: var(--text-secondary);
+}

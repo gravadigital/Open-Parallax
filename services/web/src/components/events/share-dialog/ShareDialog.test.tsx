@@ -166,7 +166,7 @@ describe('ShareDialog', () => {
     renderDialog();
     userEvent.click(screen.getByRole('link', { name: 'Compartir por Instagram' }));
     expect(await screen.findByText('Enlace copiado')).toBeInTheDocument();
-    expect(screen.getByText('Pegalo en el chat de Instagram para mandarlo.')).toBeInTheDocument();
+    expect(screen.getByText('Pégalo en el chat de Instagram para mandarlo.')).toBeInTheDocument();
     expect(writeText).toHaveBeenCalledWith(URL_E1);
   });
 

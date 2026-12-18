@@ -4,10 +4,18 @@ export interface User {
   id: string;
   name: string;
   email: string;
-  role: 'participant' | 'organizer' | 'admin' | 'creator';
+  role: 'participant' | 'admin' | 'creator';
   joinedEventIDs: string[];
   createdEventIDs: string[];
+  /**
+   * Si la cuenta verificó su email (DEC-16), según lo dijo la api al crear la cuenta o iniciar
+   * sesión. Una sesión guardada antes de #639 no lo trae: se trata como no verificada.
+   */
+  emailVerified?: boolean;
 }
+
+/** Who reaches an event: everyone, or only by invitation (EVE-01). Chosen at creation, never changes. */
+export type EventVisibility = 'public' | 'private';
 
 export interface Event {
   id: string;
@@ -37,6 +45,11 @@ export interface Event {
   // Fechas estimativas de cierre de etapas (S-003)
   participation_estimated_end_date?: string | null;
   voting_estimated_end_date?: string | null;
+
+  /** `toEvent` normalizes it to `public` when missing. */
+  visibility?: EventVisibility;
+  /** Current invitation code of a private event: the api sends it only to its author and the admins. */
+  invitation_code?: string;
 }
 
 // Type alias para reutilizar en otros lugares
@@ -63,6 +76,9 @@ export interface ApiConfig {
     EVENT_STAGE: (eventId: string) => string;
     EVENT_PARTICIPANTS: (eventId: string) => string;
     EVENT_SHARE: (eventId: string) => string;
+    EVENT_INVITATION_CODE: (eventId: string) => string;
+    EVENT_INVITATIONS: (eventId: string) => string;
+    EVENT_INVITATION: (eventId: string, invitationId: string) => string;
     EVENT_ATTACHMENT: (eventId: string, participantId: string) => string;
 
     // Notificaciones (S-018)
@@ -77,6 +93,7 @@ export interface ApiConfig {
     EVENT_REMINDERS: (eventId: string) => string;
     GET_ASSIGNMENT: (eventId: string, participantId: string) => string;
     SUBMIT_RANKING_VOTES: (eventId: string, participantId: string) => string;
+    DECLARE_CONFLICT: (eventId: string, participantId: string) => string;
     DISTRIBUTED_RESULTS: (eventId: string) => string;
     VOTING_STATISTICS: (eventId: string) => string;
     UPLOAD_ATTACHMENT: (eventId: string, participantId: string) => string;
@@ -100,6 +117,9 @@ export interface ApiConfig {
     // Recuperación de contraseña
     USER_FORGOT_PASSWORD: string;
     USER_RESET_PASSWORD: string;
+    USER_VERIFY_EMAIL: string;
+    USER_VERIFICATION_EMAIL: string;
+    USER_NAME: string;
   };
 }
 
@@ -127,6 +147,7 @@ export interface EventListItem {
   is_paused: boolean;
   is_cancelled: boolean;
   created_at: string;
+  visibility?: EventVisibility;
 }
 
 export interface EventListPage {
@@ -171,6 +192,8 @@ export interface VotingConfiguration {
   quality_good_threshold: number;            // Q_good (0-1)
   quality_bad_threshold: number;             // Q_bad (0-1)
   adjustment_magnitude: number;              // n parameter
+  /** n recomendada para las propuestas y el m del evento: la calcula la api. */
+  recommended_adjustment_magnitude?: number;
   min_evaluations_per_file: number;
   /** Qué pasa con la propuesta de quien no completa su ranking. */
   non_evaluator_sanction?: NonEvaluatorSanction;
@@ -229,6 +252,27 @@ export interface AnonymousAssignment {
   is_completed: boolean;
   completed_at: string | null;
   attachments: AssignedAttachment[];
+  /** Conflictos de interés que declaró y cuántos puede declarar (VOT-06, VOT-15). */
+  conflicts_declared?: number;
+  conflict_limit?: number;
+}
+
+export type ConflictReason = 'institutional' | 'personal';
+
+/** Respuesta de declarar un conflicto de interés (VOT-15). */
+export interface ConflictDeclarationResult {
+  assignment: AnonymousAssignment;
+  replaced: boolean;
+  conflicts_declared: number;
+  conflict_limit: number;
+}
+
+/** Conflictos declarados con una propuesta, sin quién los declaró (VOT-17). */
+export interface ProposalConflicts {
+  attachment_id: string;
+  count: number;
+  institutional: number;
+  personal: number;
 }
 
 export interface RankingVote {
@@ -245,17 +289,17 @@ export interface AttachmentResult {
   participant_id: string;
   participant_name?: string;                 // Name of who uploaded the file
   mbc_score: number;                         // Modified Borda Count score
-  global_rank: number;
-  adjusted_rank: number;
   vote_count: number;
   average_rank: number;
-  unevaluated?: boolean;                     // No votes: no position (ranks are 0), listed apart
-  non_evaluator?: boolean;                   // Its owner did not complete their ranking
-  excluded?: boolean;                        // Left out of the ranking because its owner did not evaluate
+  global_rank?: number;                      // Position in G: only for the author, admins and the owner
+  adjusted_rank: number;                     // Position in G′; 0 = sin posición
+  unevaluated?: boolean;                     // No votes: no position (ranks are 0); sent only with the detail
+  non_evaluator?: boolean;                   // Its owner did not complete their ranking; only with the detail
+  excluded?: boolean;                        // Left out because its owner did not evaluate; only with the detail
   /**
    * Puestos que el incentivo movió la propuesta en el ranking final (positivo sube, negativo baja),
-   * relativo a las de evaluadores neutros, y por qué. La API solo los manda al autor de la
-   * propuesta y al organizador del evento.
+   * relativo a las de evaluadores neutros, y por qué. La API solo los manda al dueño de la
+   * propuesta y al autor del evento y los administradores.
    */
   adjustment?: number;
   adjustment_reason?: AdjustmentReason;
@@ -266,11 +310,11 @@ export type AdjustmentReason = 'good_evaluator' | 'bad_evaluator' | 'non_evaluat
 export interface VotingResults {
   id: string;
   event_id: string;
-  global_ranking: AttachmentResult[];
+  global_ranking?: AttachmentResult[];       // G: only for the event's author and the admins (RES-05)
   participant_qualities: { [participantId: string]: number };
   adjusted_ranking: AttachmentResult[];
   total_participants: number;
-  total_votes: number;
+  total_votes?: number;                     // Only for the event's author and the admins (RES-05)
   attachments_per_evaluator: number;
   calculated_at: string;
   updated_at?: string;
@@ -281,7 +325,8 @@ export interface EventParticipant {
   name: string;
   email: string; // el front público nunca lo muestra
   role: 'creator' | 'participant';
-  created_at: string; // fecha de inscripción
+  created_at: string; // fecha de alta de la cuenta
+  registered_at: string; // fecha de inscripción en el evento (INS-04)
 }
 
 export interface Attachment {
@@ -305,10 +350,9 @@ export interface VotingStatistics {
   completed_assignments: number;
   total_votes: number;
   completion_rate: number;
-  average_quality_score: number;
-  participants_with_good_quality: number;
-  participants_with_bad_quality: number;
   participant_voting_status?: { [participantId: string]: boolean };
+  conflicts_declared?: number;
+  conflicts_by_proposal?: ProposalConflicts[];
 }
 
 export interface EventCreateInput {
@@ -317,10 +361,28 @@ export interface EventCreateInput {
   organizer: string;
   max_participants: number;
   cover_color: CoverColorId;
+  /** Public when omitted (EVE-01). */
+  visibility?: EventVisibility;
 }
 
-/** Body del PATCH /events/{id}: solo lo que cambió. */
-export type EventUpdate = Partial<EventCreateInput>;
+/** Body del PATCH /events/{id}: solo lo que cambió. The visibility is never edited (EVE-01). */
+export type EventUpdate = Partial<Omit<EventCreateInput, 'visibility'>>;
+
+/** An email in the invitees list of a private event (EVE-19). */
+export interface Invitation {
+  id: string;
+  email: string;
+  invited_at: string;
+  /** Whether the invitation notice was already sent to the email. */
+  notified: boolean;
+  notified_at: string | null;
+}
+
+export interface InvitationList {
+  invitations: Invitation[];
+  /** How many emails the list admits. */
+  max: number;
+}
 
 // Notificaciones in-app (S-018). `AppNotification` evita el choque con el `Notification` del DOM.
 export type NotificationType =

@@ -57,10 +57,11 @@ test-integration: ## Integration tests against the Compose database, migrations 
 
 # Against the product already up with the test overrides (`make test-e2e` at the root
 # brings it up): an HTTP client with real tokens, Mailpit for the email, the fake Google.
+# JWT_SECRET lets a test sign a session issued before #642, with the old organizer role.
 test-e2e: ## End-to-end tests of the HTTP interface against `make up`
 	@test -n "$(E2E_UP)" || $(MAKE) -C $(ROOT) e2e-up
 	@mkdir -p $(REPORTS)
-	API_URL=http://localhost:$(API_PORT) MAILPIT_URL=http://localhost:$(MAILPIT_PORT) \
+	API_URL=http://localhost:$(API_PORT) MAILPIT_URL=http://localhost:$(MAILPIT_PORT) JWT_SECRET='$(JWT_SECRET)' \
 		$(GOTESTSUM) --format testname --junitfile $(REPORTS)/api-e2e.xml -- -tags=e2e -count=1 ./e2e/...
 
 test-perf:

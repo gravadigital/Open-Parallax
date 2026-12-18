@@ -6,7 +6,8 @@ import LoginPage from './LoginPage';
 import ForgotPasswordPage from '../forgot-password/ForgotPasswordPage';
 import { renderWithProviders, sampleUser } from '../../test-utils/renderWithProviders';
 import { ApiError } from '../../config/api';
-import { GoogleAuthService, UserService } from '../../services/api';
+import { EventService, GoogleAuthService, UserService } from '../../services/api';
+import EventDetailPage from '../event-detail/EventDetailPage';
 
 const mockGoogleLogin = jest.fn();
 
@@ -122,6 +123,49 @@ describe('LoginPage', () => {
     expect(view.auth.login).toHaveBeenCalledWith(sampleUser, 'jwt-abc');
   });
 
+  describe('back to a private event', () => {
+    const renderWithEvent = (route: string) =>
+      renderWithProviders(
+        <Routes>
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/events/:eventId" element={<EventDetailPage />} />
+        </Routes>,
+        { route, auth: guest }
+      );
+
+    beforeEach(() => {
+      sessionStorage.clear();
+      sessionStorage.setItem('openparallax.invitation.e-1', 'Ab_9-x');
+      (EventService.getEventById as jest.Mock).mockResolvedValue({
+        id: 'e-1', title: 'Concurso privado', description: 'x', stage: 'participation', date: '2026-10-01',
+        participant_ids: [], creator_id: 'u-9', cover_color: 'lavender', visibility: 'private',
+      });
+    });
+
+    it('[EXP-10][INS-02] signing in comes back to the event, whose page sends again the code kept in the tab', async () => {
+      authenticate.mockResolvedValue({ user: sampleUser, token: 'jwt-abc' });
+      renderWithEvent('/login?next=%2Fevents%2Fe-1');
+      expect(screen.getByRole('link', { name: 'Crea una gratis' })).toHaveAttribute('href', '/register?next=%2Fevents%2Fe-1');
+      fillAndSubmit();
+      await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/events\/e-1$/));
+      expect(screen.getByTestId('location-hash')).toBeEmptyDOMElement();
+      await waitFor(() => expect(EventService.getEventById).toHaveBeenCalledWith('e-1', 'Ab_9-x'));
+    });
+
+    it('[EXP-10][INS-02] signing in with Google comes back to the event, whose page sends again the code kept in the tab', async () => {
+      googleResponds('g-access-token');
+      verify.mockResolvedValue({
+        status: 'existing_user',
+        token: 'jwt-g',
+        user: { id: 'u-9', email: 'leo@example.com', username: 'Leo', email_verified: true },
+      });
+      renderWithEvent('/login?next=%2Fevents%2Fe-1');
+      userEvent.click(screen.getByRole('button', { name: 'Continuar con Google' }));
+      await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/events\/e-1$/));
+      await waitFor(() => expect(EventService.getEventById).toHaveBeenCalledWith('e-1', 'Ab_9-x'));
+    });
+  });
+
   it('TS-18: login sin next', async () => {
     authenticate.mockResolvedValue({ user: sampleUser, token: 'jwt-abc' });
     renderLogin();
@@ -139,12 +183,14 @@ describe('LoginPage', () => {
     expect(screen.getByRole('button', { name: 'Continuar con Google' })).toBeDisabled();
   });
 
-  it('TS-20: credenciales incorrectas', async () => {
+  it('[ACC-E4] TS-20: credenciales incorrectas: un solo aviso, que orienta a quien entra con Google o no tiene contraseña', async () => {
     authenticate.mockRejectedValue(apiErr(401, 'INVALID_CREDENTIALS'));
     const view = renderLogin();
     fillAndSubmit('ana@example.com', 'incorrecta1');
     const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('El correo o la contraseña no son correctos.');
+    expect(alert).toHaveTextContent(
+      'El correo o la contraseña no son correctos. Si entras con Google o aún no tienes contraseña, usa Google o «¿La olvidaste?».'
+    );
     ['INVALID_CREDENTIALS', 'UNAUTHORIZED', 'server text'].forEach((raw) =>
       expect(document.body).not.toHaveTextContent(raw)
     );
@@ -156,22 +202,13 @@ describe('LoginPage', () => {
     expect(submit()).toBeEnabled();
   });
 
-  it('TS-21: cuenta de Google sin contraseña', async () => {
-    authenticate.mockRejectedValue(apiErr(401, 'OAUTH_ACCOUNT_NO_PASSWORD'));
-    renderLogin();
+  it('[ACC-E25] demasiados intentos: lo dice y no inicia sesión', async () => {
+    authenticate.mockRejectedValue(apiErr(429, 'TOO_MANY_REQUESTS'));
+    const view = renderLogin();
     fillAndSubmit();
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Esta cuenta usa Google para iniciar sesión. Ingresa con Google.'
-    );
-  });
-
-  it('cuenta creada al inscribirse a un evento, sin contraseña ni Google', async () => {
-    authenticate.mockRejectedValue(apiErr(401, 'ACCOUNT_NO_PASSWORD'));
-    renderLogin();
-    fillAndSubmit();
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Esta cuenta todavía no tiene contraseña. Usa «¿La olvidaste?» para crear una.'
-    );
+    expect(await screen.findByRole('alert')).toHaveTextContent('Demasiados intentos. Espera un minuto.');
+    expect(view.auth.login).not.toHaveBeenCalled();
+    expect(submit()).toBeEnabled();
   });
 
   it('TS-22: error de red y error desconocido', async () => {
@@ -243,21 +280,100 @@ describe('LoginPage', () => {
 });
 
 describe('LoginPage con Google', () => {
-  it('TS-26: usuario existente', async () => {
+  it('[ACC-15] TS-26: usuario existente, con el email verificado por Google', async () => {
     googleResponds('g-access-token');
     verify.mockResolvedValue({
       status: 'existing_user',
       token: 'jwt-g',
-      user: { id: 'u-9', email: 'leo@example.com', username: 'Leo' },
+      user: { id: 'u-9', email: 'leo@example.com', username: 'Leo', email_verified: true },
     });
     const view = renderLogin('/login?next=%2Fevents%2Fabc');
     userEvent.click(screen.getByRole('button', { name: 'Continuar con Google' }));
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/events/abc'));
     expect(verify).toHaveBeenCalledWith('g-access-token');
     expect(view.auth.login).toHaveBeenCalledWith(
-      { id: 'u-9', name: 'Leo', email: 'leo@example.com', role: 'participant', joinedEventIDs: [], createdEventIDs: [] },
+      { id: 'u-9', name: 'Leo', email: 'leo@example.com', role: 'participant', joinedEventIDs: [], createdEventIDs: [], emailVerified: true },
       'jwt-g'
     );
+  });
+
+  it('[ACC-12] when the link removed the password, it arrives at next with the notice', async () => {
+    googleResponds('g-access-token');
+    verify.mockResolvedValue({
+      status: 'existing_user',
+      token: 'jwt-g',
+      user: { id: 'u-9', email: 'leo@example.com', username: 'Leo' },
+      password_removed: true,
+    });
+    const view = renderLogin('/login?next=%2Fevents%2Fabc');
+    userEvent.click(screen.getByRole('button', { name: 'Continuar con Google' }));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/events/abc'));
+    expect(view.auth.login).toHaveBeenCalled();
+    expect(sessionStorage.getItem('googlePasswordRemoved')).toBe('1');
+  });
+
+  it('[ACC-12] without a removed password, it arrives without the notice', async () => {
+    googleResponds('g-access-token');
+    verify.mockResolvedValue({
+      status: 'existing_user',
+      token: 'jwt-g',
+      user: { id: 'u-9', email: 'leo@example.com', username: 'Leo' },
+      password_removed: false,
+    });
+    renderLogin('/login?next=%2Fevents%2Fabc');
+    userEvent.click(screen.getByRole('button', { name: 'Continuar con Google' }));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/events/abc'));
+    expect(sessionStorage.getItem('googlePasswordRemoved')).toBeNull();
+  });
+
+  it('[ACC-E16] the account of the email has another Google identity: it does not enter and says why', async () => {
+    googleResponds('g-access-token');
+    verify.mockRejectedValue(apiErr(409, 'GOOGLE_IDENTITY_MISMATCH'));
+    const view = renderLogin();
+    userEvent.click(screen.getByRole('button', { name: 'Continuar con Google' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Este email ya tiene cuenta con otra cuenta de Google. Ingresa con esa cuenta o con tu contraseña.'
+    );
+    expect(view.auth.login).not.toHaveBeenCalled();
+    expect(screen.getByTestId('location')).toHaveTextContent('/login');
+  });
+
+  it('[ACC-16][ACC-12] a recovered account with its name to choose goes to the name step: no session saved, no previous name, the notice waits', async () => {
+    googleResponds('g-access-token');
+    verify.mockResolvedValue({
+      status: 'existing_user',
+      token: 'jwt-owner',
+      user: { id: 'u-9', email: 'owner@example.com', username: 'Ocupante', name_required: true },
+      password_removed: true,
+      profile: { email: 'owner@example.com', suggested_name: 'Dueña de Google' },
+    });
+    const view = renderLogin('/login?next=%2Fevents%2Fabc');
+    userEvent.click(screen.getByRole('button', { name: 'Continuar con Google' }));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/complete-profile'));
+    expect(view.auth.login).not.toHaveBeenCalled();
+    expect(JSON.parse(screen.getByTestId('location-state').textContent as string)).toEqual({
+      sessionToken: 'jwt-owner',
+      suggestedName: 'Dueña de Google',
+      next: '/events/abc',
+      passwordRemoved: true,
+    });
+    expect(document.body).not.toHaveTextContent('Ocupante');
+    expect(sessionStorage.getItem('googlePasswordRemoved')).toBeNull();
+    const stored = JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage });
+    expect(stored).not.toContain('jwt-owner');
+  });
+
+  it('[ACC-16] signing in with a password while the name is to choose goes to the name step without saving the session', async () => {
+    authenticate.mockResolvedValue({ user: { ...sampleUser, name: 'Ocupante' }, token: 'jwt-pw', nameRequired: true });
+    const view = renderLogin('/login?next=%2Fevents%2Fabc');
+    fillAndSubmit();
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/complete-profile'));
+    expect(view.auth.login).not.toHaveBeenCalled();
+    expect(JSON.parse(screen.getByTestId('location-state').textContent as string)).toEqual({
+      sessionToken: 'jwt-pw',
+      suggestedName: '',
+      next: '/events/abc',
+    });
   });
 
   it('TS-27: usuario nuevo va a completar perfil sin guardar la credencial', async () => {

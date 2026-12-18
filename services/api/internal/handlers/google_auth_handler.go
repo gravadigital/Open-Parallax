@@ -3,6 +3,7 @@ package handlers
 import (
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/charmbracelet/log"
 	"github.com/gin-gonic/gin"
@@ -87,8 +88,16 @@ func (h *GoogleAuthHandler) VerifyGoogleToken(c *gin.Context) {
 	}
 
 	resolution, err := resolveUser(profile, h.userRepo)
+	if errors.Is(err, ErrGoogleIdentityMismatch) {
+		h.log.Warn("google sign-in refused: the account of the email has another google identity")
+		c.JSON(http.StatusConflict, gin.H{
+			"error": "The account of this email is linked to another Google account",
+			"code":  "GOOGLE_IDENTITY_MISMATCH",
+		})
+		return
+	}
 	if err != nil {
-		h.log.Error("failed to resolve user", "error", err, "email", profile.Email)
+		h.log.Error("failed to resolve user", "error", err)
 		c.JSON(http.StatusInternalServerError, gin.H{
 			"error": "Failed to resolve user",
 			"code":  "INTERNAL_ERROR",
@@ -107,20 +116,31 @@ func (h *GoogleAuthHandler) VerifyGoogleToken(c *gin.Context) {
 			return
 		}
 
-		h.log.Info("existing google user authenticated", "user_id", resolution.User.ID, "email", resolution.User.Email)
-		c.JSON(http.StatusOK, gin.H{
-			"status": "existing_user",
-			"token":  token,
+		h.log.Info("existing google user authenticated", "user_id", resolution.User.ID, "name_required", resolution.NameRequired())
+		body := gin.H{
+			"status":           "existing_user",
+			"token":            token,
+			"password_removed": resolution.PasswordRemoved,
 			"user": gin.H{
-				"id":       resolution.User.ID,
-				"email":    resolution.User.Email,
-				"username": resolution.User.Name,
+				"id":             resolution.User.ID,
+				"email":          resolution.User.Email,
+				"username":       resolution.User.Name,
+				"email_verified": resolution.User.IsEmailVerified(),
+				"name_required":  resolution.NameRequired(),
 			},
-		})
+		}
+		// ACC-16: the owner chooses the name before entering; the web proposes the Google one.
+		if resolution.NameRequired() {
+			body["profile"] = gin.H{
+				"email":          profile.Email,
+				"suggested_name": profile.Name,
+			}
+		}
+		c.JSON(http.StatusOK, body)
 		return
 	}
 
-	h.log.Info("new google user detected", "email", profile.Email)
+	h.log.Info("new google user detected")
 	c.JSON(http.StatusOK, gin.H{
 		"status":       "new_user",
 		"google_token": req.Token,
@@ -146,6 +166,11 @@ func (h *GoogleAuthHandler) RegisterGoogleUser(c *gin.Context) {
 		return
 	}
 
+	username, ok := trimmedAccountName(c, req.Username)
+	if !ok {
+		return
+	}
+
 	// Re-validate the Google token to prevent account creation with intercepted tokens
 	profile, err := h.verifyToken(req.Token)
 	if err != nil {
@@ -166,9 +191,9 @@ func (h *GoogleAuthHandler) RegisterGoogleUser(c *gin.Context) {
 	}
 
 	// Check username uniqueness
-	usernameExists, err := h.userRepo.UsernameExists(req.Username)
+	usernameExists, err := h.userRepo.UsernameExists(username)
 	if err != nil {
-		h.log.Error("failed to check username existence", "error", err, "username", req.Username)
+		h.log.Error("failed to check username existence", "error", err)
 		c.JSON(http.StatusInternalServerError, gin.H{
 			"error": "Failed to validate username",
 			"code":  "INTERNAL_ERROR",
@@ -176,7 +201,7 @@ func (h *GoogleAuthHandler) RegisterGoogleUser(c *gin.Context) {
 		return
 	}
 	if usernameExists {
-		h.log.Warn("username already in use", "username", req.Username)
+		h.log.Warn("username already in use")
 		c.JSON(http.StatusConflict, gin.H{
 			"error": "Username is already in use",
 			"code":  "USERNAME_ALREADY_EXISTS",
@@ -184,17 +209,46 @@ func (h *GoogleAuthHandler) RegisterGoogleUser(c *gin.Context) {
 		return
 	}
 
-	// Create the new user with no password (OAuth user)
+	// Create the new user with no password (OAuth user); Google proved the email (ACC-15).
 	googleID := profile.GoogleID
+	verifiedAt := time.Now()
 	newUser := &participant.User{
-		Name:     req.Username,
-		Email:    profile.Email,
-		GoogleID: &googleID,
-		Role:     participant.RoleParticipant,
+		Name:            username,
+		Email:           profile.Email,
+		GoogleID:        &googleID,
+		Role:            participant.RoleParticipant,
+		EmailVerifiedAt: &verifiedAt,
 	}
 
 	if err := h.userRepo.Create(newUser); err != nil {
-		h.log.Error("failed to create google user", "error", err, "email", profile.Email)
+		// The same name taken by a Google registration saved since the check above (ACC-E11).
+		if errors.Is(err, postgres.ErrUsernameAlreadyExists) {
+			h.log.Warn("google registration refused: the name is already in use")
+			c.JSON(http.StatusConflict, gin.H{
+				"error": "Username is already in use",
+				"code":  "USERNAME_ALREADY_EXISTS",
+			})
+			return
+		}
+		// The email is checked first, as the password register does (ACC-E15, ACC-E3); then the
+		// Google identity (ACC-E29). Both also when the other account is saved at the same time.
+		if errors.Is(err, postgres.ErrEmailAlreadyExists) {
+			h.log.Warn("google registration refused: the email already has an account")
+			c.JSON(http.StatusConflict, gin.H{
+				"error": "User with this email already exists",
+				"code":  "EMAIL_ALREADY_EXISTS",
+			})
+			return
+		}
+		if errors.Is(err, postgres.ErrGoogleIdentityAlreadyExists) {
+			h.log.Warn("google registration refused: the google identity already has an account")
+			c.JSON(http.StatusConflict, gin.H{
+				"error": "An account with this Google identity already exists",
+				"code":  "GOOGLE_IDENTITY_ALREADY_EXISTS",
+			})
+			return
+		}
+		h.log.Error("failed to create google user", "error", err)
 		c.JSON(http.StatusInternalServerError, gin.H{
 			"error": "Failed to create user",
 			"code":  "INTERNAL_ERROR",
@@ -212,13 +266,14 @@ func (h *GoogleAuthHandler) RegisterGoogleUser(c *gin.Context) {
 		return
 	}
 
-	h.log.Info("google user registered successfully", "user_id", newUser.ID, "email", newUser.Email, "username", newUser.Name)
+	h.log.Info("google user registered successfully", "user_id", newUser.ID)
 	c.JSON(http.StatusCreated, gin.H{
 		"token": token,
 		"user": gin.H{
-			"id":       newUser.ID,
-			"email":    newUser.Email,
-			"username": newUser.Name,
+			"id":             newUser.ID,
+			"email":          newUser.Email,
+			"username":       newUser.Name,
+			"email_verified": newUser.IsEmailVerified(),
 		},
 	})
 }

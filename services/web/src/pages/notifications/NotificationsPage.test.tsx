@@ -150,7 +150,7 @@ describe('NotificationsPage', () => {
     renderPage();
     await screen.findByText('Ya puedes votar en «Cúmulos 2026»');
     expect(screen.getByRole('button', { name: 'Ir a votar' })).toHaveClass('ui-button--primary');
-    expect(screen.getByRole('button', { name: 'Ver inscriptos' })).toHaveClass('ui-button--secondary');
+    expect(screen.getByRole('button', { name: 'Ver inscritos' })).toHaveClass('ui-button--secondary');
   });
 
   it('TS-56a Volver con entrada directa va a /events', async () => {

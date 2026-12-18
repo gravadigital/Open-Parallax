@@ -30,9 +30,17 @@
 .ev-participants-table__name {
   font-weight: 600;
 }
+/* Un email largo se parte en lugar de salirse de la tarjeta o de dejar sin ancho al resto. */
 .ev-participants-table__email {
   font: var(--type-caption);
   color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* El estado del voto («Pendiente», «✓ Enviado») no se parte letra por letra. */
+.ev-participants-table .ui-status-pill__label {
+  white-space: nowrap;
+  overflow-wrap: normal;
 }
 
 /* Descarga con aspecto de píldora de éxito, como el diseño. */

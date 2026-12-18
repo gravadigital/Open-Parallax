@@ -21,6 +21,7 @@ export const LocationDisplay: React.FC = () => {
   return (
     <>
       <div data-testid="location">{location.pathname + location.search}</div>
+      <div data-testid="location-hash">{location.hash}</div>
       <div data-testid="location-state">{JSON.stringify(location.state ?? null)}</div>
     </>
   );

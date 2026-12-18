@@ -9,10 +9,8 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
-	"github.com/gravadigital/openparallax/api/internal/domain/attachment"
 	"github.com/gravadigital/openparallax/api/internal/domain/event"
 	"github.com/gravadigital/openparallax/api/internal/domain/participant"
-	"github.com/gravadigital/openparallax/api/internal/domain/vote"
 	"github.com/gravadigital/openparallax/api/internal/logger"
 )
 
@@ -219,245 +217,240 @@ func (r *PostgresEventRepository) UpdateEstimatedEndDate(eventID string, stage e
 	return nil
 }
 
-func (r *PostgresEventRepository) AddParticipant(eventID, userID string) error {
-	r.log.Debug("adding participant to event", "event_id", eventID, "user_id", userID)
+// ErrEventDataNotEditable means the event was no longer in creation or participation when its row
+// was locked, so its data could not be edited (EVE-E9).
+var ErrEventDataNotEditable = errors.New("the event data can only be edited in creation or participation")
 
+// EventDataNotEditableError is ErrEventDataNotEditable with the stage the event was found in once
+// its row was locked, for a caller that answers it.
+type EventDataNotEditableError struct{ Stage event.Stage }
+
+func (e *EventDataNotEditableError) Error() string {
+	return fmt.Sprintf("%s (current: %s)", ErrEventDataNotEditable, e.Stage)
+}
+
+func (e *EventDataNotEditableError) Unwrap() error { return ErrEventDataNotEditable }
+
+// ErrAlreadyRegistered means the account was already registered in the event when its row was
+// locked (INS-E5).
+var ErrAlreadyRegistered = errors.New("the account is already registered in the event")
+
+// RegistrationStageError means the event was no longer in participation when its row was locked
+// for a registration (INS-E2): the author moved it to another stage, opening the voting for
+// example, while the registration was in progress (GAR-25).
+type RegistrationStageError struct{ Stage event.Stage }
+
+func (e *RegistrationStageError) Error() string {
+	return fmt.Sprintf("registration is only allowed in participation (current: %s)", e.Stage)
+}
+
+// ErrEventPausedOnRegistration means the event was paused when its row was locked for a
+// registration (INS-E3, GAR-25).
+var ErrEventPausedOnRegistration = errors.New("the event is paused")
+
+// CapacityReachedError means the event had no free place once its row was locked (INS-E6): Count
+// registered participants for a capacity of Capacity.
+type CapacityReachedError struct{ Count, Capacity int }
+
+func (e *CapacityReachedError) Error() string {
+	return fmt.Sprintf("the event is full (%d registered, capacity %d)", e.Count, e.Capacity)
+}
+
+// CapacityBelowRegisteredError means the new capacity was lower than the Count participants
+// registered once the event row was locked (EVE-E10).
+type CapacityBelowRegisteredError struct{ Count int }
+
+func (e *CapacityBelowRegisteredError) Error() string {
+	return fmt.Sprintf("the capacity cannot be lower than the %d registered participants", e.Count)
+}
+
+// countRegistered counts the participants registered in the event, the author excluded. Called with
+// the event row locked, it sees every registration committed before the lock was granted.
+func countRegistered(tx *gorm.DB, eventID uuid.UUID) (int, error) {
+	var count int
+	err := tx.Raw(`SELECT COUNT(*) FROM event_participants
+		JOIN events ON events.id = event_participants.event_id
+		WHERE event_participants.event_id = ? AND event_participants.user_id <> events.author_id`, eventID).Scan(&count).Error
+	if err != nil {
+		return 0, fmt.Errorf("count registered participants: %w", err)
+	}
+	return count, nil
+}
+
+// RegisterParticipant registers the account in the event as a participant, ordered with every other
+// registration, capacity edit, pause and stage change of the event (GAR-12, GAR-25): it locks the
+// event row, checks again, in the order of INS-03, that the event is in participation
+// (*RegistrationStageError) and not paused (ErrEventPausedOnRegistration), that the account is not
+// registered (ErrAlreadyRegistered) and that there is a free place (*CapacityReachedError), and
+// inserts the registration in the same transaction. Two of those operations on the same event wait
+// for each other, and the second decides with what the first saved. In a private event it also
+// checks there, after the pause and before the previous registration, that the account brings the
+// current invitation code or has its verified email in the list (ErrNoPrivateAccess): a code
+// regenerated or an email removed while it registers stops it (INV-17, GAR-30). Being registered
+// already counts as access, so that case answers ErrAlreadyRegistered next, except for an admin,
+// who reaches the event as an admin and registers only with an invitation (INS-E24).
+func (r *PostgresEventRepository) RegisterParticipant(eventID, userID string, access RegistrationAccess) error {
 	eventUUID, err := uuid.Parse(eventID)
 	if err != nil {
-		r.log.Error("invalid event ID format", "event_id", eventID, "error", err)
 		return errors.New("invalid event ID format")
 	}
-
 	userUUID, err := uuid.Parse(userID)
 	if err != nil {
-		r.log.Error("invalid user ID format", "user_id", userID, "error", err)
 		return errors.New("invalid user ID format")
 	}
 
-	// Verify event exists
-	var evt event.Event
-	if err := r.db.First(&evt, eventUUID).Error; err != nil {
-		r.log.Error("event not found for participant addition", "event_id", eventID, "error", err)
-		return errors.New("event not found")
-	}
-
-	// Verify user exists
-	var user participant.User
-	if err := r.db.First(&user, userUUID).Error; err != nil {
-		r.log.Error("user not found for participant addition", "user_id", userID, "error", err)
-		return errors.New("user not found")
-	}
-
-	// Insert directly into event_participants junction table
-	// Use raw SQL to avoid GORM association issues
-	query := `
-		INSERT INTO event_participants (event_id, user_id, joined_at)
-		VALUES ($1, $2, NOW())
-		ON CONFLICT (event_id, user_id) DO NOTHING
-	`
-
-	if err := r.db.Exec(query, eventUUID, userUUID).Error; err != nil {
-		r.log.Error("failed to add participant to event", "event_id", eventID, "user_id", userID, "error", err)
-		return err
-	}
-
-	r.log.Info("participant added to event successfully", "event_id", eventID, "user_id", userID)
-	return nil
-}
-
-func (r *PostgresEventRepository) RemoveParticipant(eventID, userID string) error {
-	r.log.Debug("removing participant from event", "event_id", eventID, "user_id", userID)
-
-	eventUUID, err := uuid.Parse(eventID)
-	if err != nil {
-		r.log.Error("invalid event ID format", "event_id", eventID, "error", err)
-		return errors.New("invalid event ID format")
-	}
-
-	userUUID, err := uuid.Parse(userID)
-	if err != nil {
-		r.log.Error("invalid user ID format", "user_id", userID, "error", err)
-		return errors.New("invalid user ID format")
-	}
-
-	// Use GORM's association mode to remove participant
-	var evt event.Event
-	if err := r.db.First(&evt, eventUUID).Error; err != nil {
-		r.log.Error("event not found for participant removal", "event_id", eventID, "error", err)
-		return errors.New("event not found")
-	}
-
-	var user participant.User
-	if err := r.db.First(&user, userUUID).Error; err != nil {
-		r.log.Error("user not found for participant removal", "user_id", userID, "error", err)
-		return errors.New("user not found")
-	}
-
-	if err := r.db.Model(&evt).Association("Participants").Delete(&user); err != nil {
-		r.log.Error("failed to remove participant from event", "event_id", eventID, "user_id", userID, "error", err)
-		return err
-	}
-
-	r.log.Info("participant removed from event successfully", "event_id", eventID, "user_id", userID)
-	return nil
-}
-
-func (r *PostgresEventRepository) Update(event *event.Event) error {
-	r.log.Debug("updating event", "event_id", event.ID, "name", event.Name)
-
-	// Validate event before updating
-	if err := event.Validate(); err != nil {
-		r.log.Error("event validation failed", "event_id", event.ID, "error", err)
-		return fmt.Errorf("event validation failed: %w", err)
-	}
-
-	if err := r.db.Save(event).Error; err != nil {
-		r.log.Error("failed to update event", "event_id", event.ID, "error", err)
-		return fmt.Errorf("failed to update event: %w", err)
-	}
-
-	r.log.Info("event updated successfully", "event_id", event.ID, "name", event.Name)
-	return nil
-}
-
-func (r *PostgresEventRepository) Delete(id string) error {
-	r.log.Debug("deleting event", "event_id", id)
-
-	eventID, err := uuid.Parse(id)
-	if err != nil {
-		r.log.Error("invalid event ID format", "event_id", id, "error", err)
-		return errors.New("invalid event ID format")
-	}
-
-	// Start a transaction for safe deletion
-	tx := r.db.Begin()
-	if tx.Error != nil {
-		r.log.Error("failed to start transaction for event deletion", "event_id", id, "error", tx.Error)
-		return fmt.Errorf("failed to start transaction: %w", tx.Error)
-	}
-
-	// Check if event exists
-	var event event.Event
-	if err := tx.First(&event, eventID).Error; err != nil {
-		tx.Rollback()
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			r.log.Warn("attempted to delete non-existent event", "event_id", id)
-			return errors.New("event not found")
+	err = r.db.Transaction(func(tx *gorm.DB) error {
+		stage, err := lockEventStage(tx, eventUUID)
+		if err != nil {
+			return err
 		}
-		r.log.Error("failed to check event existence for deletion", "event_id", id, "error", err)
-		return fmt.Errorf("failed to check event existence: %w", err)
+		if stage != event.StageParticipation {
+			return &RegistrationStageError{Stage: stage}
+		}
+		var paused bool
+		if err := tx.Raw(`SELECT is_paused FROM events WHERE id = ?`, eventUUID).Scan(&paused).Error; err != nil {
+			return fmt.Errorf("read pause: %w", err)
+		}
+		if paused {
+			return ErrEventPausedOnRegistration
+		}
+		var locked event.Event
+		if err := tx.Select("id", "visibility", "invitation_code").First(&locked, "id = ?", eventUUID).Error; err != nil {
+			return fmt.Errorf("read visibility: %w", err)
+		}
+		if locked.IsPrivate() && !locked.InvitationCodeMatches(access.InvitationCode) {
+			own, err := privateAccessIn(tx, eventUUID, userUUID)
+			if err != nil {
+				return err
+			}
+			if !own.Invited && (access.Admin || !own.Registered) {
+				return ErrNoPrivateAccess
+			}
+		}
+		var registered bool
+		if err := tx.Raw(`SELECT EXISTS (SELECT 1 FROM event_participants WHERE event_id = ? AND user_id = ?)`,
+			eventUUID, userUUID).Scan(&registered).Error; err != nil {
+			return fmt.Errorf("check previous registration: %w", err)
+		}
+		if registered {
+			return ErrAlreadyRegistered
+		}
+		var maxParticipants *int
+		if err := tx.Raw(`SELECT max_participants FROM events WHERE id = ?`, eventUUID).Scan(&maxParticipants).Error; err != nil {
+			return fmt.Errorf("read capacity: %w", err)
+		}
+		count, err := countRegistered(tx, eventUUID)
+		if err != nil {
+			return err
+		}
+		if capacity := event.CapacityOf(maxParticipants); count >= capacity {
+			return &CapacityReachedError{Count: count, Capacity: capacity}
+		}
+		return tx.Exec(`INSERT INTO event_participants (event_id, user_id, role, joined_at) VALUES (?, ?, ?, NOW())`,
+			eventUUID, userUUID, event.RoleParticipant.String()).Error
+	})
+	if err != nil {
+		var full *CapacityReachedError
+		var stage *RegistrationStageError
+		if errors.Is(err, ErrAlreadyRegistered) || errors.Is(err, ErrEventPausedOnRegistration) || errors.Is(err, ErrNoPrivateAccess) ||
+			errors.As(err, &full) || errors.As(err, &stage) {
+			r.log.Warn("registration refused under the event lock", "event_id", eventID, "user_id", userID, "reason", err)
+		} else {
+			r.log.Error("failed to register participant", "event_id", eventID, "user_id", userID, "error", err)
+		}
+		return err
 	}
 
-	// Delete related data first (in correct order due to foreign key constraints)
-	// 1. Delete voting results
-	if err := tx.Where("event_id = ?", eventID).Delete(&vote.VotingResults{}).Error; err != nil {
-		tx.Rollback()
-		r.log.Error("failed to delete voting results", "event_id", id, "error", err)
-		return fmt.Errorf("failed to delete voting results: %w", err)
-	}
-
-	// 2. Delete voting configurations
-	if err := tx.Where("event_id = ?", eventID).Delete(&vote.VotingConfiguration{}).Error; err != nil {
-		tx.Rollback()
-		r.log.Error("failed to delete voting configuration", "event_id", id, "error", err)
-		return fmt.Errorf("failed to delete voting configuration: %w", err)
-	}
-
-	// 3. Delete votes
-	if err := tx.Where("event_id = ?", eventID).Delete(&vote.Vote{}).Error; err != nil {
-		tx.Rollback()
-		r.log.Error("failed to delete votes", "event_id", id, "error", err)
-		return fmt.Errorf("failed to delete votes: %w", err)
-	}
-
-	// 4. Delete assignments
-	if err := tx.Where("event_id = ?", eventID).Delete(&vote.Assignment{}).Error; err != nil {
-		tx.Rollback()
-		r.log.Error("failed to delete assignments", "event_id", id, "error", err)
-		return fmt.Errorf("failed to delete assignments: %w", err)
-	}
-
-	// 5. Delete attachments
-	if err := tx.Where("event_id = ?", eventID).Delete(&attachment.Attachment{}).Error; err != nil {
-		tx.Rollback()
-		r.log.Error("failed to delete attachments", "event_id", id, "error", err)
-		return fmt.Errorf("failed to delete attachments: %w", err)
-	}
-
-	// 6. Remove participant associations
-	if err := tx.Model(&event).Association("Participants").Clear(); err != nil {
-		tx.Rollback()
-		r.log.Error("failed to clear participant associations", "event_id", id, "error", err)
-		return fmt.Errorf("failed to clear participant associations: %w", err)
-	}
-
-	// 7. Finally delete the event
-	if err := tx.Delete(&event).Error; err != nil {
-		tx.Rollback()
-		r.log.Error("failed to delete event", "event_id", id, "error", err)
-		return fmt.Errorf("failed to delete event: %w", err)
-	}
-
-	// Commit the transaction
-	if err := tx.Commit().Error; err != nil {
-		r.log.Error("failed to commit event deletion transaction", "event_id", id, "error", err)
-		return fmt.Errorf("failed to commit transaction: %w", err)
-	}
-
-	r.log.Info("event deleted successfully", "event_id", id, "name", event.Name)
+	r.log.Info("participant registered", "event_id", eventID, "user_id", userID)
 	return nil
 }
 
-func (r *PostgresEventRepository) GetAllPaginated(params PaginationParams) (*PaginatedResult, error) {
-	r.log.Debug("retrieving events with pagination", "page", params.Page, "page_size", params.PageSize)
+// EventChanges are the fields an edit of the event writes (EVE-05); a nil field is not written.
+type EventChanges struct {
+	Name            *string
+	Description     *string
+	Organizer       *string
+	MaxParticipants *int
+	CoverColor      *event.CoverColor
+}
 
-	// Set default values
-	if params.Page <= 0 {
-		params.Page = 1
+// EditsEventData reports whether the changes touch a field other than the cover color: only those
+// are subject to the creation/participation rule (EVE-05, EVE-E9).
+func (c EventChanges) EditsEventData() bool {
+	return c.Name != nil || c.Description != nil || c.Organizer != nil || c.MaxParticipants != nil
+}
+
+func (c EventChanges) columns() map[string]interface{} {
+	columns := map[string]interface{}{}
+	if c.Name != nil {
+		columns["name"] = *c.Name
 	}
-	if params.PageSize <= 0 {
-		params.PageSize = 10
+	if c.Description != nil {
+		columns["description"] = *c.Description
 	}
-	if params.PageSize > 100 {
-		params.PageSize = 100 // Maximum page size limit
+	if c.Organizer != nil {
+		columns["organizer"] = *c.Organizer
 	}
-
-	offset := (params.Page - 1) * params.PageSize
-
-	// Get total count
-	var total int64
-	if err := r.db.Model(&event.Event{}).Count(&total).Error; err != nil {
-		r.log.Error("failed to count events", "error", err)
-		return nil, fmt.Errorf("failed to count events: %w", err)
+	if c.MaxParticipants != nil {
+		columns["max_participants"] = *c.MaxParticipants
 	}
-
-	// Get paginated events
-	var events []*event.Event
-	if err := r.db.Offset(offset).Limit(params.PageSize).
-		Order("created_at DESC").
-		Find(&events).Error; err != nil {
-		r.log.Error("failed to retrieve paginated events", "error", err)
-		return nil, fmt.Errorf("failed to retrieve paginated events: %w", err)
+	if c.CoverColor != nil {
+		columns["cover_color"] = string(*c.CoverColor)
 	}
+	return columns
+}
 
-	totalPages := int((total + int64(params.PageSize) - 1) / int64(params.PageSize))
+// UpdateDetails writes only the columns of changes. An edit reads the event before it writes; by
+// writing just its own fields, a cancellation, a pause, a stage change or a new close committed in
+// between is kept (#748). The event row is locked first and its stage checked again, so a stage
+// change cannot slip between the creation/participation check and the write: with changes to the
+// event data and the event out of those stages it writes nothing and returns
+// *EventDataNotEditableError. With a new capacity lower than the participants registered under the
+// lock it writes nothing and returns *CapacityBelowRegisteredError (EVE-E10, GAR-12). It returns
+// the event as stored after the write.
+func (r *PostgresEventRepository) UpdateDetails(eventID string, changes EventChanges) (*event.Event, error) {
+	r.log.Debug("updating event details", "event_id", eventID)
 
-	result := &PaginatedResult{
-		Data:       events,
-		Total:      total,
-		Page:       params.Page,
-		PageSize:   params.PageSize,
-		TotalPages: totalPages,
+	id, err := uuid.Parse(eventID)
+	if err != nil {
+		r.log.Error("invalid event ID format", "event_id", eventID, "error", err)
+		return nil, errors.New("invalid event ID format")
 	}
 
-	r.log.Debug("paginated events retrieved successfully",
-		"page", params.Page,
-		"page_size", params.PageSize,
-		"total", total,
-		"total_pages", totalPages,
-		"returned_count", len(events))
+	var updated event.Event
+	err = r.db.Transaction(func(tx *gorm.DB) error {
+		stage, err := lockEventStage(tx, id)
+		if err != nil {
+			return err
+		}
+		if changes.EditsEventData() && stage != event.StageCreation && stage != event.StageParticipation {
+			return &EventDataNotEditableError{Stage: stage}
+		}
+		// With the row locked, the registrations wait for this edit (GAR-12): the count includes
+		// every registration committed before it.
+		if changes.MaxParticipants != nil {
+			count, err := countRegistered(tx, id)
+			if err != nil {
+				return err
+			}
+			if *changes.MaxParticipants < count {
+				return &CapacityBelowRegisteredError{Count: count}
+			}
+		}
+		if columns := changes.columns(); len(columns) > 0 {
+			if err := tx.Model(&event.Event{}).Where("id = ?", id).Updates(columns).Error; err != nil {
+				return fmt.Errorf("update event details: %w", err)
+			}
+		}
+		return tx.First(&updated, id).Error
+	})
+	if err != nil {
+		r.log.Error("failed to update event details", "event_id", eventID, "error", err)
+		return nil, err
+	}
 
-	return result, nil
+	r.log.Info("event details updated successfully", "event_id", eventID)
+	return &updated, nil
 }
 
 // AddParticipantWithRole adds a participant to an event with a specific role
@@ -506,56 +499,8 @@ func (r *PostgresEventRepository) AddParticipantWithRole(eventID, userID string,
 	return nil
 }
 
-// GetParticipantRole gets the role of a user in a specific event
-func (r *PostgresEventRepository) GetParticipantRole(eventID, userID string) (*event.EventParticipantRole, error) {
-	r.log.Debug("getting participant role", "event_id", eventID, "user_id", userID)
-
-	eventUUID, err := uuid.Parse(eventID)
-	if err != nil {
-		return nil, errors.New("invalid event ID format")
-	}
-
-	userUUID, err := uuid.Parse(userID)
-	if err != nil {
-		return nil, errors.New("invalid user ID format")
-	}
-
-	var roleStr string
-	query := `SELECT role FROM event_participants WHERE event_id = $1 AND user_id = $2`
-
-	if err := r.db.Raw(query, eventUUID, userUUID).Scan(&roleStr).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, errors.New("participant not found in event")
-		}
-		return nil, err
-	}
-
-	role := event.EventParticipantRole(roleStr)
-	return &role, nil
-}
-
-// IsEventCreator checks if a user is the creator of an event
-func (r *PostgresEventRepository) IsEventCreator(eventID, userID string) (bool, error) {
-	role, err := r.GetParticipantRole(eventID, userID)
-	if err != nil {
-		return false, err
-	}
-	return *role == event.RoleCreator, nil
-}
-
-// IsEventParticipant checks if a user is a participant (any role) in an event
-func (r *PostgresEventRepository) IsEventParticipant(eventID, userID string) (bool, error) {
-	_, err := r.GetParticipantRole(eventID, userID)
-	if err != nil {
-		if err.Error() == "participant not found in event" {
-			return false, nil
-		}
-		return false, err
-	}
-	return true, nil
-}
-
-// PauseEvent toggles the is_paused field of an event.
+// PauseEvent toggles the is_paused field of an event under the event row's lock, so it waits for a
+// registration in progress and a registration that comes after it sees the event paused (GAR-25).
 func (r *PostgresEventRepository) PauseEvent(eventID string, paused bool) error {
 	r.log.Debug("toggling event pause", "event_id", eventID, "paused", paused)
 
@@ -565,7 +510,13 @@ func (r *PostgresEventRepository) PauseEvent(eventID string, paused bool) error 
 		return errors.New("invalid event ID format")
 	}
 
-	if err := r.db.Model(&event.Event{}).Where("id = ?", eventUUID).Update("is_paused", paused).Error; err != nil {
+	err = r.db.Transaction(func(tx *gorm.DB) error {
+		if _, err := lockEventStage(tx, eventUUID); err != nil {
+			return err
+		}
+		return tx.Model(&event.Event{}).Where("id = ?", eventUUID).Update("is_paused", paused).Error
+	})
+	if err != nil {
 		r.log.Error("failed to toggle event pause", "event_id", eventID, "error", err)
 		return err
 	}

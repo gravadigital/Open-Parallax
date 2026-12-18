@@ -101,6 +101,23 @@ describe('ResetPasswordPage', () => {
     }
   });
 
+  it('[ACC-E7] a malformed link, which the api refuses as INVALID_PAYLOAD, says the link is not valid', async () => {
+    reset.mockRejectedValue(apiErr(400, 'INVALID_PAYLOAD'));
+    renderWithProviders(page, { route: '/reset-password?token=abc123' });
+    fill('secreto123');
+    expect(await screen.findByRole('heading', { level: 1, name: 'El enlace no es válido o venció' })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('[ACC-E1] INVALID_PAYLOAD with a well-formed link is not taken for an invalid link', async () => {
+    const token = 'ab'.repeat(32);
+    reset.mockRejectedValue(apiErr(400, 'INVALID_PAYLOAD'));
+    renderWithProviders(page, { route: `/reset-password?token=${token}` });
+    fill('secreto123');
+    expect(await screen.findByRole('alert')).toHaveTextContent('No pudimos guardar la contraseña. Inténtalo de nuevo.');
+    expect(newPassword()).toBeInTheDocument();
+  });
+
   it('TS-46: otros errores', async () => {
     reset.mockRejectedValue(apiErr(500, 'DB_ERROR'));
     const view = renderWithProviders(page, { route: '/reset-password?token=abc123' });

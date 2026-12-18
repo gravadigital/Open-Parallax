@@ -110,4 +110,18 @@ describe('MyEventsPage', () => {
     expect(css).not.toMatch(/@media[^{]*max-width/);
     expect(css).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgba\(/);
   });
+
+  it('[EXP-09] the card of a private event in «Mis eventos» is marked «Privado»', async () => {
+    getMyEvents.mockResolvedValue([
+      myEvent({ id: 'o1', name: 'Taller privado', role: 'creator', my_status: null, author_id: 'u-1', visibility: 'private' }),
+      myEvent({ id: 'p1', name: 'Concurso abierto', visibility: 'public' }),
+    ]);
+    renderWithProviders(<MyEventsPage />, { route: '/my-events', auth: signedIn });
+    await settle();
+
+    const org = screen.getByRole('table', { name: 'Organizo · 1' });
+    expect(within(org).getByText('Privado')).toBeInTheDocument();
+    const part = screen.getByRole('table', { name: 'Participo · 1' });
+    expect(within(part).queryByText('Privado')).toBeNull();
+  });
 });

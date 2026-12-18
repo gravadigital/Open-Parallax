@@ -10,6 +10,8 @@ import './EventResults.css';
 export interface EventResultsProps {
   eventId: string;
   currentUserId: string | null;
+  /** The code of the invitation link the event page was opened with (private events, EXP-09). */
+  invitationCode?: string | null;
   onLoaded?: (results: VotingResults) => void;
   /**
    * Gestión (S-016): si los resultados no están calculados, los recalcula una vez
@@ -32,6 +34,7 @@ type State =
 const EventResults: React.FC<EventResultsProps> = ({
   eventId,
   currentUserId,
+  invitationCode,
   onLoaded,
   recalculateIfMissing = false,
 }) => {
@@ -47,7 +50,9 @@ const EventResults: React.FC<EventResultsProps> = ({
     setState({ status: 'loading' });
     const show = (results: VotingResults) => {
       if (cancelled) return;
-      if (!results.adjusted_ranking || results.adjusted_ranking.length === 0) {
+      // An empty list is a published ranking with no proposal in a position the viewer may see
+      // (RES-05): only a missing one means there are no results.
+      if (!results.adjusted_ranking) {
         setState({ status: 'empty' });
         return;
       }
@@ -57,7 +62,7 @@ const EventResults: React.FC<EventResultsProps> = ({
     const fail = () => {
       if (!cancelled) setState({ status: 'error' });
     };
-    DistributedVotingService.getDistributedResults(eventId)
+    DistributedVotingService.getDistributedResults(eventId, invitationCode)
       .then(show)
       .catch((err) => {
         if (cancelled) return;
@@ -83,7 +88,7 @@ const EventResults: React.FC<EventResultsProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [eventId, attempt, recalculateIfMissing]);
+  }, [eventId, invitationCode, attempt, recalculateIfMissing]);
 
   if (state.status === 'loading') {
     return (
@@ -105,8 +110,7 @@ const EventResults: React.FC<EventResultsProps> = ({
     return <p className="vt-event-results__message">{t('errors.RESULTS_NOT_CALCULATED')}</p>;
   }
 
-  const { podium, rest, unevaluated, excluded } = splitResults(state.results.adjusted_ranking);
-  const allEntries = [...podium, ...rest];
+  const { ranked: allEntries, unevaluated, excluded } = splitResults(state.results.adjusted_ranking);
   const own =
     currentUserId !== null
       ? allEntries.find((entry) => entry.participant_id === currentUserId && entry.adjustment_reason)
@@ -136,10 +140,12 @@ const EventResults: React.FC<EventResultsProps> = ({
       <div className="vt-event-results__header">
         <h2 className="vt-event-results__title">{t('results.rankingFinal')}</h2>
         <p className="vt-event-results__stats">
-          {t('results.stats', {
-            participants: state.results.total_participants,
-            evaluations: t('results.evaluations', { count: state.results.total_votes }),
-          })}
+          {state.results.total_votes === undefined
+            ? t('results.statsParticipants', { participants: state.results.total_participants })
+            : t('results.stats', {
+                participants: state.results.total_participants,
+                evaluations: t('results.evaluations', { count: state.results.total_votes }),
+              })}
         </p>
       </div>
       <p className="vt-event-results__note">{t('results.adjustmentNote')}</p>
@@ -153,32 +159,36 @@ const EventResults: React.FC<EventResultsProps> = ({
           {t('results.yourAdjustment.relative')}
         </Callout>
       ) : null}
-      <ol className="vt-event-results__list" aria-label={t('results.rankingFinal')}>
-        {allEntries.map((entry, index) => {
-          const position = index + 1;
-          const isYou = currentUserId !== null && entry.participant_id === currentUserId;
-          return (
-            <li key={entry.attachment_id} className={`vt-event-results__item${isYou ? ' vt-event-results__item--you' : ''}`}>
-              <span className="vt-event-results__position">{position}</span>
-              <span className="vt-event-results__name">
-                {entry.participant_name || '—'}
-                {isYou && (
-                  <StatusPill tone="action" size="sm">
-                    {t('results.you')}
-                  </StatusPill>
-                )}
-                {adjustmentLabel(entry) && (
-                  <span className="vt-event-results__adjustment">
-                    {adjustmentLabel(entry)}
-                    <span className="vt-event-results__adjustment-reason"> · {adjustmentReason(entry)}</span>
-                  </span>
-                )}
-              </span>
-              <span className="vt-event-results__score">{t('common.points', { score: fmt.score(entry.mbc_score) })}</span>
-            </li>
-          );
-        })}
-      </ol>
+      {allEntries.length === 0 ? (
+        <p className="vt-event-results__message">{t('results.noPositions')}</p>
+      ) : (
+        <ol className="vt-event-results__list" aria-label={t('results.rankingFinal')}>
+          {allEntries.map((entry) => {
+            // The place in G′, shared by the proposals that share it (RES-14).
+            const isYou = currentUserId !== null && entry.participant_id === currentUserId;
+            return (
+              <li key={entry.attachment_id} className={`vt-event-results__item${isYou ? ' vt-event-results__item--you' : ''}`}>
+                <span className="vt-event-results__position">{entry.adjusted_rank}</span>
+                <span className="vt-event-results__name">
+                  {entry.participant_name || '—'}
+                  {isYou && (
+                    <StatusPill tone="action" size="sm">
+                      {t('results.you')}
+                    </StatusPill>
+                  )}
+                  {adjustmentLabel(entry) && (
+                    <span className="vt-event-results__adjustment">
+                      {adjustmentLabel(entry)}
+                      <span className="vt-event-results__adjustment-reason"> · {adjustmentReason(entry)}</span>
+                    </span>
+                  )}
+                </span>
+                <span className="vt-event-results__score">{t('common.points', { score: fmt.score(entry.mbc_score) })}</span>
+              </li>
+            );
+          })}
+        </ol>
+      )}
       {unevaluated.length > 0 && (
         <Callout tone="info" title={t('results.unevaluated.title')}>
           <p className="vt-event-results__unevaluated-text">

@@ -6,6 +6,7 @@ import StatusPill from '../../ui/status-pill/StatusPill';
 import ProgressBar from '../../ui/progress-bar/ProgressBar';
 import { useT } from '../../../i18n';
 import { currentDeadline, myStatusLabel, rowAction, stagePill } from '../../../domain/events';
+import { isPrivateEvent } from '../../../domain/invitations';
 import type { EventListItem, MyEvent } from '../../../types';
 import './EventsTable.css';
 
@@ -41,6 +42,13 @@ const EventsTable: React.FC<EventsTableProps> = ({
   const eventCell = (row: Row): React.ReactNode => (
     <div className="ev-events-table__event">
       <span className="ev-events-table__name">{row.name}</span>
+      {isPrivateEvent(row) && (
+        <span className="ev-events-table__private">
+          <StatusPill tone="neutral" size="sm">
+            {t('events.private')}
+          </StatusPill>
+        </span>
+      )}
       {row.description && <span className="ev-events-table__desc">{row.description}</span>}
     </div>
   );

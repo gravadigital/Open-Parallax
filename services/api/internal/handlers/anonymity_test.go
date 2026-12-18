@@ -126,7 +126,7 @@ func TestDownloadAttachment_PrivilegedUsersGetOriginalName(t *testing.T) {
 		want string
 	}{
 		"owner":     {sc.p[1].ID, participant.RoleParticipant, sc.a[1], "juan-perez.png"},
-		"organizer": {sc.e.AuthorID, participant.RoleOrganizer, sc.a[2], "notas.docx"},
+		"organizer": {sc.e.AuthorID, participant.RoleParticipant, sc.a[2], "notas.docx"},
 		"admin":     {uuid.New(), participant.RoleAdmin, sc.a[2], "notas.docx"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -185,9 +185,9 @@ func TestGetEventAttachments_FiltersByRole(t *testing.T) {
 	}{
 		"participant with proposal":    {sc.p[0].ID, participant.RoleParticipant, 1},
 		"participant without proposal": {sc.p[3].ID, participant.RoleParticipant, 0},
-		"event author":                 {sc.e.AuthorID, participant.RoleOrganizer, 3},
+		"event author":                 {sc.e.AuthorID, participant.RoleParticipant, 3},
 		"admin":                        {stranger, participant.RoleAdmin, 3},
-		"global organizer, not author": {stranger, participant.RoleOrganizer, 0},
+		"organizer session, not author": {stranger, legacyOrganizer, 0},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := listAttachments(h, sc.e.ID, tc.user, tc.role)
@@ -219,16 +219,14 @@ func TestGetEventAttachments_RequiresUserInContext(t *testing.T) {
 	assert.Equal(t, "UNAUTHORIZED", resp["code"])
 }
 
-func TestGetEventAttachments_UnknownEventReturnsEmptyList(t *testing.T) {
+func TestGetEventAttachments_UnknownEventIsNotFound(t *testing.T) {
 	s := newTestHandlerSet()
 	h, _ := attachmentHandlerOver(s)
 
 	w := listAttachments(h, uuid.New(), uuid.New(), participant.RoleParticipant)
 
-	require.Equal(t, http.StatusOK, w.Code)
-	resp := jsonBody(t, w)
-	assert.Equal(t, float64(0), resp["count"])
-	assert.Empty(t, resp["data"])
+	require.Equal(t, http.StatusNotFound, w.Code)
+	assert.Equal(t, "EVENT_NOT_FOUND", jsonBody(t, w)["code"])
 }
 
 // TestAnonymity_EvaluatorNeverSeesAuthorship walks the three endpoints an evaluator uses and

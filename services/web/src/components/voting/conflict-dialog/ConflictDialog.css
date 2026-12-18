@@ -1,0 +1,59 @@
+/* Declarar un conflicto de interés: explicación, motivo con dos opciones y conflictos restantes. */
+.vt-cfd-text,
+.vt-cfd-remaining {
+  margin: 0 0 var(--ref-space-md);
+  font: var(--type-body);
+  color: var(--text-secondary);
+}
+
+.vt-cfd-remaining {
+  font: var(--type-caption);
+}
+
+.vt-cfd-reasons {
+  display: grid;
+  gap: var(--ref-space-sm);
+  min-width: 0;
+  margin: 0 0 var(--ref-space-md);
+  padding: 0;
+  border: 0;
+}
+
+.vt-cfd-legend {
+  margin-bottom: var(--ref-space-xs);
+  font: var(--type-ui);
+  color: var(--text-primary);
+}
+
+.vt-cfd-option {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--ref-space-sm);
+  cursor: pointer;
+}
+
+.vt-cfd-option input {
+  margin: 3px 0 0;
+  accent-color: var(--border-focus);
+}
+
+.vt-cfd-option input:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.vt-cfd-option__copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.vt-cfd-option__title {
+  font: var(--type-ui);
+  color: var(--text-primary);
+}
+
+.vt-cfd-option__help {
+  font: var(--type-caption);
+  color: var(--text-secondary);
+}

@@ -3,7 +3,6 @@ package postgres
 import (
 	"errors"
 	"fmt"
-	"math"
 
 	"github.com/charmbracelet/log"
 	"github.com/google/uuid"
@@ -56,29 +55,6 @@ func (r *PostgresVotingConfigurationRepository) Create(config *vote.VotingConfig
 
 	r.log.Info("voting configuration created successfully", "config_id", config.ID, "event_id", config.EventID)
 	return nil
-}
-
-func (r *PostgresVotingConfigurationRepository) GetByID(id string) (*vote.VotingConfiguration, error) {
-	r.log.Debug("retrieving voting configuration by ID", "config_id", id)
-
-	configID, err := uuid.Parse(id)
-	if err != nil {
-		r.log.Error("invalid configuration ID format", "config_id", id, "error", err)
-		return nil, errors.New("invalid configuration ID format")
-	}
-
-	var config vote.VotingConfiguration
-	if err := r.db.Preload("Event").First(&config, configID).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			r.log.Debug("voting configuration not found", "config_id", id)
-			return nil, errors.New("voting configuration not found")
-		}
-		r.log.Error("failed to retrieve voting configuration", "config_id", id, "error", err)
-		return nil, fmt.Errorf("failed to retrieve voting configuration: %w", err)
-	}
-
-	r.log.Debug("voting configuration retrieved successfully", "config_id", id, "event_id", config.EventID)
-	return &config, nil
 }
 
 func (r *PostgresVotingConfigurationRepository) GetByEventID(eventID string) (*vote.VotingConfiguration, error) {
@@ -230,131 +206,4 @@ func (r *PostgresVotingConfigurationRepository) ValidateConfiguration(config *vo
 
 	r.log.Debug("voting configuration validation successful", "config_id", config.ID)
 	return nil
-}
-
-// GetConfigurationSummary returns a summary of the configuration with calculated metrics
-func (r *PostgresVotingConfigurationRepository) GetConfigurationSummary(eventID string) (map[string]interface{}, error) {
-	r.log.Debug("getting configuration summary", "event_id", eventID)
-
-	config, err := r.GetByEventID(eventID)
-	if err != nil {
-		return nil, err
-	}
-
-	summary := map[string]interface{}{
-		"id":                        config.ID.String(),
-		"event_id":                  config.EventID.String(),
-		"attachments_per_evaluator": config.AttachmentsPerEvaluator,
-		"quality_good_threshold":    config.QualityGoodThreshold,
-		"quality_bad_threshold":     config.QualityBadThreshold,
-		"adjustment_magnitude":      config.AdjustmentMagnitude,
-		"min_evaluations_per_file":  config.MinEvaluationsPerFile,
-		"created_at":                config.CreatedAt,
-		"updated_at":                config.UpdatedAt,
-	}
-
-	// Calculate additional metrics if possible
-	var participantCount, attachmentCount int64
-
-	// Count participants
-	if err := r.db.Table("event_participants").Where("event_id = ?", config.EventID).Count(&participantCount).Error; err == nil {
-		summary["total_participants"] = participantCount
-	}
-
-	// Count attachments
-	if err := r.db.Table("attachments").Where("event_id = ?", config.EventID).Count(&attachmentCount).Error; err == nil {
-		summary["total_attachments"] = attachmentCount
-	}
-
-	// Calculate metrics if we have the data
-	if participantCount > 0 && attachmentCount > 0 {
-		maxPossibleEvaluations := int64(config.AttachmentsPerEvaluator) * participantCount
-		minRequiredEvaluations := int64(config.MinEvaluationsPerFile) * attachmentCount
-
-		summary["max_possible_evaluations"] = maxPossibleEvaluations
-		summary["min_required_evaluations"] = minRequiredEvaluations
-		summary["feasible"] = maxPossibleEvaluations >= minRequiredEvaluations
-
-		if attachmentCount > 0 {
-			summary["avg_evaluations_per_attachment"] = float64(maxPossibleEvaluations) / float64(attachmentCount)
-		}
-	}
-
-	r.log.Debug("configuration summary retrieved successfully", "event_id", eventID, "config_id", config.ID)
-	return summary, nil
-}
-
-// IsConfigurationOptimal checks if the configuration follows mathematical best practices
-func (r *PostgresVotingConfigurationRepository) IsConfigurationOptimal(eventID string) (bool, []string, error) {
-	r.log.Debug("checking configuration optimality", "event_id", eventID)
-
-	config, err := r.GetByEventID(eventID)
-	if err != nil {
-		return false, nil, err
-	}
-
-	var warnings []string
-	optimal := true
-
-	// Count attachments for mathematical validation
-	var attachmentCount int64
-	if err := r.db.Table("attachments").Where("event_id = ?", config.EventID).Count(&attachmentCount).Error; err != nil {
-		r.log.Warn("failed to count attachments for optimization check", "event_id", eventID, "error", err)
-		warnings = append(warnings, "Could not verify attachment count for optimization checks")
-	} else if attachmentCount > 0 {
-		// Check mathematical recommendations
-		// m ≥ 2*log₂(k) for convergence
-		recommendedM := int(math.Ceil(2 * math.Log2(float64(attachmentCount))))
-
-		if config.AttachmentsPerEvaluator < recommendedM {
-			optimal = false
-			warnings = append(warnings, fmt.Sprintf("Attachments per evaluator (%d) is below recommended minimum (%d) for optimal convergence",
-				config.AttachmentsPerEvaluator, recommendedM))
-		}
-	}
-
-	// Check quality thresholds
-	if config.QualityGoodThreshold-config.QualityBadThreshold < 0.2 {
-		optimal = false
-		warnings = append(warnings, "Quality threshold gap is too small (< 0.2), may affect result stability")
-	}
-
-	if config.QualityGoodThreshold < 0.6 {
-		warnings = append(warnings, "Quality good threshold is relatively low, consider increasing for better results")
-	}
-
-	if config.MinEvaluationsPerFile < 3 {
-		optimal = false
-		warnings = append(warnings, "Minimum evaluations per file is below recommended minimum (3)")
-	}
-
-	r.log.Debug("configuration optimality check completed", "event_id", eventID, "optimal", optimal, "warnings_count", len(warnings))
-	return optimal, warnings, nil
-}
-
-// GetConfigurationHistory returns configuration changes over time (if audit logging is implemented)
-func (r *PostgresVotingConfigurationRepository) GetConfigurationHistory(eventID string) ([]map[string]interface{}, error) {
-	r.log.Debug("getting configuration history", "event_id", eventID)
-
-	// For now, just return the current configuration
-	// In the future, this could be extended with audit logging
-	config, err := r.GetByEventID(eventID)
-	if err != nil {
-		return nil, err
-	}
-
-	history := []map[string]interface{}{
-		{
-			"timestamp":                 config.UpdatedAt,
-			"action":                    "current",
-			"attachments_per_evaluator": config.AttachmentsPerEvaluator,
-			"quality_good_threshold":    config.QualityGoodThreshold,
-			"quality_bad_threshold":     config.QualityBadThreshold,
-			"adjustment_magnitude":      config.AdjustmentMagnitude,
-			"min_evaluations_per_file":  config.MinEvaluationsPerFile,
-		},
-	}
-
-	r.log.Debug("configuration history retrieved", "event_id", eventID, "entries", len(history))
-	return history, nil
 }

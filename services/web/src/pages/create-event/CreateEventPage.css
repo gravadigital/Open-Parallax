@@ -252,6 +252,73 @@
   font: var(--type-caption);
   color: var(--text-secondary);
 }
+/* Visibilidad (EVE-02): dos opciones como tarjetas; una columna en mobile, dos desde 768px. */
+.cev-visibility {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ref-space-sm);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.cev-visibility__legend {
+  padding: 0;
+  margin-bottom: var(--ref-space-sm);
+  font: var(--type-ui);
+  color: var(--text-primary);
+}
+.cev-visibility__options {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--ref-space-sm);
+}
+.cev-visibility__option {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--ref-space-ms);
+  min-width: 0;
+  padding: var(--ref-space-md);
+  border: 1.5px solid var(--border-strong);
+  border-radius: var(--radius-field);
+  background: var(--card-bg);
+  cursor: pointer;
+}
+.cev-visibility__option--selected {
+  border-color: var(--border-focus);
+  background: var(--bg-action-subtle);
+}
+.cev-visibility__option:focus-within {
+  box-shadow: var(--focus-ring);
+}
+.cev-visibility__input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 2px 0 0;
+  accent-color: var(--bg-action-primary);
+}
+.cev-visibility__text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ref-space-xs);
+  min-width: 0;
+}
+.cev-visibility__name {
+  font: var(--type-ui);
+  color: var(--text-primary);
+}
+.cev-visibility__help,
+.cev-visibility__fixed {
+  margin: 0;
+  font: var(--type-caption);
+  color: var(--text-secondary);
+}
+@media (min-width: 768px) {
+  .cev-visibility__options {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 .cev-aside__title {
   margin: 0;
   font: var(--type-ui);

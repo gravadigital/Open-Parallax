@@ -24,7 +24,7 @@ as CI has them. The end-to-end tests run Playwright in its Docker image.
 | `make lint` · `make typecheck` · `make fmt` | Static checks and formatting |
 | `make check` | `lint` + `typecheck` + `test`: what must pass before closing any work. CI runs its fast part (lint, typecheck, unit, integration) |
 | `make migrate` | Apply the migrations (the api also applies them when it starts) |
-| `make test-e2e` | Brings the product up with `docker-compose.test.yml` (fake Google, seeded admin and organizer) and runs the end-to-end tests |
+| `make test-e2e` | Brings the product up with `docker-compose.test.yml` (fake Google, seeded admin) and runs the end-to-end tests |
 
 `S={service}` limits any command to one service: `make test S=api`.
 

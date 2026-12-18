@@ -73,6 +73,18 @@ describe('EventsListPage', () => {
     expect(screen.queryByText('Cómo participar')).toBeNull();
   });
 
+  it('[EXP-05] the pending items of the user include their private events; the table only the public list', async () => {
+    getMyEvents.mockResolvedValue([
+      myEvent({ id: 'e-7', name: 'Concurso privado', visibility: 'private', my_status: st({ has_attachment: false }) }),
+    ]);
+    renderWithProviders(<EventsListPage />, { route: '/events', auth: signedIn });
+    await settle();
+    expect(screen.getByRole('heading', { level: 2, name: 'Tus pendientes · 1' })).toBeInTheDocument();
+    expect(screen.getAllByText('Concurso privado').length).toBeGreaterThan(0);
+    expect(listEvents).toHaveBeenCalledWith({ page: 1, limit: 10 });
+    expect(screen.queryByRole('row', { name: /Concurso privado/ })).toBeNull();
+  });
+
   it('TS-35: tope de pendientes', async () => {
     const up = (id: string, d: string) => myEvent({ id, name: id, participation_estimated_end_date: d });
     getMyEvents.mockResolvedValue([

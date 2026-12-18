@@ -13,6 +13,7 @@ import (
 	"github.com/gravadigital/openparallax/api/internal/domain/event"
 	"github.com/gravadigital/openparallax/api/internal/domain/participant"
 	"github.com/gravadigital/openparallax/api/internal/middleware/auth"
+	"github.com/gravadigital/openparallax/api/internal/storage/postgres"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -64,7 +65,7 @@ func TestGetAllEvents_NeverListsCreationEvenForItsAuthor(t *testing.T) {
 		}
 	}
 
-	w := performAs(t, http.MethodGet, s.handler.GetAllEvents, nil, "limit=100", nil, draftAuthor, participant.RoleOrganizer)
+	w := performAs(t, http.MethodGet, s.handler.GetAllEvents, nil, "limit=100", nil, draftAuthor, participant.RoleParticipant)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	assert.NotContains(t, listNames(t, w), "Borrador Uno")
 }
@@ -125,7 +126,7 @@ func TestGetAllEvents_BlankQueryDoesNotFilter(t *testing.T) {
 
 func TestGetAllEvents_ParticipantsCountPerItem(t *testing.T) {
 	s := newTestEventHandlerSet()
-	e := seedEvent(s, "Con inscriptos", "org", event.StageParticipation)
+	e := seedEvent(s, "Con inscritos", "org", event.StageParticipation)
 	setEventParticipantCount(s, e.ID.String(), 12)
 
 	w := performRequest(t, http.MethodGet, s.handler.GetAllEvents, nil, "stage=participation", nil)
@@ -160,7 +161,7 @@ type updateFixture struct {
 
 func newUpdateFixture(stage event.Stage, registered int) updateFixture {
 	s := newTestEventHandlerSet()
-	author := participant.NewOrganizer("Ana", "Author", "author@example.com")
+	author := participant.NewParticipant("Ana", "Author", "author@example.com")
 	s.userRepo.addUser(author)
 	e := event.NewEvent("Semana de la Ciencia", "Observación guiada de cielo profundo.", author.ID, time.Now(), time.Now().AddDate(0, 0, 5), "Astro Club")
 	e.Stage = stage
@@ -173,7 +174,7 @@ func newUpdateFixture(stage event.Stage, registered int) updateFixture {
 
 func (f updateFixture) patch(t *testing.T, body interface{}) *httptest.ResponseRecorder {
 	t.Helper()
-	return performAs(t, http.MethodPatch, f.s.handler.UpdateEvent, eventParams(f.evt), "", body, f.author.ID, participant.RoleOrganizer)
+	return performAs(t, http.MethodPatch, f.s.handler.UpdateEvent, eventParams(f.evt), "", body, f.author.ID, participant.RoleParticipant)
 }
 
 func TestUpdateEvent_Success(t *testing.T) {
@@ -230,6 +231,22 @@ func TestUpdateEvent_MaxParticipantsAgainstRegistered(t *testing.T) {
 	w = f.patch(t, map[string]interface{}{"max_participants": 12})
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	assert.Equal(t, float64(12), jsonBody(t, w)["data"].(map[string]interface{})["max_participants"])
+}
+
+func TestUpdateEvent_CapacityBelowTheRegisteredFoundUnderTheLock(t *testing.T) {
+	t.Run("[EVE-E10][GAR-12] a registration counted only under the event lock answers 400 MAX_PARTICIPANTS_BELOW_REGISTERED with that count", func(t *testing.T) {
+		f := newUpdateFixture(event.StageParticipation, 2)
+		f.s.eventRepo.detailsErr = &postgres.CapacityBelowRegisteredError{Count: 3}
+
+		w := f.patch(t, map[string]interface{}{"max_participants": 2})
+
+		require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+		resp := jsonBody(t, w)
+		assert.Equal(t, "MAX_PARTICIPANTS_BELOW_REGISTERED", resp["code"])
+		assert.Equal(t, "max_participants cannot be lower than the registered participants", resp["error"])
+		assert.Equal(t, float64(3), resp["current_count"])
+		assert.Empty(t, f.s.eventRepo.updated)
+	})
 }
 
 func TestUpdateEvent_RejectsVotingAndResults(t *testing.T) {

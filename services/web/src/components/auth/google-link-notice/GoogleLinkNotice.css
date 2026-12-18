@@ -1,0 +1,6 @@
+.ly-google-link-notice {
+  width: 100%;
+  max-width: calc(1200px + var(--layout-page-gutter) + var(--layout-page-gutter));
+  margin: 0 auto;
+  padding: var(--ref-space-sm) var(--layout-page-gutter) 0;
+}

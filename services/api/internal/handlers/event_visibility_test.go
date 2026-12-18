@@ -17,6 +17,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// legacyOrganizer is the global role organizer that sessions issued before #642 still carry
+// until they expire: it grants nothing beyond a participant's (DEC-21).
+const legacyOrganizer = participant.Role("organizer")
+
 // performAs is performRequest with the identity JWT middleware would leave in the
 // context. A zero userID means anonymous.
 func performAs(t *testing.T, method string, handlerFunc gin.HandlerFunc, params gin.Params, query string, body interface{}, userID uuid.UUID, role participant.Role) *httptest.ResponseRecorder {
@@ -82,7 +86,7 @@ func TestEventVisibleTo(t *testing.T) {
 	}{
 		{"creation anonymous", draft, uuid.Nil, "", false},
 		{"creation other user", draft, uuid.New(), participant.RoleParticipant, false},
-		{"creation author", draft, authorID, participant.RoleOrganizer, true},
+		{"creation author", draft, authorID, participant.RoleParticipant, true},
 		{"creation admin", draft, uuid.New(), participant.RoleAdmin, true},
 		{"participation anonymous", public, uuid.Nil, "", true},
 		{"participation other user", public, uuid.New(), participant.RoleParticipant, true},
@@ -111,7 +115,7 @@ func TestGetEvent_HiddenInCreation(t *testing.T) {
 	w = performAs(t, http.MethodGet, s.handler.GetEvent, eventParams(draft), "", nil, uuid.New(), participant.RoleParticipant)
 	assertEventNotFound(t, w)
 
-	w = performAs(t, http.MethodGet, s.handler.GetEvent, eventParams(draft), "", nil, authorID, participant.RoleOrganizer)
+	w = performAs(t, http.MethodGet, s.handler.GetEvent, eventParams(draft), "", nil, authorID, participant.RoleParticipant)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	data := jsonBody(t, w)["data"].(map[string]interface{})
 	assert.Equal(t, "creation", data["stage"])
@@ -150,7 +154,7 @@ func TestGetShareableEventInfo_HiddenInCreation(t *testing.T) {
 
 	assertEventNotFound(t, performAs(t, http.MethodGet, s.handler.GetShareableEventInfo, eventParams(draft), "", nil, uuid.Nil, ""))
 
-	w := performAs(t, http.MethodGet, s.handler.GetShareableEventInfo, eventParams(draft), "", nil, authorID, participant.RoleOrganizer)
+	w := performAs(t, http.MethodGet, s.handler.GetShareableEventInfo, eventParams(draft), "", nil, authorID, participant.RoleParticipant)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	assert.Equal(t, "Borrador Andes", jsonBody(t, w)["data"].(map[string]interface{})["title"])
 }
@@ -163,7 +167,7 @@ func TestGetEventParticipants_HiddenInCreation(t *testing.T) {
 
 	assertEventNotFound(t, performAs(t, http.MethodGet, s.handler.GetEventParticipants, eventParams(draft), "", nil, uuid.New(), participant.RoleParticipant))
 
-	w := performAs(t, http.MethodGet, s.handler.GetEventParticipants, eventParams(draft), "", nil, authorID, participant.RoleOrganizer)
+	w := performAs(t, http.MethodGet, s.handler.GetEventParticipants, eventParams(draft), "", nil, authorID, participant.RoleParticipant)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	resp := jsonBody(t, w)
 	assert.Equal(t, float64(0), resp["count"])
@@ -175,12 +179,11 @@ func TestRegisterParticipant_HiddenInCreationDoesNotRevealStage(t *testing.T) {
 	draft := newDraftEvent(uuid.New())
 	s.eventRepo.addEvent(draft)
 
-	body := map[string]interface{}{"participant_name": "Luz Pérez", "participant_email": "luz@example.com"}
-	w := performAs(t, http.MethodPost, s.handler.RegisterParticipant, eventParams(draft), "", body, uuid.Nil, "")
+	luz := verifiedParticipant(s.userRepo, "Luz Pérez", "luz@example.com")
+	w := performAs(t, http.MethodPost, s.handler.RegisterParticipant, eventParams(draft), "", nil, luz.ID, participant.RoleParticipant)
 
 	assertEventNotFound(t, w)
-	_, err := s.userRepo.GetByEmail("luz@example.com")
-	assert.Error(t, err, "no user may be created for a hidden event")
+	assert.Empty(t, s.eventRepo.addedParticipants(draft.ID.String()), "nobody is registered in a hidden event")
 }
 
 func TestGetEventAttachments_HiddenInCreation(t *testing.T) {
@@ -191,16 +194,7 @@ func TestGetEventAttachments_HiddenInCreation(t *testing.T) {
 
 	assertEventNotFound(t, performAs(t, http.MethodGet, s.handler.GetEventAttachments, eventParams(draft), "", nil, uuid.New(), participant.RoleParticipant))
 
-	w := performAs(t, http.MethodGet, s.handler.GetEventAttachments, eventParams(draft), "", nil, authorID, participant.RoleOrganizer)
-	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-	assert.JSONEq(t, `{"data":[],"count":0}`, w.Body.String())
-}
-
-func TestGetEventAttachments_UnknownEventStillReturnsEmptyList(t *testing.T) {
-	s := newTestAttachmentHandlerSet()
-	missing := &event.Event{ID: uuid.New()}
-
-	w := performAs(t, http.MethodGet, s.handler.GetEventAttachments, eventParams(missing), "", nil, uuid.New(), participant.RoleParticipant)
+	w := performAs(t, http.MethodGet, s.handler.GetEventAttachments, eventParams(draft), "", nil, authorID, participant.RoleParticipant)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	assert.JSONEq(t, `{"data":[],"count":0}`, w.Body.String())
 }
@@ -251,7 +245,7 @@ func TestPublicEventsRoute_InvalidTokenIsAnonymousNeverUnauthorized(t *testing.T
 	// A bad token is not an identity, even if it claims to be the author.
 	assertEventNotFound(t, get(draft.ID, "Bearer not-a-jwt"))
 
-	token, err := auth.GenerateToken(authorID, "ana@example.com", participant.RoleOrganizer)
+	token, err := auth.GenerateToken(authorID, "ana@example.com", participant.RoleParticipant)
 	require.NoError(t, err)
 	w = get(draft.ID, "Bearer "+token)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())

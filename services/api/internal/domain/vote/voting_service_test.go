@@ -20,7 +20,7 @@ func defaultConfig(eventID uuid.UUID, m int) *VotingConfiguration {
 		AdjustmentMagnitude:     3,
 		MinEvaluationsPerFile:   1,
 		NonEvaluatorSanction:    SanctionExclusion,
-		NonEvaluatorPenalty:     DefaultNonEvaluatorPenalty,
+		NonEvaluatorPenalty:     10,
 	}
 }
 
@@ -46,7 +46,7 @@ func TestGenerateAssignments_ValidConfiguration(t *testing.T) {
 		attachmentRepo.add(eventID, &fakeAttachment{id: attachments[i], participantID: p, originalName: "photo.jpg"})
 	}
 
-	config := defaultConfig(eventID, 2) // recommendedM for k=4 with 60% flexibility should allow m=2
+	config := defaultConfig(eventID, 3) // with k=4, m goes from min(3, k-1) = 3 to 3
 	config.MinEvaluationsPerFile = 1
 
 	assignments, err := vs.GenerateAssignments(eventID, participants, attachments, config)
@@ -80,7 +80,7 @@ func TestGenerateAssignments_NeverExceedsMEvenWithHighMinEvaluationsPerFile(t *t
 		attachmentRepo.add(eventID, &fakeAttachment{id: attachments[i], participantID: participants[i]})
 	}
 
-	config := defaultConfig(eventID, 2)
+	config := defaultConfig(eventID, 3)
 	config.MinEvaluationsPerFile = n
 
 	for attempt := 0; attempt < 50; attempt++ {
@@ -112,34 +112,36 @@ func ownersSetup(t *testing.T, k int) (*VotingService, uuid.UUID, []uuid.UUID, [
 
 // Audit finding C4: every proposal must get exactly m reviews, not "between 4 and 29".
 func TestGenerateAssignments_IsRegular(t *testing.T) {
-	for _, k := range []int{3, 4, 5, 10, 20, 100} {
-		_, maxM, recommended := VotingBounds(k)
-		for _, m := range []int{recommended, maxM} {
-			vs, eventID, participants, attachments, owner := ownersSetup(t, k)
-			for run := 0; run < 20; run++ {
-				assignments, err := vs.GenerateAssignments(eventID, participants, attachments, defaultConfig(eventID, m))
-				require.NoError(t, err, "k=%d m=%d", k, m)
-				require.Len(t, assignments, k)
+	t.Run("[VOT-05] at opening every evaluator has m proposals and every proposal m evaluators, never its author", func(t *testing.T) {
+		for _, k := range []int{3, 4, 5, 10, 20, 100} {
+			_, maxM, recommended := VotingBounds(k)
+			for _, m := range []int{recommended, maxM} {
+				vs, eventID, participants, attachments, owner := ownersSetup(t, k)
+				for run := 0; run < 20; run++ {
+					assignments, err := vs.GenerateAssignments(eventID, participants, attachments, defaultConfig(eventID, m))
+					require.NoError(t, err, "k=%d m=%d", k, m)
+					require.Len(t, assignments, k)
 
-				received := make(map[uuid.UUID]int, k)
-				for i, a := range assignments {
-					require.Equal(t, participants[i], a.ParticipantID, "assignments keep the order of the evaluators")
-					ids := a.GetAttachmentUUIDs()
-					require.Len(t, ids, m, "k=%d m=%d: each evaluator reviews exactly m", k, m)
-					seen := map[uuid.UUID]bool{}
-					for _, id := range ids {
-						require.NotEqual(t, a.ParticipantID, owner[id], "k=%d m=%d: own proposal assigned", k, m)
-						require.False(t, seen[id], "k=%d m=%d: proposal repeated in one assignment", k, m)
-						seen[id] = true
-						received[id]++
+					received := make(map[uuid.UUID]int, k)
+					for i, a := range assignments {
+						require.Equal(t, participants[i], a.ParticipantID, "assignments keep the order of the evaluators")
+						ids := a.GetAttachmentUUIDs()
+						require.Len(t, ids, m, "k=%d m=%d: each evaluator reviews exactly m", k, m)
+						seen := map[uuid.UUID]bool{}
+						for _, id := range ids {
+							require.NotEqual(t, a.ParticipantID, owner[id], "k=%d m=%d: own proposal assigned", k, m)
+							require.False(t, seen[id], "k=%d m=%d: proposal repeated in one assignment", k, m)
+							seen[id] = true
+							received[id]++
+						}
 					}
-				}
-				for _, id := range attachments {
-					require.Equal(t, m, received[id], "k=%d m=%d: each proposal is reviewed exactly m times", k, m)
+					for _, id := range attachments {
+						require.Equal(t, m, received[id], "k=%d m=%d: each proposal is reviewed exactly m times", k, m)
+					}
 				}
 			}
 		}
-	}
+	})
 }
 
 // The circle is only the starting point: the switches must leave assignments that differ
@@ -173,11 +175,11 @@ func TestGenerateAssignments_IsRandomized(t *testing.T) {
 func TestGenerateAssignments_RejectsEvaluatorsThatAreNotTheOwners(t *testing.T) {
 	vs, eventID, participants, attachments, _ := ownersSetup(t, 4)
 
-	_, err := vs.GenerateAssignments(eventID, participants[:3], attachments, defaultConfig(eventID, 2))
+	_, err := vs.GenerateAssignments(eventID, participants[:3], attachments, defaultConfig(eventID, 3))
 	assert.ErrorContains(t, err, "one evaluator per proposal")
 
 	stranger := append([]uuid.UUID{uuid.New()}, participants[1:]...)
-	_, err = vs.GenerateAssignments(eventID, stranger, attachments, defaultConfig(eventID, 2))
+	_, err = vs.GenerateAssignments(eventID, stranger, attachments, defaultConfig(eventID, 3))
 	assert.ErrorContains(t, err, "not among the evaluators")
 }
 
@@ -209,11 +211,11 @@ func TestGenerateAssignments_RejectsMExceedingConflictOfInterestBound(t *testing
 	assert.Contains(t, err.Error(), "cannot exceed")
 }
 
-func TestGenerateAssignments_RejectsMBelowRecommendedMinimum(t *testing.T) {
+func TestGenerateAssignments_RejectsMBelowMinimum(t *testing.T) {
 	vs, _, attachmentRepo, _ := newTestService()
 	eventID := uuid.New()
 
-	// Large k so the recommended minimum m (2*log2(k)) is meaningfully > 1.
+	// With 64 proposals m starts at min(3, k-1) = 3.
 	const k = 64
 	participants := make([]uuid.UUID, k)
 	attachments := make([]uuid.UUID, k)
@@ -223,11 +225,15 @@ func TestGenerateAssignments_RejectsMBelowRecommendedMinimum(t *testing.T) {
 		attachmentRepo.add(eventID, &fakeAttachment{id: attachments[i], participantID: participants[i]})
 	}
 
-	config := defaultConfig(eventID, 1)
+	config := defaultConfig(eventID, 2)
 
 	_, err := vs.GenerateAssignments(eventID, participants, attachments, config)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "recommended minimum")
+	require.Error(t, err, "[VOT-04] m=2 is below the minimum")
+	assert.Contains(t, err.Error(), "minimum attachments per evaluator is 3")
+
+	config.AttachmentsPerEvaluator = 3
+	_, err = vs.GenerateAssignments(eventID, participants, attachments, config)
+	assert.NoError(t, err, "[VOT-04] m=3, below the recommended 8, is accepted")
 }
 
 func TestGenerateAssignments_NoParticipantEvaluatesOwnAttachment(t *testing.T) {
@@ -276,14 +282,28 @@ func TestCalculateModifiedBordaCount_MTooSmall(t *testing.T) {
 	assert.Contains(t, err.Error(), "at least 2")
 }
 
-func TestCalculateModifiedBordaCount_NoVotes(t *testing.T) {
-	vs, _, _, _ := newTestService()
-	eventID := uuid.New()
-	config := defaultConfig(eventID, 2)
+func TestCalculateModifiedBordaCount_RefusesWithoutCompletedRankings(t *testing.T) {
+	t.Run("[RES-E6][DEC-12] with no votes at all there is no completed ranking", func(t *testing.T) {
+		vs, _, _, _ := newTestService()
+		eventID := uuid.New()
 
-	_, err := vs.CalculateModifiedBordaCount(eventID, config)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "no votes found")
+		_, err := vs.CalculateModifiedBordaCount(eventID, defaultConfig(eventID, 2))
+		require.ErrorIs(t, err, ErrNoCompletedRankings)
+	})
+
+	t.Run("[RES-E6][DEC-12] partial votes alone are not a completed ranking", func(t *testing.T) {
+		vs, voteRepo, eventID, participants, attachments, config := setupThreeWayVoting(t)
+		voteRepo.votes = append(voteRepo.votes, &Vote{
+			ID: uuid.New(), EventID: eventID, VoterID: participants[0],
+			AttachmentID: attachments[1], RankPosition: 1,
+		})
+		for i, p := range participants {
+			addAssignment(voteRepo, eventID, p, []uuid.UUID{attachments[(i+1)%3], attachments[(i+2)%3]}, false)
+		}
+
+		_, err := vs.CalculateModifiedBordaCount(eventID, config)
+		require.ErrorIs(t, err, ErrNoCompletedRankings)
+	})
 }
 
 func TestCalculateModifiedBordaCount_NoAttachments(t *testing.T) {
@@ -291,8 +311,10 @@ func TestCalculateModifiedBordaCount_NoAttachments(t *testing.T) {
 	eventID := uuid.New()
 	config := defaultConfig(eventID, 2)
 
+	voter := uuid.New()
+	addAssignment(voteRepo, eventID, voter, []uuid.UUID{uuid.New(), uuid.New()}, true)
 	voteRepo.votes = append(voteRepo.votes, &Vote{
-		ID: uuid.New(), EventID: eventID, VoterID: uuid.New(),
+		ID: uuid.New(), EventID: eventID, VoterID: voter,
 		AttachmentID: uuid.New(), RankPosition: 1,
 	})
 
@@ -372,7 +394,9 @@ func TestCalculateModifiedBordaCount_UnanimousRankingProducesExpectedOrder(t *te
 	assert.Equal(t, 3, results.TotalParticipants, "quality map should include all assignments, completed or not")
 }
 
-func TestCalculateModifiedBordaCount_TieBreaksByID(t *testing.T) {
+// Each of the three ranks her two in the opposite order to the other vote they got, so without her
+// own votes each one deviates completely (Q = 0) and everyone is a bad evaluator.
+func TestCalculateModifiedBordaCount_TiesShareThePlace(t *testing.T) {
 	vs, voteRepo, eventID, participants, attachments, config := setupThreeWayVoting(t)
 
 	votes := []*Vote{
@@ -397,11 +421,30 @@ func TestCalculateModifiedBordaCount_TieBreaksByID(t *testing.T) {
 	// attachments[0]: ranks {1,2} -> mbcSum = (2-1)+(2-2) = 1 -> score 0.5, voteCount 2
 	// attachments[1]: ranks {2,1} -> mbcSum = (2-2)+(2-1) = 1 -> score 0.5, voteCount 2
 	// attachments[2]: ranks {1,2} -> mbcSum = (2-1)+(2-2) = 1 -> score 0.5, voteCount 2
-	// All three tie on score and vote count, so order must fall back to attachment ID string ordering.
-	assert.InDelta(t, results.GlobalRanking[0].MBCScore, results.GlobalRanking[1].MBCScore, 1e-9)
-	assert.InDelta(t, results.GlobalRanking[1].MBCScore, results.GlobalRanking[2].MBCScore, 1e-9)
-	assert.True(t, results.GlobalRanking[0].AttachmentID.String() < results.GlobalRanking[1].AttachmentID.String())
-	assert.True(t, results.GlobalRanking[1].AttachmentID.String() < results.GlobalRanking[2].AttachmentID.String())
+	t.Run("[RES-02][DEC-43] proposals with the same score share the place in G, listed by identifier", func(t *testing.T) {
+		for i, r := range results.GlobalRanking {
+			assert.InDelta(t, 0.5, r.MBCScore, 1e-9)
+			assert.Equal(t, 1, r.GlobalRank, "all three share the 1st place")
+			if i > 0 {
+				assert.Less(t, results.GlobalRanking[i-1].AttachmentID.String(), r.AttachmentID.String())
+			}
+		}
+	})
+	t.Run("[RES-02][DEC-45] when every evaluator is bad, every proposal keeps the votes it has", func(t *testing.T) {
+		for _, p := range participants {
+			assert.InDelta(t, 0.0, results.ParticipantQualities[p.String()], 1e-9)
+		}
+		for _, r := range results.GlobalRanking {
+			assert.Equal(t, 2, r.VoteCount)
+		}
+		assert.Equal(t, 6, results.TotalVotes)
+	})
+	t.Run("[RES-04][DEC-43] proposals that share their place in G and move the same share it in G′", func(t *testing.T) {
+		for _, r := range results.AdjustedRanking {
+			assert.Equal(t, -config.AdjustmentMagnitude, r.Adjustment)
+			assert.Equal(t, 1, r.AdjustedRank)
+		}
+	})
 }
 
 // Four participants, m=2. participants[3] never votes, so attachments[0] gets a single
@@ -448,9 +491,9 @@ func TestCalculateModifiedBordaCount_ScoreDoesNotDependOnVoteCount(t *testing.T)
 	assert.InDelta(t, 1.0, byID[attachments[0]].MBCScore, 1e-9)
 	assert.InDelta(t, 1.0, byID[attachments[1]].MBCScore, 1e-9)
 
-	// The tie between them is broken by ID, not by who got more votes.
-	top := results.GlobalRanking[:2]
-	assert.True(t, top[0].AttachmentID.String() < top[1].AttachmentID.String())
+	// [RES-02][DEC-43] Who got more votes does not break the tie: they share the 1st place.
+	assert.Equal(t, 1, byID[attachments[0]].GlobalRank)
+	assert.Equal(t, 1, byID[attachments[1]].GlobalRank)
 }
 
 func TestCalculateModifiedBordaCount_AttachmentWithNoVotesHasNoPosition(t *testing.T) {
@@ -556,8 +599,104 @@ func TestCalculateModifiedBordaCount_NonEvaluatorHasNoQuality(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.NotContains(t, results.ParticipantQualities, participants[2].String())
-	assert.Contains(t, results.ParticipantQualities, participants[0].String())
 	assert.Equal(t, 3, results.TotalParticipants)
+}
+
+// In setupOneNonEvaluator, without her own votes each evaluator has only one proposal anybody else
+// voted on: attachments[1] was voted only by participants[0] and attachments[0] only by
+// participants[1] (the non-evaluator's vote is discarded). One proposal is nothing to compare.
+func TestCalculateModifiedBordaCount_EvaluatorWithNothingToCompareHasNoQuality(t *testing.T) {
+	t.Run("[RES-03][RES-04][DEC-44] with fewer than two proposals voted by someone else she has no Q and her proposal does not move", func(t *testing.T) {
+		vs, eventID, participants, attachments, config := setupOneNonEvaluator(t)
+		config.NonEvaluatorSanction = SanctionPenalty
+
+		results, err := vs.CalculateModifiedBordaCount(eventID, config)
+		require.NoError(t, err)
+
+		assert.Empty(t, results.ParticipantQualities)
+		adjusted := byAttachment(results.AdjustedRanking)
+		for i := range 2 {
+			assert.Zero(t, adjusted[attachments[i]].Adjustment, "the proposal of %s does not move", participants[i])
+			assert.Empty(t, adjusted[attachments[i]].AdjustmentReason)
+		}
+	})
+
+	t.Run("[RES-03][DEC-44] a proposal nobody else voted on does not count, and the rest are compared among themselves", func(t *testing.T) {
+		// m = 3: the evaluator ranks X, Y, Z; nobody else voted on X; without her, Z is above Y.
+		// Measured on Y and Z only (m' = 2, ⌊4/2⌋ = 2): she put Y over Z, deviation 1 + 1 = 2, Q = 0.
+		evaluator := uuid.New()
+		x, y, z := uuid.New(), uuid.New(), uuid.New()
+		a := NewAssignment(uuid.New(), evaluator, []uuid.UUID{x, y, z})
+		a.MarkCompleted()
+		ballot := []*Vote{
+			{VoterID: evaluator, AttachmentID: x, RankPosition: 1},
+			{VoterID: evaluator, AttachmentID: y, RankPosition: 2},
+			{VoterID: evaluator, AttachmentID: z, RankPosition: 3},
+		}
+		consensus := map[uuid.UUID]tally{
+			x: tally{}.add(ballot[0], 3),
+			y: tally{}.add(ballot[1], 3).add(&Vote{RankPosition: 3}, 3),
+			z: tally{}.add(ballot[2], 3).add(&Vote{RankPosition: 1}, 3),
+		}
+		q, ok := evaluatorQuality(a, ballot, consensus)
+		require.True(t, ok)
+		assert.InDelta(t, 0.0, q, 1e-12)
+	})
+}
+
+// Whatever the event, a proposal counts in G the votes of the evaluators who are not bad, and only
+// a proposal whose votes all come from bad evaluators keeps them (DEC-45).
+func TestCalculateModifiedBordaCount_GWithoutTheBadEvaluators(t *testing.T) {
+	t.Run("[RES-02][DEC-45] G counts only the votes of evaluators above the bad threshold, unless they are all a proposal has", func(t *testing.T) {
+		checked, kept := 0, 0
+		for seed := int64(1); seed <= 40; seed++ {
+			rng := rand.New(rand.NewSource(seed))
+			k, m := 6+rng.Intn(10), 3
+			ev := newSimEvent(rng, k, m)
+			behaviors := make([]simBehavior, k)
+			for e := range behaviors {
+				behaviors[e] = []simBehavior{simHonest, simHonest, simRandom, simReverse}[rng.Intn(4)]
+			}
+			cfg := simConfig(t, k, m, SanctionPenalty)
+			results := ev.run(t, behaviors, cfg)
+
+			bad := map[int]bool{}
+			for e := range k {
+				q, ok := results.ParticipantQualities[ev.owners[e].String()]
+				bad[e] = ok && q <= cfg.QualityBadThreshold
+			}
+			global := byAttachment(results.GlobalRanking)
+			for j, attachment := range ev.attachments {
+				var all, good []int // positions of the votes it received
+				for e := range k {
+					for i, r := range ev.reviews[e] {
+						if r == j {
+							pos := ev.ranking(e, behaviors[e])[i]
+							all = append(all, pos)
+							if !bad[e] {
+								good = append(good, pos)
+							}
+						}
+					}
+				}
+				counted := good
+				if len(good) == 0 {
+					counted = all
+					kept++
+				}
+				points := 0
+				for _, pos := range counted {
+					points += m - pos
+				}
+				r := global[attachment]
+				require.Equal(t, len(counted), r.VoteCount, "seed %d proposal %d", seed, j)
+				require.InDelta(t, float64(points)/float64(len(counted)*(m-1)), r.MBCScore, 1e-12, "seed %d proposal %d", seed, j)
+				checked++
+			}
+		}
+		t.Logf("%d proposals checked, %d kept the votes of bad evaluators because they had no other", checked, kept)
+		require.Positive(t, kept, "the seeds must exercise a proposal voted only by bad evaluators")
+	})
 }
 
 func TestCalculateModifiedBordaCount_ExclusionRemovesNonEvaluatorFromAdjustedRanking(t *testing.T) {
@@ -656,42 +795,46 @@ func TestMaxRankDeviation(t *testing.T) {
 	}
 }
 
-func TestCalculateParticipantQualities_SpansZeroToOne(t *testing.T) {
-	// Global order a0 > a1 > a2; one evaluator per way of ranking that same subset.
+func TestEvaluatorQuality_SpansZeroToOne(t *testing.T) {
+	// Consensus without her votes a0 > a1 > a2; one evaluator per way of ranking that subset.
 	cases := []struct {
 		name  string
-		ranks [3]int // positions given to a0, a1, a2
+		ranks []int // positions given to a0, a1, a2
 		want  float64
 	}{
-		{"same order as the consensus", [3]int{1, 2, 3}, 1.0},
-		{"one adjacent swap", [3]int{2, 1, 3}, 0.5},
-		{"exact reverse", [3]int{3, 2, 1}, 0.0},
+		{"same order as the consensus", []int{1, 2, 3}, 1.0},
+		{"one adjacent swap", []int{2, 1, 3}, 0.5},
+		{"exact reverse", []int{3, 2, 1}, 0.0},
 	}
 
 	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			vs, voteRepo, _, _ := newTestService()
-			eventID := uuid.New()
+		t.Run("[RES-03] "+tc.name, func(t *testing.T) {
 			attachments := []uuid.UUID{uuid.New(), uuid.New(), uuid.New()}
-			global := make([]AttachmentResult, 3)
-			for i, a := range attachments {
-				global[i] = AttachmentResult{AttachmentID: a, GlobalRank: i + 1}
-			}
-
-			evaluator := uuid.New()
-			for i, a := range attachments {
-				voteRepo.votes = append(voteRepo.votes, &Vote{
-					ID: uuid.New(), EventID: eventID, VoterID: evaluator,
-					AttachmentID: a, RankPosition: tc.ranks[i],
-				})
-			}
-			addAssignment(voteRepo, eventID, evaluator, attachments, true)
-
-			qualities, err := vs.calculateParticipantQualities(eventID, voteRepo.assignments, global, 3)
-			require.NoError(t, err)
-			assert.InDelta(t, tc.want, qualities[evaluator.String()], 1e-9)
+			assert.InDelta(t, tc.want, qualityAgainst(t, attachments, tc.ranks), 1e-9)
 		})
 	}
+}
+
+// qualityAgainst measures the Q of an evaluator who gave proposals[i] the position ranks[i],
+// against a consensus that, without her votes, orders the proposals as given (proposals[0]
+// best), each with one other vote.
+func qualityAgainst(t *testing.T, proposals []uuid.UUID, ranks []int) float64 {
+	t.Helper()
+	m := len(proposals)
+	evaluator := uuid.New()
+	a := NewAssignment(uuid.New(), evaluator, proposals)
+	a.MarkCompleted()
+	consensus := make(map[uuid.UUID]tally, m)
+	var ballot []*Vote
+	for i, id := range proposals {
+		v := &Vote{ID: uuid.New(), VoterID: evaluator, AttachmentID: id, RankPosition: ranks[i]}
+		ballot = append(ballot, v)
+		other := &Vote{AttachmentID: id, RankPosition: i + 1}
+		consensus[id] = tally{}.add(other, m).add(v, m)
+	}
+	q, ok := evaluatorQuality(a, ballot, consensus)
+	require.True(t, ok)
+	return q
 }
 
 // ---------------------------------------------------------------------------
@@ -780,9 +923,9 @@ func TestValidateVotingConfiguration_ThresholdsOutOfRange(t *testing.T) {
 
 func TestValidateVotingConfiguration_InsufficientTotalEvaluations(t *testing.T) {
 	vs, _, _, _ := newTestService()
-	// k=10, n=3: maxPossibleM=9, recommendedM=ceil(2*log2(10))=7, capped to
-	// ceil(9*0.6)=6 since k<=10. m=6 satisfies both bounds.
+	// k=10: m goes from 3 to 9, so m=6 is within the bounds.
 	config := defaultConfig(uuid.New(), 6)
+	config.AdjustmentMagnitude = 1
 	config.MinEvaluationsPerFile = 10
 	// n*m = 3*6 = 18, need k*MinEvaluationsPerFile = 10*10 = 100
 	err := vs.ValidateVotingConfiguration(config, 10, 3)
@@ -792,10 +935,31 @@ func TestValidateVotingConfiguration_InsufficientTotalEvaluations(t *testing.T) 
 
 func TestValidateVotingConfiguration_ValidConfigPasses(t *testing.T) {
 	vs, _, _, _ := newTestService()
-	config := defaultConfig(uuid.New(), 2)
+	config := defaultConfig(uuid.New(), 3)
 	config.MinEvaluationsPerFile = 1
+	config.AdjustmentMagnitude = 1
 	err := vs.ValidateVotingConfiguration(config, 4, 4)
 	assert.NoError(t, err)
+}
+
+func TestValidateVotingConfiguration_MBelowMinimum(t *testing.T) {
+	vs, _, _, _ := newTestService()
+	config := defaultConfig(uuid.New(), 2)
+	config.AdjustmentMagnitude = 1
+	err := vs.ValidateVotingConfiguration(config, 20, 20)
+	require.Error(t, err, "[VOT-E5] m below min(3, k-1)")
+}
+
+func TestValidateVotingConfiguration_AdjustmentAboveCap(t *testing.T) {
+	vs, _, _, _ := newTestService()
+	config := defaultConfig(uuid.New(), 8)
+	config.AdjustmentMagnitude = 4
+	err := vs.ValidateVotingConfiguration(config, 30, 30)
+	require.Error(t, err, "[VOT-E5] n above max(1, floor(k/10))")
+	assert.ErrorIs(t, err, ErrMathConstraint)
+
+	config.AdjustmentMagnitude = 3
+	assert.NoError(t, vs.ValidateVotingConfiguration(config, 30, 30))
 }
 
 // ---------------------------------------------------------------------------
@@ -1001,12 +1165,29 @@ func TestApplyIncentiveSystem_PenaltyUsesItsOwnMagnitude(t *testing.T) {
 	assert.Equal(t, AdjustmentNonEvaluator, adjusted[4].AdjustmentReason)
 }
 
-func TestAttachmentResult_WithoutEvaluatorDetail(t *testing.T) {
-	r := AttachmentResult{Adjustment: 3, AdjustmentReason: AdjustmentGoodEvaluator, NonEvaluator: true, Excluded: true, AdjustedRank: 2}
-	clean := r.WithoutEvaluatorDetail()
-	assert.Zero(t, clean.Adjustment)
-	assert.Empty(t, clean.AdjustmentReason)
-	assert.False(t, clean.NonEvaluator)
-	assert.True(t, clean.Excluded, "exclusion is public: the proposal is out of the ranking")
-	assert.Equal(t, 2, clean.AdjustedRank)
+func TestApplyIncentiveSystem_SharedPlaces(t *testing.T) {
+	t.Run("[RES-04][DEC-43] proposals that share their place in G share it in G′ when they move the same, and split when they do not", func(t *testing.T) {
+		vs, _, _, _ := newTestService()
+		config := defaultConfig(uuid.New(), 3)
+		config.AdjustmentMagnitude = 1
+
+		// G: 1st, 2nd, 2nd, 4th, 5th, everyone neutral except the 4th, good. Keys: 1, 2, 2, 3 (up), 5.
+		results, qualities := incentiveTable(5)
+		results[2].GlobalRank = 2
+		qualities[results[3].ParticipantID.String()] = 0.9
+		adjusted := vs.applyIncentiveSystem(results, qualities, nil, config)
+		want := []int{1, 2, 2, 4, 5}
+		for i, w := range want {
+			assert.Equal(t, w, positionOf(adjusted, results[i].AttachmentID), "%d in G", i+1)
+		}
+
+		// The same G with the first of the tied pair good: key 1, before the neutral 1st (key 1);
+		// its tied partner stays at key 2. G′: 2nd (shared) 1st, 1st 2nd, the other 2nd 3rd.
+		qualities[results[1].ParticipantID.String()] = 0.9
+		adjusted = vs.applyIncentiveSystem(results, qualities, nil, config)
+		want = []int{2, 1, 3, 4, 5}
+		for i, w := range want {
+			assert.Equal(t, w, positionOf(adjusted, results[i].AttachmentID), "%d in G, one of the pair good", i+1)
+		}
+	})
 }

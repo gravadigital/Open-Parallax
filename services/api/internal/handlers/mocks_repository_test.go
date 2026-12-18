@@ -38,16 +38,22 @@ type mockEventRepository struct {
 	getByIDErr        error
 	updateStageErr    error
 	addParticipantErr error
-	removeErr         error
 	cancelErr         error
 	pauseErr          error
 	stageUpdates      int // calls to UpdateStageWithEstimatedDate
 	updateErr         error
-	updated           []*event.Event // events received by Update
+	updated           []*event.Event // events written by UpdateDetails
 	participantCounts map[string]int // answers CountParticipantsByEventIDs
 	countCalls        [][]string     // arguments of each CountParticipantsByEventIDs call
 	countErr          error
 	listCalls         int // calls to GetByAuthor or GetUserParticipatingEvents
+	// added records the registrations saved by AddParticipantWithRole or RegisterParticipant, per event.
+	added map[string][]string
+	// registerErr is what RegisterParticipant answers instead of registering: the refusals it finds
+	// under the event row's lock (GAR-12) or a failure.
+	registerErr error
+	// detailsErr is what UpdateDetails answers after the stage rule, instead of writing.
+	detailsErr error
 }
 
 func newMockEventRepository() *mockEventRepository {
@@ -85,10 +91,6 @@ func (m *mockEventRepository) GetAll() ([]*event.Event, error) {
 	return out, nil
 }
 
-func (m *mockEventRepository) GetAllPaginated(params postgres.PaginationParams) (*postgres.PaginatedResult, error) {
-	return &postgres.PaginatedResult{}, nil
-}
-
 func (m *mockEventRepository) GetByAuthor(authorID string) ([]*event.Event, error) {
 	m.listCalls++
 	var out []*event.Event
@@ -123,18 +125,39 @@ func (m *mockEventRepository) CountParticipantsByEventIDs(eventIDs []string) (ma
 	return out, nil
 }
 
-func (m *mockEventRepository) Update(e *event.Event) error {
+// UpdateDetails applies changes to the stored event with the same stage rule as the repository.
+func (m *mockEventRepository) UpdateDetails(eventID string, changes postgres.EventChanges) (*event.Event, error) {
 	if m.updateErr != nil {
-		return m.updateErr
+		return nil, m.updateErr
+	}
+	e, ok := m.events[eventID]
+	if !ok {
+		return nil, fmt.Errorf("event not found: %s", eventID)
+	}
+	if changes.EditsEventData() && e.Stage != event.StageCreation && e.Stage != event.StageParticipation {
+		return nil, &postgres.EventDataNotEditableError{Stage: e.Stage}
+	}
+	if m.detailsErr != nil {
+		return nil, m.detailsErr
+	}
+	if changes.Name != nil {
+		e.Name = *changes.Name
+	}
+	if changes.Description != nil {
+		e.Description = *changes.Description
+	}
+	if changes.Organizer != nil {
+		e.Organizer = *changes.Organizer
+	}
+	if changes.MaxParticipants != nil {
+		max := *changes.MaxParticipants
+		e.MaxParticipants = &max
+	}
+	if changes.CoverColor != nil {
+		e.CoverColor = *changes.CoverColor
 	}
 	m.updated = append(m.updated, e)
-	m.events[e.ID.String()] = e
-	return nil
-}
-
-func (m *mockEventRepository) Delete(id string) error {
-	delete(m.events, id)
-	return nil
+	return e, nil
 }
 
 func (m *mockEventRepository) UpdateStage(eventID string, stage event.Stage) error {
@@ -169,37 +192,32 @@ func (m *mockEventRepository) UpdateEstimatedEndDate(eventID string, stage event
 	return nil
 }
 
-func (m *mockEventRepository) AddParticipant(eventID, userID string) error {
-	return m.addParticipantErr
-}
-
 func (m *mockEventRepository) AddParticipantWithRole(eventID, userID string, role event.EventParticipantRole) error {
-	return m.addParticipantErr
-}
-
-func (m *mockEventRepository) RemoveParticipant(eventID, userID string) error {
-	return m.removeErr
-}
-
-func (m *mockEventRepository) GetParticipantRole(eventID, userID string) (*event.EventParticipantRole, error) {
-	return nil, fmt.Errorf("not implemented")
-}
-
-func (m *mockEventRepository) IsEventCreator(eventID, userID string) (bool, error) {
-	e, ok := m.events[eventID]
-	if !ok {
-		return false, fmt.Errorf("event not found")
+	if m.addParticipantErr != nil {
+		return m.addParticipantErr
 	}
-	return e.AuthorID.String() == userID, nil
+	if m.added == nil {
+		m.added = map[string][]string{}
+	}
+	m.added[eventID] = append(m.added[eventID], userID)
+	return nil
 }
 
-func (m *mockEventRepository) IsEventParticipant(eventID, userID string) (bool, error) {
-	for _, e := range m.byParticipant[userID] {
-		if e.ID.String() == eventID {
-			return true, nil
-		}
+// RegisterParticipant records the registration, or answers registerErr.
+func (m *mockEventRepository) RegisterParticipant(eventID, userID string, access postgres.RegistrationAccess) error {
+	if m.registerErr != nil {
+		return m.registerErr
 	}
-	return false, nil
+	if m.added == nil {
+		m.added = map[string][]string{}
+	}
+	m.added[eventID] = append(m.added[eventID], userID)
+	return nil
+}
+
+// addedParticipants lists the users AddParticipantWithRole registered in eventID, in order.
+func (m *mockEventRepository) addedParticipants(eventID string) []string {
+	return m.added[eventID]
 }
 
 func (m *mockEventRepository) CancelEvent(eventID string) error {
@@ -231,9 +249,25 @@ type mockUserRepository struct {
 	byEmail            map[string]*participant.User
 	eventParticipants  map[string][]*participant.UserWithEventRole
 	resetTokenIndex    map[string]*participant.User
+	resetTokenLookups  int // calls to GetByResetTokenHash
 	getParticipantsErr error
 	getByIDErr         error
 	usernameExistsFn   func(username string) (bool, error)
+	createErr          error
+	// linkGoogleIdentityFn replaces LinkGoogleIdentity, to simulate a concurrent link.
+	linkGoogleIdentityFn func(u *participant.User, googleID string) (postgres.GoogleLink, error)
+	// choosePendingNameErr fails every ChoosePendingName with an internal error.
+	choosePendingNameErr error
+	// getByEmailFn replaces GetByEmail (getByEmail is the default), to hold or fail the lookup.
+	getByEmailFn func(email string) (*participant.User, error)
+	// saveResetTokenErr fails every SavePasswordResetToken.
+	saveResetTokenErr error
+	// resetRequestedAt is the moment of the last recovery request that saved a link, per account;
+	// using the link does not clear it (GAR-24).
+	resetRequestedAt map[uuid.UUID]time.Time
+	// beforeClearResetToken runs at the start of ClearPasswordResetToken, to simulate what another
+	// request does between looking the link up and consuming it.
+	beforeClearResetToken func()
 }
 
 func newMockUserRepository() *mockUserRepository {
@@ -242,6 +276,7 @@ func newMockUserRepository() *mockUserRepository {
 		byEmail:           make(map[string]*participant.User),
 		eventParticipants: make(map[string][]*participant.UserWithEventRole),
 		resetTokenIndex:   make(map[string]*participant.User),
+		resetRequestedAt:  make(map[uuid.UUID]time.Time),
 	}
 }
 
@@ -256,8 +291,23 @@ func (m *mockUserRepository) setEventParticipants(eventID string, users []*parti
 
 // Create mimics GORM's BeforeCreate hook (participant.User.BeforeCreate),
 // which assigns a UUID when one hasn't been set. The real handler relies on
-// that hook rather than generating the ID itself.
+// that hook rather than generating the ID itself. Like the real repository, it
+// refuses an email that has an account first (ACC-E15), then a Google identity
+// that has one (ACC-E29); createErr replaces it with an internal failure.
 func (m *mockUserRepository) Create(u *participant.User) error {
+	if m.createErr != nil {
+		return m.createErr
+	}
+	if _, ok := m.byEmail[u.Email]; ok {
+		return postgres.ErrEmailAlreadyExists
+	}
+	if u.GoogleID != nil {
+		for _, other := range m.users {
+			if other.GoogleID != nil && *other.GoogleID == *u.GoogleID {
+				return postgres.ErrGoogleIdentityAlreadyExists
+			}
+		}
+	}
 	if u.ID == uuid.Nil {
 		u.ID = uuid.New()
 	}
@@ -281,10 +331,18 @@ func (m *mockUserRepository) GetByID(id string) (*participant.User, error) {
 // like google_auth_service.go's resolveUser depends on via err.Error()
 // string comparison rather than errors.Is - a mismatched mock message here
 // would silently hide that fragility instead of exercising it.
+// It is postgres.ErrUserNotFound, as the real repository returns.
 func (m *mockUserRepository) GetByEmail(email string) (*participant.User, error) {
+	if m.getByEmailFn != nil {
+		return m.getByEmailFn(email)
+	}
+	return m.getByEmail(email)
+}
+
+func (m *mockUserRepository) getByEmail(email string) (*participant.User, error) {
 	u, ok := m.byEmail[email]
 	if !ok {
-		return nil, errors.New("user not found")
+		return nil, postgres.ErrUserNotFound
 	}
 	return u, nil
 }
@@ -298,25 +356,56 @@ func (m *mockUserRepository) GetByGoogleID(googleID string) (*participant.User, 
 	return nil, fmt.Errorf("user not found")
 }
 
-func (m *mockUserRepository) GetAll() ([]*participant.User, error) {
-	var out []*participant.User
-	for _, u := range m.users {
-		out = append(out, u)
+// LinkGoogleIdentity mirrors the real conditional write: it links and removes the password only
+// when the account has no Google identity yet, and leaves the name to choose when the email was not
+// verified (GAR-18, ACC-16).
+func (m *mockUserRepository) LinkGoogleIdentity(userID uuid.UUID, googleID string, now time.Time) (postgres.GoogleLink, error) {
+	u, ok := m.users[userID.String()]
+	if !ok {
+		return postgres.GoogleLink{}, errors.New("user not found")
 	}
-	return out, nil
+	if m.linkGoogleIdentityFn != nil {
+		return m.linkGoogleIdentityFn(u, googleID)
+	}
+	if u.GoogleID != nil {
+		return postgres.GoogleLink{}, postgres.ErrGoogleIdentityAlreadyLinked
+	}
+	link := postgres.GoogleLink{
+		PasswordRemoved: u.PasswordHash != nil && *u.PasswordHash != "",
+		NamePending:     u.EmailVerifiedAt == nil,
+	}
+	u.GoogleID = &googleID
+	u.PasswordHash = nil
+	if u.EmailVerifiedAt == nil {
+		u.EmailVerifiedAt = &now
+	}
+	u.NamePending = link.NamePending
+	u.LinkRemovedPassword = link.NamePending && link.PasswordRemoved
+	u.SessionsValidFrom = &now
+	return link, nil
 }
 
-func (m *mockUserRepository) GetAllPaginated(params postgres.PaginationParams) (*postgres.PaginatedResult, error) {
-	return &postgres.PaginatedResult{}, nil
-}
-
-func (m *mockUserRepository) Update(u *participant.User) error {
-	m.addUser(u)
-	return nil
-}
-
-func (m *mockUserRepository) Delete(id string) error {
-	delete(m.users, id)
+// ChoosePendingName mirrors the real repository: only an account with its name to choose takes it,
+// and only if no other account has it (ACC-16, ACC-11, ACC-E30).
+func (m *mockUserRepository) ChoosePendingName(userID uuid.UUID, name string) error {
+	if m.choosePendingNameErr != nil {
+		return m.choosePendingNameErr
+	}
+	u, ok := m.users[userID.String()]
+	if !ok {
+		return postgres.ErrUserNotFound
+	}
+	if !u.NamePending {
+		return postgres.ErrNameNotPending
+	}
+	for _, other := range m.users {
+		if other.ID != u.ID && other.Name == name {
+			return postgres.ErrUsernameAlreadyExists
+		}
+	}
+	u.Name = name
+	u.NamePending = false
+	u.LinkRemovedPassword = false
 	return nil
 }
 
@@ -327,10 +416,6 @@ func (m *mockUserRepository) GetEventParticipants(eventID string) ([]*participan
 	return m.eventParticipants[eventID], nil
 }
 
-func (m *mockUserRepository) GetEventParticipantsPaginated(eventID string, params postgres.PaginationParams) (*postgres.PaginatedResult, error) {
-	return &postgres.PaginatedResult{}, nil
-}
-
 func (m *mockUserRepository) UsernameExists(username string) (bool, error) {
 	if m.usernameExistsFn != nil {
 		return m.usernameExistsFn(username)
@@ -338,32 +423,126 @@ func (m *mockUserRepository) UsernameExists(username string) (bool, error) {
 	return false, nil
 }
 
-func (m *mockUserRepository) GetByResetToken(token string) (*participant.User, error) {
-	u, ok := m.resetTokenIndex[token]
+// GetByResetTokenHash mirrors the real repository: the index is keyed by the hash of the token,
+// never by the token (GAR-22).
+func (m *mockUserRepository) GetByResetTokenHash(tokenHash string) (*participant.User, error) {
+	m.resetTokenLookups++
+	u, ok := m.resetTokenIndex[tokenHash]
 	if !ok {
-		return nil, fmt.Errorf("no user with reset token: %s", token)
+		return nil, fmt.Errorf("no user with reset token hash: %s", tokenHash)
 	}
 	return u, nil
 }
 
-func (m *mockUserRepository) SavePasswordResetToken(u *participant.User) error {
-	m.addUser(u)
-	if u.PasswordResetToken != nil {
-		m.resetTokenIndex[*u.PasswordResetToken] = u
+// SavePasswordResetToken mirrors the real repository: the link replaces the account's previous one
+// unless the account already saved the link of a later request, used or not (GAR-24); the previous
+// token stops finding the account.
+func (m *mockUserRepository) SavePasswordResetToken(userID uuid.UUID, tokenHash string, requestedAt, expiresAt time.Time) (bool, error) {
+	if m.saveResetTokenErr != nil {
+		return false, m.saveResetTokenErr
 	}
-	return nil
+	u, ok := m.users[userID.String()]
+	if !ok {
+		return false, nil
+	}
+	if last, ok := m.resetRequestedAt[userID]; ok && !last.Before(requestedAt) {
+		return false, nil
+	}
+	m.resetRequestedAt[userID] = requestedAt
+	for hash, indexed := range m.resetTokenIndex {
+		if indexed == u {
+			delete(m.resetTokenIndex, hash)
+		}
+	}
+	u.PasswordResetTokenHash = &tokenHash
+	u.PasswordResetExpiresAt = &expiresAt
+	m.resetTokenIndex[tokenHash] = u
+	return true, nil
 }
 
 // ClearPasswordResetToken mirrors the real repository: despite the name, it
 // also persists whatever PasswordHash is currently set on the user (that's
 // how a password reset is actually saved - see
-// PostgresUserRepository.ClearPasswordResetToken).
-func (m *mockUserRepository) ClearPasswordResetToken(u *participant.User) error {
-	if u.PasswordResetToken != nil {
-		delete(m.resetTokenIndex, *u.PasswordResetToken)
+// PostgresUserRepository.ClearPasswordResetToken). It consumes the link only if
+// the account still has the one with tokenHash (ACC-E7, GAR-24).
+func (m *mockUserRepository) ClearPasswordResetToken(u *participant.User, tokenHash string, now time.Time) error {
+	if m.beforeClearResetToken != nil {
+		m.beforeClearResetToken()
 	}
+	if indexed, ok := m.resetTokenIndex[tokenHash]; !ok || indexed.ID != u.ID {
+		return postgres.ErrResetTokenInvalid
+	}
+	// The link is consumed whatever the struct says now: the handler clears it before saving.
+	for hash, indexed := range m.resetTokenIndex {
+		if indexed == u {
+			delete(m.resetTokenIndex, hash)
+		}
+	}
+	if u.EmailVerifiedAt == nil {
+		u.EmailVerifiedAt = &now
+	}
+	u.SessionsValidFrom = &now
 	m.addUser(u)
 	return nil
+}
+
+// CreateWithEmailVerification mirrors the real transaction: the account stays only if send
+// succeeds (GAR-21).
+func (m *mockUserRepository) CreateWithEmailVerification(u *participant.User, v *postgres.EmailVerification, send func() error) error {
+	if _, ok := m.byEmail[u.Email]; ok {
+		return postgres.ErrEmailAlreadyExists
+	}
+	if v != nil {
+		if err := send(); err != nil {
+			return fmt.Errorf("%w: %v", postgres.ErrEmailSend, err)
+		}
+		u.EmailVerificationTokenHash, u.EmailVerificationExpiresAt, u.EmailVerificationSentAt = &v.TokenHash, &v.ExpiresAt, &v.SentAt
+	}
+	return m.Create(u)
+}
+
+func (m *mockUserRepository) VerifyEmail(tokenHash string, now time.Time) (uuid.UUID, error) {
+	for _, u := range m.users {
+		if u.EmailVerificationTokenHash != nil && *u.EmailVerificationTokenHash == tokenHash {
+			if !u.EmailVerificationExpiresAt.After(now) {
+				return uuid.Nil, postgres.ErrVerificationTokenExpired
+			}
+			if u.EmailVerifiedAt == nil {
+				u.EmailVerifiedAt = &now
+			}
+			u.EmailVerificationTokenHash, u.EmailVerificationExpiresAt = nil, nil
+			return u.ID, nil
+		}
+	}
+	return uuid.Nil, postgres.ErrVerificationTokenInvalid
+}
+
+func (m *mockUserRepository) RenewEmailVerification(userID uuid.UUID, v postgres.EmailVerification, interval time.Duration, send func() error) error {
+	u, ok := m.users[userID.String()]
+	if !ok {
+		return postgres.ErrUserNotFound
+	}
+	if u.IsEmailVerified() {
+		return postgres.ErrEmailAlreadyVerified
+	}
+	if u.EmailVerificationSentAt != nil {
+		if next := u.EmailVerificationSentAt.Add(interval); v.SentAt.Before(next) {
+			return &postgres.VerificationTooSoonError{RetryAfter: next.Sub(v.SentAt)}
+		}
+	}
+	if err := send(); err != nil {
+		return fmt.Errorf("%w: %v", postgres.ErrEmailSend, err)
+	}
+	u.EmailVerificationTokenHash, u.EmailVerificationExpiresAt, u.EmailVerificationSentAt = &v.TokenHash, &v.ExpiresAt, &v.SentAt
+	return nil
+}
+
+func (m *mockUserRepository) SessionsValidFrom(userID uuid.UUID) (*time.Time, bool, error) {
+	u, ok := m.users[userID.String()]
+	if !ok {
+		return nil, false, nil
+	}
+	return u.SessionsValidFrom, true, nil
 }
 
 // ---------------------------------------------------------------------------
@@ -373,10 +552,15 @@ func (m *mockUserRepository) ClearPasswordResetToken(u *participant.User) error 
 type mockAttachmentRepository struct {
 	batchCalls    []batchCall // calls to GetByParticipantAndEventIDs
 	batchErr      error
+	batchErrAfter int // batchErr applies only after this many successful batch lookups
 	attachments   map[string]*attachment.Attachment
 	byEvent       map[string][]*attachment.Attachment
 	getByEventErr error
+	getByIDErr    error
 	createErr     error
+	// lookupSeesNothing hides saved proposals from GetByParticipantAndEventIDs, as when two uploads
+	// race past the Go check; Create still enforces one per participant and event, like the database.
+	lookupSeesNothing bool
 }
 
 func newMockAttachmentRepository() *mockAttachmentRepository {
@@ -395,11 +579,20 @@ func (m *mockAttachmentRepository) Create(a *attachment.Attachment) error {
 	if m.createErr != nil {
 		return m.createErr
 	}
+	for _, other := range m.attachments {
+		if other.EventID == a.EventID && other.ParticipantID == a.ParticipantID {
+			m.lookupSeesNothing = false // the race is over: the other upload is committed
+			return fmt.Errorf("create attachment: %w", postgres.ErrDuplicateAttachment)
+		}
+	}
 	m.addAttachment(a)
 	return nil
 }
 
 func (m *mockAttachmentRepository) GetByID(id string) (*attachment.Attachment, error) {
+	if m.getByIDErr != nil {
+		return nil, m.getByIDErr
+	}
 	a, ok := m.attachments[id]
 	if !ok {
 		return nil, fmt.Errorf("attachment not found: %s", id)
@@ -414,10 +607,6 @@ func (m *mockAttachmentRepository) GetByEventID(eventID string) ([]*attachment.A
 	return m.byEvent[eventID], nil
 }
 
-func (m *mockAttachmentRepository) GetByEventIDPaginated(eventID string, params postgres.PaginationParams) (*postgres.PaginatedResult, error) {
-	return &postgres.PaginatedResult{}, nil
-}
-
 // batchCall records the arguments of a batch lookup.
 type batchCall struct {
 	participantID string
@@ -426,8 +615,11 @@ type batchCall struct {
 
 func (m *mockAttachmentRepository) GetByParticipantAndEventIDs(participantID string, eventIDs []string) ([]*attachment.Attachment, error) {
 	m.batchCalls = append(m.batchCalls, batchCall{participantID, eventIDs})
-	if m.batchErr != nil {
+	if m.batchErr != nil && len(m.batchCalls) > m.batchErrAfter {
 		return nil, m.batchErr
+	}
+	if m.lookupSeesNothing {
+		return nil, nil
 	}
 	wanted := make(map[string]bool, len(eventIDs))
 	for _, id := range eventIDs {
@@ -442,34 +634,8 @@ func (m *mockAttachmentRepository) GetByParticipantAndEventIDs(participantID str
 	return out, nil
 }
 
-func (m *mockAttachmentRepository) GetByParticipantID(participantID string) ([]*attachment.Attachment, error) {
-	var out []*attachment.Attachment
-	for _, a := range m.attachments {
-		if a.ParticipantID.String() == participantID {
-			out = append(out, a)
-		}
-	}
-	return out, nil
-}
-
-func (m *mockAttachmentRepository) Update(a *attachment.Attachment) error {
-	m.addAttachment(a)
-	return nil
-}
-
-func (m *mockAttachmentRepository) UpdatePartial(id string, updates map[string]interface{}) error {
-	return nil
-}
-
 func (m *mockAttachmentRepository) Delete(id string) error {
 	delete(m.attachments, id)
-	return nil
-}
-
-func (m *mockAttachmentRepository) UpdateVoteCount(id string, count int) error {
-	if a, ok := m.attachments[id]; ok {
-		a.VoteCount = count
-	}
 	return nil
 }
 
@@ -489,6 +655,50 @@ type mockVoteRepository struct {
 	replaceCalls           []replaceVotesCall
 	batchCalls             []batchCall // calls to GetAssignmentsByParticipantAndEventIDs
 	batchErr               error
+	conflicts              []*vote.ConflictDeclaration
+	conflictsErr           error
+	declareOutcome         *postgres.ConflictOutcome
+	declareErr             error
+	declareCalls           []declareCall
+}
+
+type declareCall struct {
+	eventID, participantID, attachmentID uuid.UUID
+	reason                               string
+}
+
+func (m *mockVoteRepository) DeclareConflict(eventID, participantID, attachmentID uuid.UUID, reason string) (*postgres.ConflictOutcome, error) {
+	m.declareCalls = append(m.declareCalls, declareCall{eventID, participantID, attachmentID, reason})
+	if m.declareErr != nil {
+		return nil, m.declareErr
+	}
+	return m.declareOutcome, nil
+}
+
+func (m *mockVoteRepository) GetConflictsByEventID(eventID string) ([]*vote.ConflictDeclaration, error) {
+	if m.conflictsErr != nil {
+		return nil, m.conflictsErr
+	}
+	var out []*vote.ConflictDeclaration
+	for _, c := range m.conflicts {
+		if c.EventID.String() == eventID {
+			out = append(out, c)
+		}
+	}
+	return out, nil
+}
+
+func (m *mockVoteRepository) CountConflictsByAssignment(assignmentID uuid.UUID) (int, error) {
+	if m.conflictsErr != nil {
+		return 0, m.conflictsErr
+	}
+	n := 0
+	for _, c := range m.conflicts {
+		if c.AssignmentID == assignmentID {
+			n++
+		}
+	}
+	return n, nil
 }
 
 type replaceVotesCall struct {
@@ -529,63 +739,6 @@ func (m *mockVoteRepository) GetByEventID(eventID string) ([]*vote.Vote, error) 
 	return out, nil
 }
 
-func (m *mockVoteRepository) GetByEventIDPaginated(eventID string, params postgres.PaginationParams) (*postgres.PaginatedResult, error) {
-	return &postgres.PaginatedResult{}, nil
-}
-
-func (m *mockVoteRepository) GetByVoterID(voterID string) ([]*vote.Vote, error) {
-	var out []*vote.Vote
-	for _, v := range m.votes {
-		if v.VoterID.String() == voterID {
-			out = append(out, v)
-		}
-	}
-	return out, nil
-}
-
-func (m *mockVoteRepository) GetByVoterIDPaginated(voterID string, params postgres.PaginationParams) (*postgres.PaginatedResult, error) {
-	return &postgres.PaginatedResult{}, nil
-}
-
-func (m *mockVoteRepository) GetByAttachmentID(attachmentID string) ([]*vote.Vote, error) {
-	var out []*vote.Vote
-	for _, v := range m.votes {
-		if v.AttachmentID.String() == attachmentID {
-			out = append(out, v)
-		}
-	}
-	return out, nil
-}
-
-func (m *mockVoteRepository) Update(v *vote.Vote) error {
-	for i, existing := range m.votes {
-		if existing.ID == v.ID {
-			m.votes[i] = v
-			return nil
-		}
-	}
-	return fmt.Errorf("vote not found")
-}
-
-func (m *mockVoteRepository) Delete(id string) error {
-	for i, v := range m.votes {
-		if v.ID.String() == id {
-			m.votes = append(m.votes[:i], m.votes[i+1:]...)
-			return nil
-		}
-	}
-	return nil
-}
-
-func (m *mockVoteRepository) HasVoted(eventID, voterID string) (bool, error) {
-	for _, v := range m.votes {
-		if v.EventID.String() == eventID && v.VoterID.String() == voterID {
-			return true, nil
-		}
-	}
-	return false, nil
-}
-
 func (m *mockVoteRepository) CreateAssignment(a *vote.Assignment) error {
 	if m.createAssignmentErr != nil {
 		return m.createAssignmentErr
@@ -605,10 +758,6 @@ func (m *mockVoteRepository) GetAssignmentsByEventID(eventID string) ([]*vote.As
 		}
 	}
 	return out, nil
-}
-
-func (m *mockVoteRepository) GetAssignmentsByEventIDPaginated(eventID string, params postgres.PaginationParams) (*postgres.PaginatedResult, error) {
-	return &postgres.PaginatedResult{}, nil
 }
 
 func (m *mockVoteRepository) GetAssignmentByParticipant(eventID, participantID string) (*vote.Assignment, error) {
@@ -688,11 +837,6 @@ func (m *mockVoteRepository) UpdateAssignment(a *vote.Assignment) error {
 	return nil
 }
 
-func (m *mockVoteRepository) DeleteAssignment(id string) error {
-	delete(m.assignments, id)
-	return nil
-}
-
 // ---------------------------------------------------------------------------
 // mockVotingConfigurationRepository
 // ---------------------------------------------------------------------------
@@ -715,15 +859,6 @@ func (m *mockVotingConfigurationRepository) Create(config *vote.VotingConfigurat
 	}
 	m.byEvent[config.EventID.String()] = config
 	return nil
-}
-
-func (m *mockVotingConfigurationRepository) GetByID(id string) (*vote.VotingConfiguration, error) {
-	for _, c := range m.byEvent {
-		if c.ID.String() == id {
-			return c, nil
-		}
-	}
-	return nil, fmt.Errorf("config not found")
 }
 
 func (m *mockVotingConfigurationRepository) GetByEventID(eventID string) (*vote.VotingConfiguration, error) {
@@ -782,15 +917,6 @@ func (m *mockVotingResultsRepository) Create(results *vote.VotingResults) error 
 	return nil
 }
 
-func (m *mockVotingResultsRepository) GetByID(id string) (*vote.VotingResults, error) {
-	for _, r := range m.byEvent {
-		if r.ID.String() == id {
-			return r, nil
-		}
-	}
-	return nil, fmt.Errorf("results not found")
-}
-
 func (m *mockVotingResultsRepository) GetByEventID(eventID string) (*vote.VotingResults, error) {
 	if m.getErr != nil {
 		return nil, m.getErr
@@ -822,23 +948,6 @@ func (m *mockVotingResultsRepository) Update(results *vote.VotingResults) error 
 	}
 	m.byEvent[results.EventID.String()] = results
 	return nil
-}
-
-func (m *mockVotingResultsRepository) Delete(eventID string) error {
-	delete(m.byEvent, eventID)
-	return nil
-}
-
-func (m *mockVotingResultsRepository) CalculateResults(eventID string) (*vote.VotingResults, error) {
-	return nil, fmt.Errorf("not implemented")
-}
-
-func (m *mockVotingResultsRepository) GetRankingByEvent(eventID string) ([]vote.AttachmentResult, error) {
-	r, ok := m.byEvent[eventID]
-	if !ok {
-		return nil, fmt.Errorf("not found")
-	}
-	return r.GlobalRanking, nil
 }
 
 // ---------------------------------------------------------------------------
@@ -1004,6 +1113,10 @@ func (m *mockNotificationRepository) byRecipient(t notification.Type) map[uuid.U
 type mockVotingSetupRepository struct {
 	eventRepo      *mockEventRepository
 	OpenVotingFunc func(eventID string, estimatedDate *time.Time, config *vote.VotingConfiguration, assignments []*vote.Assignment) error
+	// repos are the repositories PublishResults hands to the calculation.
+	repos              postgres.ResultsRepositories
+	PublishResultsFunc func(eventID string, calculate postgres.ResultsCalculator) (*vote.VotingResults, error)
+	publishCalls       int
 
 	calls         int
 	eventID       string
@@ -1028,4 +1141,32 @@ func (m *mockVotingSetupRepository) OpenVoting(eventID string, estimatedDate *ti
 	}
 	config.UpdatedAt = now
 	return nil
+}
+
+// PublishResults emulates the publication transaction over the mock repositories: the event must
+// be in voting, it moves to results, calculate runs on repos and, when it fails, the event goes back
+// to voting. PublishResultsFunc replaces all of it.
+func (m *mockVotingSetupRepository) PublishResults(eventID string, calculate postgres.ResultsCalculator) (*vote.VotingResults, error) {
+	m.publishCalls++
+	if m.PublishResultsFunc != nil {
+		return m.PublishResultsFunc(eventID, calculate)
+	}
+	e, ok := m.eventRepo.events[eventID]
+	if !ok {
+		return nil, gorm.ErrRecordNotFound
+	}
+	if e.Stage != event.StageVoting {
+		return nil, postgres.ErrNotInVoting
+	}
+	e.Stage = event.StageResult
+	results, err := calculate(m.repos, eventID)
+	if err != nil {
+		e.Stage = event.StageVoting
+		return nil, err
+	}
+	return results, nil
+}
+
+func (m *mockVotingSetupRepository) RepairResultsStage(postgres.ResultsCalculator) ([]postgres.RepairedEvent, error) {
+	return nil, nil
 }

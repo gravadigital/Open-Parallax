@@ -15,10 +15,42 @@ const preview: VotingConfigPreview = {
   participants_count: 4,
   participants_with_proposal: 3,
   can_open_voting: true,
-  min_m: 1,
+  min_m: 2,
   max_m: 2,
   recommended_m: 2,
-  defaults: { quality_good_threshold: 0.6, quality_bad_threshold: 0.3, adjustment_magnitude: 3 },
+  max_adjustment_magnitude: 1,
+  recommended_adjustment_by_m: { '2': 1 },
+  defaults: {
+    quality_good_threshold: 0.7,
+    quality_bad_threshold: 0.45,
+    adjustment_magnitude: 1,
+    non_evaluator_sanction: 'exclusion',
+    non_evaluator_penalty: 10,
+  },
+};
+
+/** Six proposals: m from 3 to 5, recommended 5. */
+const six: VotingConfigPreview = {
+  ...preview,
+  participants_count: 6,
+  participants_with_proposal: 6,
+  min_m: 3,
+  max_m: 5,
+  recommended_m: 5,
+  recommended_adjustment_by_m: { '3': 1, '4': 1, '5': 1 },
+};
+
+/** A hundred proposals: the recommended n changes with m and the cap is 10. */
+const hundred: VotingConfigPreview = {
+  ...preview,
+  participants_count: 100,
+  participants_with_proposal: 100,
+  min_m: 3,
+  max_m: 99,
+  recommended_m: 8,
+  max_adjustment_magnitude: 10,
+  recommended_adjustment_by_m: { '3': 10, '4': 10, '5': 10, '6': 10, '7': 9, '8': 9, '9': 8 },
+  defaults: { ...preview.defaults, adjustment_magnitude: 9, non_evaluator_penalty: 18 },
 };
 
 const setup = (open = true) => {
@@ -71,7 +103,7 @@ describe('OpenVotingDialog', () => {
     expect(within(screen.getByRole('status')).getByText('Evaluaciones por archivo')).toBeInTheDocument();
     expect(tile('Evaluaciones por archivo', 2)).toBeInTheDocument();
     expect(
-      screen.getByText('1 inscripto no subió su propuesta: no va a evaluar ni ser evaluado.')
+      screen.getByText('1 inscrito no subió su propuesta: no va a evaluar ni ser evaluado.')
     ).toBeInTheDocument();
     expect(screen.getByText('Cierre de la votación')).toBeInTheDocument();
     expect(screen.getByText('lun, 12 oct 2026')).toBeInTheDocument();
@@ -88,7 +120,7 @@ describe('OpenVotingDialog', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it('TS-36: sin inscriptos afuera no muestra el aviso', async () => {
+  it('TS-36: sin inscritos afuera no muestra el aviso', async () => {
     getVotingConfigPreview.mockResolvedValue({ ...preview, participants_count: 3 });
     setup();
     await screen.findByText('Propuestas');
@@ -96,34 +128,127 @@ describe('OpenVotingDialog', () => {
   });
 
   it('TS-37: tope de m y recálculo anunciado en región live', async () => {
+    getVotingConfigPreview.mockResolvedValue(six);
     setup();
     await screen.findByText('Propuestas');
     expect(screen.getByRole('button', { name: 'Una propuesta más por evaluador' })).toBeDisabled();
-    userEvent.click(screen.getByRole('button', { name: 'Una propuesta menos por evaluador' }));
-    expect(perReviewer()).toHaveValue(1);
-    expect(tile('Evaluaciones por archivo', 1)).toBeInTheDocument();
-    const live = screen.getByRole('status');
-    expect(live).toHaveAttribute('aria-live', 'polite');
-    expect(within(live).getByText('1')).toBeInTheDocument();
+    clickTimes('Una propuesta menos por evaluador', 2);
+    expect(perReviewer()).toHaveValue(3);
+    expect(tile('Evaluaciones por archivo', 3)).toBeInTheDocument();
+    const live = within(screen.getByText('Evaluaciones por archivo').closest('[aria-live]') as HTMLElement);
+    expect(live.getByText('3')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Una propuesta menos por evaluador' })).toBeDisabled();
+  });
+
+  it('[VOT-14] avisa sin impedir abrir cuando m es menor que el recomendado', async () => {
+    updateEventStage.mockResolvedValue({ stage: 'voting' });
+    getVotingConfigPreview.mockResolvedValue(hundred);
+    setup();
+    await screen.findByText('Propuestas');
+    const warning = 'Con menos de 8 propuestas por persona, el ranking final es menos preciso.';
+    expect(screen.queryByText(warning)).not.toBeInTheDocument();
+
+    clickTimes('Una propuesta menos por evaluador', 1);
+    expect(perReviewer()).toHaveValue(7);
+    expect(screen.getByText(warning)).toBeInTheDocument();
+    expect(confirmButton()).toBeEnabled();
+
+    clickTimes('Una propuesta más por evaluador', 2);
+    expect(perReviewer()).toHaveValue(9);
+    expect(screen.queryByText(warning)).not.toBeInTheDocument();
+
+    clickTimes('Una propuesta menos por evaluador', 6);
+    expect(perReviewer()).toHaveValue(3);
+    expect(screen.getByText(warning)).toBeInTheDocument();
+    userEvent.click(confirmButton());
+    expect(updateEventStage).toHaveBeenCalledWith(
+      'e-1',
+      'voting',
+      '2026-10-12',
+      expect.objectContaining({ attachments_per_evaluator: 3 })
+    );
+  });
+
+  it('[VOT-14] mientras el autor no los cambia, n sigue a la recomendada para m y la penalización a max(10, 2n)', async () => {
+    updateEventStage.mockResolvedValue({ stage: 'voting' });
+    getVotingConfigPreview.mockResolvedValue(hundred);
+    setup();
+    await screen.findByText('Propuestas');
+    openAdvanced();
+    userEvent.click(screen.getByRole('radio', { name: /Su propuesta baja posiciones/ }));
+    const adjustment = () => screen.getByRole('spinbutton', { name: 'Peso del ajuste por calidad' });
+    const places = () => screen.getByRole('spinbutton', { name: 'Posiciones que baja' });
+    expect(adjustment()).toHaveValue(9);
+    expect(places()).toHaveValue(18);
+
+    clickTimes('Una propuesta menos por evaluador', 2);
+    expect(perReviewer()).toHaveValue(6);
+    expect(adjustment()).toHaveValue(10);
+    expect(places()).toHaveValue(20);
+
+    clickTimes('Una propuesta más por evaluador', 3);
+    expect(adjustment()).toHaveValue(8);
+    expect(places()).toHaveValue(16);
+
+    // The author chooses n: it no longer follows m, and the penalty follows the chosen n.
+    fireEvent.change(adjustment(), { target: { value: '4' } });
+    expect(places()).toHaveValue(10);
+    clickTimes('Una propuesta menos por evaluador', 1);
+    expect(adjustment()).toHaveValue(4);
+
+    // The author chooses the penalty: it no longer follows n.
+    fireEvent.change(places(), { target: { value: '30' } });
+    fireEvent.change(adjustment(), { target: { value: '7' } });
+    expect(places()).toHaveValue(30);
+
+    userEvent.click(confirmButton());
+    expect(updateEventStage).toHaveBeenCalledWith(
+      'e-1',
+      'voting',
+      '2026-10-12',
+      expect.objectContaining({ attachments_per_evaluator: 8, adjustment_magnitude: 7, non_evaluator_penalty: 30 })
+    );
+  });
+
+  it('[VOT-14] no deja elegir una magnitud del ajuste por encima de su tope', async () => {
+    updateEventStage.mockResolvedValue({ stage: 'voting' });
+    getVotingConfigPreview.mockResolvedValue(six);
+    setup();
+    await screen.findByText('Propuestas');
+    openAdvanced();
+    const adjustment = screen.getByRole('spinbutton', { name: 'Peso del ajuste por calidad' });
+    expect(adjustment).toHaveValue(1);
+    expect(adjustment).toHaveAttribute('aria-valuemax', '1');
+    fireEvent.keyDown(adjustment, { key: 'ArrowUp' });
+    expect(adjustment).toHaveValue(1);
+    fireEvent.change(adjustment, { target: { value: '2' } });
+    expect(screen.getByText('Elige un valor entre 1 y 1.')).toBeInTheDocument();
+
+    userEvent.click(confirmButton());
+    expect(updateEventStage).toHaveBeenCalledWith(
+      'e-1',
+      'voting',
+      '2026-10-12',
+      expect.objectContaining({ adjustment_magnitude: 1 })
+    );
   });
 
   it('ya no ofrece evaluaciones mínimas: cada propuesta recibe exactamente m', async () => {
     updateEventStage.mockResolvedValue({ stage: 'voting' });
-    getVotingConfigPreview.mockResolvedValue({ ...preview, participants_count: 6, participants_with_proposal: 6, max_m: 5, recommended_m: 4 });
+    getVotingConfigPreview.mockResolvedValue({ ...six, recommended_m: 4 });
     setup();
     await screen.findByText('Propuestas');
     openAdvanced();
     expect(screen.queryByRole('spinbutton', { name: 'Evaluaciones mínimas por archivo' })).not.toBeInTheDocument();
-    clickTimes('Una propuesta menos por evaluador', 2);
-    expect(tile('Evaluaciones por archivo', 2)).toBeInTheDocument();
+    clickTimes('Una propuesta menos por evaluador', 1);
+    expect(tile('Evaluaciones por archivo', 3)).toBeInTheDocument();
     userEvent.click(confirmButton());
     // Se sigue enviando el mínimo recomendado, min(3, m), solo por compatibilidad con la API.
     expect(updateEventStage).toHaveBeenCalledWith(
       'e-1',
       'voting',
       '2026-10-12',
-      expect.objectContaining({ attachments_per_evaluator: 2, min_evaluations_per_file: 2 })
+      expect.objectContaining({ attachments_per_evaluator: 3, min_evaluations_per_file: 3 })
     );
   });
 
@@ -194,9 +319,9 @@ describe('OpenVotingDialog', () => {
     openAdvanced();
     const good = () => screen.getByRole('spinbutton', { name: 'Umbral de evaluador confiable' });
     const bad = () => screen.getByRole('spinbutton', { name: 'Umbral de evaluador poco confiable' });
-    expect(good()).toHaveValue(0.6);
-    expect(bad()).toHaveValue(0.3);
-    expect(screen.getByRole('spinbutton', { name: 'Peso del ajuste por calidad' })).toHaveValue(3);
+    expect(good()).toHaveValue(0.7);
+    expect(bad()).toHaveValue(0.45);
+    expect(screen.getByRole('spinbutton', { name: 'Peso del ajuste por calidad' })).toHaveValue(1);
     fireEvent.change(good(), { target: { value: '0.3' } });
     fireEvent.change(bad(), { target: { value: '0.6' } });
     expect(good()).toHaveValue(0.3);
@@ -229,9 +354,9 @@ describe('OpenVotingDialog', () => {
     expect(updateEventStage).toHaveBeenCalledWith('e-1', 'voting', '2026-10-12', {
       attachments_per_evaluator: 2,
       min_evaluations_per_file: 2,
-      adjustment_magnitude: 3,
-      quality_good_threshold: 0.6,
-      quality_bad_threshold: 0.3,
+      adjustment_magnitude: 1,
+      quality_good_threshold: 0.7,
+      quality_bad_threshold: 0.45,
       non_evaluator_sanction: 'exclusion',
       non_evaluator_penalty: 10,
     });

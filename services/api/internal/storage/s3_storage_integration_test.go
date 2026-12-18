@@ -141,19 +141,6 @@ func TestS3Storage_Garage(t *testing.T) {
 		assert.Error(t, err)
 	})
 
-	t.Run("GetURL firma un link de 7 dias que se puede abrir sin credenciales", func(t *testing.T) {
-		url, err := st.GetURL(ctx, key)
-		require.NoError(t, err)
-		assert.Contains(t, url, "X-Amz-Expires=604800")
-
-		resp, err := http.Get(url)
-		require.NoError(t, err)
-		defer resp.Body.Close()
-		assert.Equal(t, http.StatusOK, resp.StatusCode)
-		body, _ := io.ReadAll(resp.Body)
-		assert.Equal(t, content, string(body))
-	})
-
 	t.Run("Garage no permite lectura anonima por la API S3", func(t *testing.T) {
 		resp, err := http.Get(endpoint + "/" + testBucket + "/" + key)
 		require.NoError(t, err)

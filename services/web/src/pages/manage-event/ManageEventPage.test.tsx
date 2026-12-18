@@ -13,6 +13,7 @@ import {
   AttachmentService,
   DistributedVotingService,
   EventService,
+  InvitationService,
   UserService,
 } from '../../services/api';
 import { ApiError } from '../../config/api';
@@ -69,7 +70,8 @@ const p = (id: string, name: string, day: number): EventParticipant => ({
   name,
   email: `${name.split(' ')[0].toLowerCase()}@x.com`,
   role: 'participant',
-  created_at: `2026-10-0${day}T10:00:00Z`,
+  created_at: '2026-09-01T10:00:00Z',
+  registered_at: `2026-10-0${day}T10:00:00Z`,
 });
 const participants = [
   p('u-2', 'Bruno Ríos', 2),
@@ -93,18 +95,16 @@ const stats: VotingStatistics = {
   completed_assignments: 1,
   total_votes: 2,
   completion_rate: 0.25,
-  average_quality_score: 0,
-  participants_with_good_quality: 0,
-  participants_with_bad_quality: 0,
   participant_voting_status: { 'u-2': true, 'u-3': false, 'u-4': false, 'u-5': false },
 };
 const config: VotingConfiguration = {
   id: 'vc-1',
   event_id: 'e-1',
   attachments_per_evaluator: 2,
-  quality_good_threshold: 0.6,
-  quality_bad_threshold: 0.3,
-  adjustment_magnitude: 3,
+  quality_good_threshold: 0.7,
+  quality_bad_threshold: 0.45,
+  adjustment_magnitude: 1,
+  recommended_adjustment_magnitude: 1,
   min_evaluations_per_file: 2,
 };
 
@@ -113,10 +113,18 @@ const preview: VotingConfigPreview = {
   participants_count: 4,
   participants_with_proposal: 3,
   can_open_voting: true,
-  min_m: 1,
+  min_m: 2,
   max_m: 2,
   recommended_m: 2,
-  defaults: { quality_good_threshold: 0.6, quality_bad_threshold: 0.3, adjustment_magnitude: 3 },
+  max_adjustment_magnitude: 1,
+  recommended_adjustment_by_m: { '2': 1 },
+  defaults: {
+    quality_good_threshold: 0.7,
+    quality_bad_threshold: 0.45,
+    adjustment_magnitude: 1,
+    non_evaluator_sanction: 'exclusion',
+    non_evaluator_penalty: 10,
+  },
 };
 const ranking: VotingResults = {
   id: 'vr-1',
@@ -239,7 +247,7 @@ describe('ManageEventPage', () => {
       expect(within(aside).getByRole('button', { name: 'Pausar evento' })).toHaveClass('ui-button--tertiary');
 
       expect(screen.getByRole('heading', { level: 2, name: 'Participantes · 0 / 20' })).toBeInTheDocument();
-      expect(screen.getByText('Todavía no hay inscriptos')).toBeInTheDocument();
+      expect(screen.getByText('Todavía no hay inscritos')).toBeInTheDocument();
       expect(screen.getByText('Cuando abras la inscripción podrás compartir el enlace.')).toBeInTheDocument();
       expect(document.querySelector('.ui-stat-tile')).toBeNull();
       expect(getParticipants).not.toHaveBeenCalled();
@@ -253,7 +261,7 @@ describe('ManageEventPage', () => {
       await loaded();
       expect(await screen.findByText('Eva Torres')).toBeInTheDocument();
       expect(screen.getByText('Inscripción abierta · cierra en 5 días')).toBeInTheDocument();
-      expect(tile('Inscriptos')).toHaveTextContent('4 / 20');
+      expect(tile('Inscritos')).toHaveTextContent('4 / 20');
       expect(tile('Archivos recibidos')).toHaveTextContent('3 / 4');
       expect(tile('Cierre')).toHaveTextContent('5 días');
       expect(queryTile('Rankings enviados')).toBeNull();
@@ -334,6 +342,34 @@ describe('ManageEventPage', () => {
       expect(getConfig).toHaveBeenCalledWith('e-1');
     });
 
+    it('[VOT-17] during voting the author sees the conflicts declared per proposal and reason, never who declared them', async () => {
+      getEvent.mockResolvedValue(voting);
+      getStats.mockResolvedValue({
+        ...stats,
+        conflicts_declared: 3,
+        conflicts_by_proposal: [
+          { attachment_id: 'a-3', count: 2, institutional: 1, personal: 1 },
+          { attachment_id: 'a-2', count: 1, institutional: 0, personal: 1 },
+        ],
+      });
+      renderPage();
+      const card = (await screen.findByRole('heading', { name: 'Conflictos de interés' })).closest<HTMLElement>('section')!;
+      expect(within(card).getByText('3 declarados')).toBeInTheDocument();
+      const rows = within(within(card).getByRole('list', { name: 'Conflictos por propuesta' })).getAllByRole('listitem');
+      expect(rows[0]).toHaveTextContent('luna.pdf · Carla Méndez');
+      expect(rows[0]).toHaveTextContent('2 conflictos');
+      expect(rows[0]).toHaveTextContent('Institucional: 1 · Personal: 1');
+      expect(rows[1]).toHaveTextContent('sol.png · Bruno Ríos');
+      expect(within(card).getByText(/No se muestra quién lo declaró/)).toBeInTheDocument();
+    });
+
+    it('[VOT-17] with no conflicts the card says nobody declared one', async () => {
+      getEvent.mockResolvedValue(voting);
+      getStats.mockResolvedValue({ ...stats, conflicts_declared: 0, conflicts_by_proposal: [] });
+      renderPage();
+      expect(await screen.findByText('Nadie declaró conflictos de interés.')).toBeInTheDocument();
+    });
+
     it('TS-64: Votación completa', async () => {
       getEvent.mockResolvedValue(voting);
       getStats.mockResolvedValue({
@@ -356,7 +392,7 @@ describe('ManageEventPage', () => {
 
     it('TS-65: configuración personalizada, ausente y con error', async () => {
       getEvent.mockResolvedValue(voting);
-      getConfig.mockResolvedValueOnce({ ...config, quality_good_threshold: 0.7 });
+      getConfig.mockResolvedValueOnce({ ...config, quality_good_threshold: 0.75 });
       const first = renderPage();
       expect(await screen.findByText(/ajustes de calidad personalizados/)).toBeInTheDocument();
       first.unmount();
@@ -430,8 +466,8 @@ describe('ManageEventPage', () => {
       const alert = await screen.findByRole('alert');
       expect(alert).toHaveTextContent('No pudimos cargar los participantes.');
       expect(screen.queryByRole('table')).toBeNull();
-      expect(screen.queryByText('Todavía no hay inscriptos')).toBeNull();
-      expect(tile('Inscriptos')).toHaveTextContent('—');
+      expect(screen.queryByText('Todavía no hay inscritos')).toBeNull();
+      expect(tile('Inscritos')).toHaveTextContent('—');
       expect(tile('Archivos recibidos')).toHaveTextContent('—');
       expect(screen.getByRole('button', { name: 'Configurar y abrir votación →' })).toBeDisabled();
       expect(screen.queryByRole('button', { name: /Recordar a quienes/ })).toBeNull();
@@ -558,12 +594,12 @@ describe('ManageEventPage', () => {
       expect(await screen.findByText('No pudimos descargar «luna.pdf». Intenta de nuevo.')).toBeInTheDocument();
     });
 
-    it('Participación sin inscriptos: EmptyState con copiar enlace', async () => {
+    it('Participación sin inscritos: EmptyState con copiar enlace', async () => {
       getEvent.mockResolvedValue({ ...base, participant_ids: [] });
       getParticipants.mockResolvedValue([]);
       getAttachments.mockResolvedValue([]);
       renderPage();
-      expect(await screen.findByText('Todavía no hay inscriptos')).toBeInTheDocument();
+      expect(await screen.findByText('Todavía no hay inscritos')).toBeInTheDocument();
       expect(screen.getByText('Comparte el enlace de invitación para sumar participantes.')).toBeInTheDocument();
       expect(screen.getAllByRole('button', { name: 'Compartir' })).toHaveLength(2);
       expect(screen.queryByRole('table')).toBeNull();
@@ -908,7 +944,7 @@ describe('ManageEventPage', () => {
       expect(screen.queryByRole('button', { name: /Recordar|recordatorio/ })).toBeNull();
       expect(screen.queryByRole('heading', { level: 2, name: 'Participantes' })).toBeNull();
       expect(screen.getByRole('button', { name: 'Compartir' })).toBeInTheDocument();
-      expect(getResults).toHaveBeenCalledWith('e-1');
+      expect(getResults).toHaveBeenCalledWith('e-1', undefined);
       expect(getParticipants).not.toHaveBeenCalled();
     });
 
@@ -956,7 +992,7 @@ describe('ManageEventPage', () => {
         )
       ).toBeInTheDocument();
       const nextTitle = screen.getByRole('heading', { level: 2, name: 'Pasar a votación' });
-      const metrics = tile('Inscriptos');
+      const metrics = tile('Inscritos');
       const table = screen.getByRole('table');
       // eslint-disable-next-line no-bitwise
       expect(metrics.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -1005,5 +1041,99 @@ describe('ManageEventPage — countdown', () => {
     expect(screen.getByText('LA INSCRIPCIÓN YA CERRÓ')).toBeInTheDocument();
     expect(screen.getByRole('timer')).toBeInTheDocument();
     expect(screen.getAllByText('00')).toHaveLength(4);
+  });
+});
+
+describe('ManageEventPage — private events', () => {
+  const listInvitations = InvitationService.list as jest.Mock;
+  const privateEv: Event = { ...base, visibility: 'private', invitation_code: 'Ab_9-x' };
+  const invitationsHeading = () => screen.queryByRole('heading', { level: 2, name: 'Invitaciones' });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    getParticipants.mockResolvedValue(participants);
+    getAttachments.mockResolvedValue(attachments);
+    getStats.mockResolvedValue(stats);
+    getConfig.mockResolvedValue(config);
+    getResults.mockResolvedValue(ranking);
+    listInvitations.mockResolvedValue({
+      invitations: [
+        { id: 'i-1', email: 'ana@example.com', invited_at: '2026-10-02T10:00:00Z', notified: true, notified_at: '2026-10-02T10:00:01Z' },
+      ],
+      max: 200,
+    });
+  });
+
+  it('[EXP-09] the management of a private event marks it «Privado»; a public one is not marked', async () => {
+    getEvent.mockResolvedValue(privateEv);
+    const first = renderPage();
+    await loaded();
+    const hero = document.querySelector('header.ev-hero') as HTMLElement;
+    expect(within(hero).getByText('Privado')).toBeInTheDocument();
+    first.unmount();
+    listInvitations.mockClear();
+
+    getEvent.mockResolvedValue(base);
+    renderPage();
+    await loaded();
+    expect(screen.queryByText('Privado')).toBeNull();
+    expect(invitationsHeading()).toBeNull();
+    expect(listInvitations).not.toHaveBeenCalled();
+  });
+
+  it('[EVE-19] the management of a private event shows «Invitaciones» with the link and the list, in every stage', async () => {
+    for (const event of [{ ...privateEv, ...creation, visibility: 'private' as const, invitation_code: 'Ab_9-x' }, privateEv, { ...privateEv, ...voting, visibility: 'private' as const, invitation_code: 'Ab_9-x' }, { ...privateEv, ...results, visibility: 'private' as const, invitation_code: 'Ab_9-x' }]) {
+      getEvent.mockResolvedValue(event);
+      const view = renderPage();
+      await loaded();
+      expect(invitationsHeading()).toBeInTheDocument();
+      expect(screen.getByLabelText('Enlace de invitación')).toHaveValue(
+        `${window.location.origin}/events/e-1#invite=Ab_9-x`
+      );
+      expect(await screen.findByText('ana@example.com')).toBeInTheDocument();
+      const editable = event.stage === 'creation' || event.stage === 'participation';
+      expect(screen.queryByLabelText(/^Agregar emails/) !== null).toBe(editable);
+      view.unmount();
+    }
+  });
+
+  it('[EVE-15] a cancelled private event has no «Invitaciones»', async () => {
+    getEvent.mockResolvedValue({ ...privateEv, is_cancelled: true });
+    renderPage();
+    await loaded();
+    expect(screen.getByText('Cancelado')).toBeInTheDocument();
+    expect(invitationsHeading()).toBeNull();
+    expect(listInvitations).not.toHaveBeenCalled();
+  });
+
+  it('[EXP-09] «Compartir» in a private event shares the invitation link', async () => {
+    getEvent.mockResolvedValue(privateEv);
+    renderPage();
+    await loaded();
+    userEvent.click(screen.getByRole('button', { name: 'Compartir' }));
+    const share = await screen.findByRole('dialog', { name: 'Concurso de logos' });
+    expect(within(share).getByLabelText('Enlace de invitación')).toHaveValue(
+      `${window.location.origin}/events/e-1#invite=Ab_9-x`
+    );
+  });
+
+  it('[EVE-19] after regenerating, the section and «Compartir» use the new link', async () => {
+    (InvitationService.regenerateCode as jest.Mock).mockResolvedValue('Nuevo_1');
+    getEvent.mockResolvedValue(privateEv);
+    renderPage();
+    await loaded();
+    const section = screen.getByRole('region', { name: 'Invitaciones' });
+    userEvent.click(within(section).getByRole('button', { name: 'Regenerar enlace' }));
+    userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Regenerar enlace' }));
+    await waitFor(() =>
+      expect(within(section).getByLabelText('Enlace de invitación')).toHaveValue(
+        `${window.location.origin}/events/e-1#invite=Nuevo_1`
+      )
+    );
+    userEvent.click(screen.getByRole('button', { name: 'Compartir' }));
+    const share = await screen.findByRole('dialog', { name: 'Concurso de logos' });
+    expect(within(share).getByLabelText('Enlace de invitación')).toHaveValue(
+      `${window.location.origin}/events/e-1#invite=Nuevo_1`
+    );
   });
 });

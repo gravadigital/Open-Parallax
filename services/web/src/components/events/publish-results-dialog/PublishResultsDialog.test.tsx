@@ -134,6 +134,44 @@ describe('PublishResultsDialog', () => {
     expect(screen.getByRole('alert')).not.toHaveTextContent('Failed to fetch');
   });
 
+  it('[RES-08] if nobody sent their ranking it explains that it cannot publish yet and only offers to keep waiting', () => {
+    const none: VotingProgress = { sent: 0, total: 4, missing: 4, complete: false };
+    const { onClose } = setup(none, 3);
+    const dialog = screen.getByRole('alertdialog', { name: '¿Cerrar votación y publicar?' });
+    expect(within(dialog).getByText('Todavía no se puede publicar: ningún evaluador envió su ranking.')).toBeInTheDocument();
+    expect(dialog).toHaveAccessibleDescription('Todavía no se puede publicar: ningún evaluador envió su ranking.');
+    expect(within(dialog).queryByText(/^Se calcula el ranking final/)).not.toBeInTheDocument();
+    expect(within(dialog).queryByText('Faltan 4 de 4 rankings')).not.toBeInTheDocument();
+    expect(within(dialog).queryByText(/todavía no tienen evaluaciones/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Publicar/ })).not.toBeInTheDocument();
+    const wait = screen.getByRole('button', { name: 'Seguir esperando' });
+    expect(wait).toHaveFocus();
+    userEvent.click(wait);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(updateEventStage).not.toHaveBeenCalled();
+  });
+
+  it('[RES-E6] shows its own message when the api refuses because nobody completed their ranking', async () => {
+    updateEventStage.mockRejectedValue(apiErr(409, 'NO_COMPLETED_RANKINGS'));
+    const { onDone } = setup();
+    userEvent.click(screen.getByRole('button', { name: 'Publicar igual' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Todavía no se puede publicar: ningún evaluador envió su ranking.'
+    );
+    expect(onDone).not.toHaveBeenCalled();
+  });
+
+  it('[RES-E7] shows its own message when the results could not be calculated, and lets the author retry', async () => {
+    updateEventStage.mockRejectedValueOnce(apiErr(500, 'RESULTS_CALCULATION_ERROR'));
+    const { onDone } = setup();
+    userEvent.click(screen.getByRole('button', { name: 'Publicar igual' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('No pudimos publicar los resultados. Intenta de nuevo.');
+    expect(onDone).not.toHaveBeenCalled();
+    updateEventStage.mockResolvedValueOnce({ stage: 'results' });
+    userEvent.click(screen.getByRole('button', { name: 'Publicar igual' }));
+    await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
+  });
+
   it('TS-57: Escape no cierra mientras publica', async () => {
     updateEventStage.mockReturnValue(new Promise(() => undefined));
     const { onClose } = setup();

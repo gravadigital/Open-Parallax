@@ -4,6 +4,8 @@ import { useAuth } from '../../../context/AuthContext';
 import { NotificationsProvider } from '../../../context/NotificationsContext';
 import AppFooter from '../app-footer/AppFooter';
 import AppHeader from '../app-header/AppHeader';
+import GoogleLinkNotice from '../../auth/google-link-notice/GoogleLinkNotice';
+import VerificationSentNotice from '../../auth/verification-sent-notice/VerificationSentNotice';
 import './AppLayout.css';
 
 /** Chrome global: barra, contenido de la ruta y pie. */
@@ -14,6 +16,8 @@ const AppLayout: React.FC = () => {
     <div className="ly-layout">
       <AppHeader />
       <main id="main" className="ly-layout__main">
+        <GoogleLinkNotice />
+        <VerificationSentNotice />
         <Outlet />
       </main>
       <AppFooter />

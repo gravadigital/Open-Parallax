@@ -11,7 +11,7 @@ func stageChangeBody(eventName, newStage string) string {
 
 Te informamos que el evento «%s» en el que participas ha avanzado a la etapa: %s.
 
-Ingresá a OpenParallax para ver los detalles y próximos pasos.
+Ingresa a OpenParallax para ver los detalles y próximos pasos.
 
 Saludos,
 El equipo de OpenParallax
@@ -27,7 +27,7 @@ func cancellationBody(eventName string) string {
 
 Lamentamos informarte que el evento «%s» en el que participabas ha sido cancelado.
 
-Si tenés preguntas, comunicate con el organizador del evento.
+Si tienes preguntas, comunícate con el organizador del evento.
 
 Saludos,
 El equipo de OpenParallax
@@ -45,7 +45,7 @@ Te informamos que la fecha estimada de cierre de la etapa %s del evento «%s» f
 
 Nueva fecha estimada: %s
 
-Ingresá a OpenParallax para ver los detalles.
+Ingresa a OpenParallax para ver los detalles.
 
 Saludos,
 El equipo de OpenParallax
@@ -61,15 +61,35 @@ func passwordResetBody(resetURL string) string {
 
 Recibimos una solicitud para restablecer la contraseña de tu cuenta en OpenParallax.
 
-Hacé clic en el siguiente enlace para crear una nueva contraseña (válido por 1 hora):
+Haz clic en el siguiente enlace para crear una nueva contraseña (válido por 1 hora):
 
 %s
 
-Si no solicitaste este cambio, podés ignorar este mensaje. Tu contraseña actual no será modificada.
+Si no solicitaste este cambio, puedes ignorar este mensaje. Tu contraseña actual no será modificada.
 
 Saludos,
 El equipo de OpenParallax
 `, resetURL)
+}
+
+func emailVerificationSubject() string {
+	return "[OpenParallax] Confirma tu email"
+}
+
+func emailVerificationBody(verifyURL string, ttlHours int) string {
+	return fmt.Sprintf(`Hola,
+
+Para confirmar tu email en OpenParallax, abre el siguiente enlace (vence en %d horas):
+
+%s
+
+Con el email confirmado puedes inscribirte en los eventos.
+
+Si no creaste una cuenta en OpenParallax, ignora este mensaje.
+
+Saludos,
+El equipo de OpenParallax
+`, ttlHours, verifyURL)
 }
 
 func pauseSubject(eventName string) string {
@@ -83,7 +103,7 @@ Te informamos que el evento «%s» en el que participas ha sido pausado temporal
 
 Durante la pausa no es posible registrarse ni enviar archivos al evento.
 
-Ingresá a OpenParallax para más información.
+Ingresa a OpenParallax para más información.
 
 Saludos,
 El equipo de OpenParallax
@@ -140,4 +160,35 @@ func stageLabel(stage string) string {
 		return label
 	}
 	return stage
+}
+
+func invitationSubject(eventName string) string {
+	return fmt.Sprintf("[OpenParallax] Te invitaron al evento «%s»", eventName)
+}
+
+// invitationBody is the invitation to a private event (NOT-13): the event's common link, not the
+// invitation link, so forwarding the email gives nobody else access (DEC-57).
+func invitationBody(eventName, organizer, deadline, eventURL string) string {
+	organizerLine := ""
+	if organizer != "" {
+		organizerLine = fmt.Sprintf("Organiza: %s\n", organizer)
+	}
+	deadlineText := ""
+	if deadline != "" {
+		deadlineText = fmt.Sprintf("Cierre estimado de la inscripción: %s\n", deadline)
+	}
+	return fmt.Sprintf(`Hola,
+
+Te invitaron al evento privado «%s» en OpenParallax.
+
+%s%s
+Para verlo e inscribirte, entra con una cuenta de este email (o crea una y confirma tu email) y abre este enlace:
+
+%s
+
+Si no esperabas esta invitación, puedes ignorar este mensaje.
+
+Saludos,
+El equipo de OpenParallax
+`, eventName, organizerLine, deadlineText, eventURL)
 }

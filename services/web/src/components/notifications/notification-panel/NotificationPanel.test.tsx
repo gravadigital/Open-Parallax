@@ -190,7 +190,7 @@ describe('NotificationPanel', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('TS-44 inscriptos lleva a la gestión', async () => {
+  it('TS-44 inscritos lleva a la gestión', async () => {
     renderBell();
     const { dialog } = await openPanel();
     userEvent.click(await within(dialog).findByRole('button', { name: /se inscribieron en «Andes»/ }));

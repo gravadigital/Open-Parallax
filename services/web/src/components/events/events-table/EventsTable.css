@@ -117,6 +117,7 @@
 }
 .ev-deadline--stacked .ev-deadline__label {
   font-size: var(--ref-font-size-xs);
+  white-space: nowrap;
 }
 .ev-deadline__date {
   font-weight: var(--ref-font-weight-bold);
@@ -243,13 +244,13 @@
     border-bottom: 0;
   }
   .ev-events-table .ui-data-table__cell:first-child {
-    min-width: 300px;
+    min-width: 240px;
   }
 }
 
 /* ---------- Tableta: la fila en dos líneas, para que entre en la tarjeta ----------
    Arriba el evento; abajo la etapa, los participantes, el cierre y la acción. */
-@media (min-width: 768px) and (max-width: 1099px) {
+@media (min-width: 768px) and (max-width: 1199px) {
   .ev-events-table .ui-data-table,
   .ev-events-table .ui-data-table tbody {
     display: block;

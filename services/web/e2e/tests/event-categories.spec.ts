@@ -135,15 +135,38 @@ test('[EVE-02][EVE-05][EVE-E9][EXP-01][EXP-05][EXP-11][EXP-12][782-AC-02] the ev
   await expect(page.getByRole('button', { name: 'Lista' })).toBeVisible();
   await expect(page.getByRole('table')).toHaveCount(1);
   // On a tablet the list fits its card: every action is in view and the page does not scroll sideways.
-  for (const width of [768, 820, 1024, 1100]) {
+  for (const width of [768, 820, 1024, 1100, 1200, 1280, 1440]) {
     await page.setViewportSize({ width, height: 1180 });
     const action = page.getByRole('button', { name: `Participar Tiempo de telescopio ${tag}` });
     await action.scrollIntoViewIfNeeded();
     await expect(action).toBeInViewport({ ratio: 1 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    // Nor does the card scroll inside: the whole row is in view.
+    expect(
+      await page.evaluate(() => {
+        const card = document.querySelector('.ev-events-table') as HTMLElement;
+        return card.scrollWidth <= card.clientWidth;
+      }),
+      `the list fits its card at ${width} px`
+    ).toBe(true);
   }
   await page.setViewportSize({ width: 820, height: 1180 });
   await page.screenshot({ path: `${screenshotsDir}/782/eventos-lista-tablet.png`, fullPage: true });
+  // The search, the category and the view toggle stay together on one line at every width with the
+  // toggle, also with the counts of the whole list next to the stages.
+  await page.goto('/events');
+  await expect(page.getByRole('tab', { name: /Todos/ })).toContainText(/\d/);
+  for (const width of [768, 1024, 1280, 1366, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    const tops = await Promise.all(
+      [page.getByRole('searchbox', { name: 'Buscar eventos' }), page.getByRole('combobox', { name: 'Categoría' }), page.getByRole('button', { name: 'Lista' })].map(
+        async (control) => Math.round(((await control.boundingBox())?.y ?? 0) + ((await control.boundingBox())?.height ?? 0) / 2)
+      )
+    );
+    expect(Math.max(...tops) - Math.min(...tops), `controls on one line at ${width} px`).toBeLessThanOrEqual(4);
+  }
+  await page.goto(`/events?q=${encodeURIComponent(tag)}`);
+  await expect(page.getByRole('table').getByText(`Tiempo de telescopio ${tag}`)).toBeVisible();
   await page.setViewportSize({ width: 1440, height: 900 });
 
   // --- The grid, remembered after reloading (EXP-11) ---

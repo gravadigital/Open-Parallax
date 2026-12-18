@@ -197,6 +197,19 @@ describe('EventCollection on a phone', () => {
     expect(screen.getByRole('link', { name: 'Crear' })).toBeInTheDocument();
   });
 
+  it('[EXP-12] the participant status goes on its own line under the stage (CSS)', () => {
+    const css = fs.readFileSync(path.join(__dirname, '..', 'event-card', 'EventCard.css'), 'utf8');
+    expect(css).toMatch(/\.ev-card__status \{[^}]*flex-basis: 100%/);
+  });
+
+  it('[EXP-11] the toggle is hidden exactly where both views become the same card', () => {
+    const page = fs.readFileSync(path.join(__dirname, '..', '..', '..', 'pages', 'events-list', 'EventsListPage.css'), 'utf8');
+    const hook = fs.readFileSync(path.join(__dirname, '..', '..', '..', 'hooks', 'useIsPhone.ts'), 'utf8');
+    const query = /PHONE_QUERY = '([^']+)'/.exec(hook)?.[1];
+    expect(query).toBe('(max-width: 767px)');
+    expect(page.slice(page.lastIndexOf(`@media ${query}`))).toMatch(/\.evl-view\s*\{[^}]*display:\s*none/);
+  });
+
   it('[EXP-11] on a wider screen the list view is the table', () => {
     setPhone(false);
     renderWithProviders(<EventCollection variant="public" caption="Eventos" userId={null} rows={[listItem()]} />);

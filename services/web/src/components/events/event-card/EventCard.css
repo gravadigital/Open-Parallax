@@ -54,8 +54,9 @@
   font-size: 0.78125rem;
   font-weight: var(--ref-font-weight-semibold);
 }
+/* El estado del participante va bajo la etapa, en su propia línea (EXP-12). */
 .ev-card__status {
-  align-self: center;
+  flex-basis: 100%;
   margin: 0;
   font: var(--type-caption);
   color: var(--text-secondary);

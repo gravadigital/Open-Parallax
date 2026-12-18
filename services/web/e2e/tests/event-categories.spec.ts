@@ -127,6 +127,13 @@ test('[EVE-02][EVE-05][EVE-E9][EXP-01][EXP-05][EXP-11][EXP-12][782-AC-02] the ev
   await expect(phoneCard.getByRole('progressbar')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Lista' })).toBeHidden();
   await capture(page, 'eventos-telefono', ['phone']);
+  // Up to 767 px the toggle is hidden exactly where both views are the same card.
+  await page.setViewportSize({ width: 764, height: 900 });
+  await expect(page.getByRole('button', { name: 'Lista' })).toBeHidden();
+  await expect(page.getByRole('table')).toHaveCount(0);
+  await page.setViewportSize({ width: 768, height: 900 });
+  await expect(page.getByRole('button', { name: 'Lista' })).toBeVisible();
+  await expect(page.getByRole('table')).toHaveCount(1);
   await page.setViewportSize({ width: 1440, height: 900 });
 
   // --- The grid, remembered after reloading (EXP-11) ---

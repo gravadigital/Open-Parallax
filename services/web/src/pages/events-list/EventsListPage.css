@@ -230,7 +230,7 @@
   flex: 0 1 230px;
   min-width: 180px;
 }
-@media (max-width: 760px) {
+@media (max-width: 767px) {
   .evl-view {
     display: none;
   }

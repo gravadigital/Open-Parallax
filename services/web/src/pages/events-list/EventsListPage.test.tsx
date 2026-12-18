@@ -296,7 +296,7 @@ describe('EventsListPage', () => {
 
   it('[EXP-11] on a phone the view toggle is hidden and the filters take the whole width (CSS)', () => {
     const css = fs.readFileSync(path.join(__dirname, 'EventsListPage.css'), 'utf8');
-    const phone = css.slice(css.lastIndexOf('@media (max-width: 760px)'));
+    const phone = css.slice(css.lastIndexOf('@media (max-width: 767px)'));
     expect(phone).toMatch(/\.evl-view\s*\{[^}]*display:\s*none/);
     expect(css).toMatch(/\.evl-page\s*\{[^}]*background:\s*var\(--event-list-canvas\)/);
     expect(css).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgba\(/);

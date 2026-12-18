@@ -171,7 +171,7 @@
    segunda. En el teléfono no hay vista y todo se apila. */
 .evl-toolbar {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 260px;
+  grid-template-columns: minmax(0, 1fr) auto;
   grid-template-areas:
     'tabs view'
     'search category';
@@ -240,20 +240,36 @@
   min-width: 0;
   font-size: var(--ref-font-size-md);
 }
+/* La categoría mide lo que su nombre más largo en el idioma activo: ninguna se corta. */
 .evl-category {
   grid-area: category;
-  min-width: 0;
+  justify-self: end;
+  min-width: 220px;
+}
+.evl-category .ui-select-field__control {
+  width: auto;
+  min-width: 100%;
+  padding-left: var(--ref-space-ms);
+  padding-right: 34px;
+}
+.evl-category .ui-select-field__chevron {
+  right: var(--ref-space-ms);
 }
 @media (min-width: 768px) and (max-width: 1099px) {
   .evl-toolbar {
-    grid-template-columns: minmax(0, 1fr) 212px auto;
+    grid-template-columns: minmax(0, 1fr) auto auto;
     grid-template-areas:
       'tabs tabs tabs'
       'search category view';
     column-gap: 10px;
   }
   .evl-view .ui-view-toggle__option {
-    padding: 6px 9px;
+    padding: 6px 7px;
+  }
+  /* Con la letra de las etapas, la búsqueda y la categoría entran con sus textos completos. */
+  .evl-search .ui-text-field__control,
+  .evl-category .ui-select-field__control {
+    font-size: var(--ref-font-size-sm);
   }
   /* La vista solo con íconos; cada botón conserva su nombre accesible. */
   .evl-view .ui-view-toggle__option span {
@@ -278,6 +294,10 @@
   }
   .evl-view {
     display: none;
+  }
+  .evl-category {
+    justify-self: stretch;
+    min-width: 0;
   }
 }
 

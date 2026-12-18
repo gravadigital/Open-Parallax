@@ -70,6 +70,20 @@ async function register(request: APIRequestContext, eventId: string, who: Accoun
   expect(uploaded.status()).toBe(201);
 }
 
+/** The names of the select's options that do not fit its box (the select shows the chosen one). */
+async function categoriesCut(select: ReturnType<Page['getByRole']>): Promise<string[]> {
+  return select.evaluate((el) => {
+    const box = el as HTMLSelectElement;
+    const style = getComputedStyle(box);
+    const ctx = document.createElement('canvas').getContext('2d') as CanvasRenderingContext2D;
+    ctx.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+    const room = box.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    return Array.from(box.options)
+      .map((option) => option.text)
+      .filter((text) => ctx.measureText(text).width > room);
+  });
+}
+
 async function signIn(page: Page, email: string): Promise<void> {
   await page.goto('/login');
   await page.getByLabel('Email').fill(email);
@@ -187,17 +201,7 @@ test('[EVE-02][EVE-05][EVE-E9][EXP-01][EXP-05][EXP-11][EXP-12][782-AC-02] the ev
       }),
       `the search placeholder fits at ${width} px`
     ).toBe(true);
-    expect(
-      await page.getByRole('combobox', { name: 'Categoría' }).evaluate((el) => {
-        const select = el as HTMLSelectElement;
-        const style = getComputedStyle(select);
-        const ctx = document.createElement('canvas').getContext('2d') as CanvasRenderingContext2D;
-        ctx.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-        const text = select.options[select.selectedIndex].text;
-        return ctx.measureText(text).width <= select.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-      }),
-      `the chosen category fits at ${width} px`
-    ).toBe(true);
+    expect(await categoriesCut(page.getByRole('combobox', { name: 'Categoría' })), `every category fits its select at ${width} px`).toEqual([]);
     expect(Math.abs(search.middle - category.middle), `search and category on one row at ${width} px`).toBeLessThanOrEqual(4);
     expect(search.top, `the search row is below the stages at ${width} px`).toBeGreaterThan(tabs.top + 20);
     expect(Math.abs(toggle.right - list.right), `the view toggle ends with the list at ${width} px`).toBeLessThanOrEqual(6);
@@ -210,6 +214,17 @@ test('[EVE-02][EVE-05][EVE-E9][EXP-01][EXP-05][EXP-11][EXP-12][782-AC-02] the ev
       await expect(page.getByRole('button', { name: 'Lista' })).toBeVisible();
     }
   }
+  // The same in English, whose longest category is longer.
+  await page.getByRole('group', { name: /^Idioma/ }).getByRole('button', { name: 'EN' }).click();
+  for (const width of [768, 900, 1024, 1100, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await categoriesCut(page.getByRole('combobox', { name: 'Category' })), `every category fits its select in English at ${width} px`).toEqual([]);
+    expect(
+      await page.getByRole('tablist', { name: 'Filter by stage' }).evaluate((el) => el.scrollWidth <= el.clientWidth),
+      `every stage tab in view in English at ${width} px`
+    ).toBe(true);
+  }
+  await page.getByRole('group', { name: /^Language/ }).getByRole('button', { name: 'ES' }).click();
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.screenshot({ path: `${screenshotsDir}/782/eventos-filtros-desktop.png` });
   await page.goto(`/events?q=${encodeURIComponent(tag)}`);

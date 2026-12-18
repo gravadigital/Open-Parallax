@@ -683,12 +683,13 @@ paths:
         estado personal se hacen por lote, sin N+1.
 
         Los campos nuevos (`role`, `max_participants`, `participants_count`, fechas estimadas,
-        `is_paused`, `is_cancelled`, `cover_color`, `my_status`) vienen **solo con `scope=all`**: sin `scope`
+        `is_paused`, `is_cancelled`, `cover_color`, `visibility`, `my_status`) vienen **solo con `scope=all`**: sin `scope`
         (o con `participating`) la respuesta es la histórica. `scope=all` sobre otro usuario
         responde `403`, salvo que quien consulta sea `admin`.
 
-        Cada ítem trae `visibility` (`public` o `private`), con o sin `scope`: la web marca «Privado»
-        la tarjeta de un evento privado en «Mis eventos» (EXP-09). Nunca trae el código de invitación.
+        Con `scope=all`, cada ítem trae además `visibility` (`public` o `private`): la web marca
+        «Privado» la tarjeta de un evento privado en «Mis eventos» (EXP-09). Nunca trae el código de
+        invitación.
 
         **Las fechas acá salen en RFC3339 completo**, no en `YYYY-MM-DD` como en el resto
         de los endpoints de eventos.
@@ -732,7 +733,7 @@ paths:
                         is_paused: { type: boolean }
                         is_cancelled: { type: boolean }
                         cover_color: { $ref: '#/components/schemas/CoverColor', description: 'Solo con scope=all' }
-                        visibility: { $ref: '#/components/schemas/Visibility' }
+                        visibility: { $ref: '#/components/schemas/Visibility', description: 'Solo con scope=all' }
                         my_status:
                           type: object
                           nullable: true

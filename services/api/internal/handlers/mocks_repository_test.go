@@ -156,6 +156,9 @@ func (m *mockEventRepository) UpdateDetails(eventID string, changes postgres.Eve
 	if changes.CoverColor != nil {
 		e.CoverColor = *changes.CoverColor
 	}
+	if changes.Category != nil {
+		e.Category = *changes.Category
+	}
 	m.updated = append(m.updated, e)
 	return e, nil
 }

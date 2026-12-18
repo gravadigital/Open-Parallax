@@ -510,7 +510,7 @@ func (h *UserHandler) getAllUserEvents(c *gin.Context, authenticatedUserID, requ
 			"start_date":                       evt.StartDate,
 			"date":                             evt.StartDate,
 			"end_date":                         evt.EndDate,
-			"organizer":                        evt.Organizer,
+			"organizer":                        organizerOf(h.userRepo, evt),
 			"author_id":                        evt.AuthorID.String(),
 			"creator_id":                       evt.AuthorID.String(),
 			"created_at":                       evt.CreatedAt,
@@ -523,6 +523,7 @@ func (h *UserHandler) getAllUserEvents(c *gin.Context, authenticatedUserID, requ
 			"is_paused":                        evt.IsPaused,
 			"is_cancelled":                     evt.IsCancelled,
 			"cover_color":                      string(evt.CoverColor),
+			"category":                         string(evt.Category),
 			"visibility":                       string(evt.Visibility),
 			"my_status":                        myStatus,
 		})

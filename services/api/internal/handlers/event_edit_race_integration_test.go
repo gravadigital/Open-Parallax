@@ -41,6 +41,7 @@ type editedEvent struct {
 	IsPaused                      bool
 	IsCancelled                   bool
 	CoverColor                    string
+	Category                      string
 	ParticipationEstimatedEndDate string
 }
 
@@ -48,7 +49,7 @@ func storedEvent(t *testing.T, db *gorm.DB, id uuid.UUID) editedEvent {
 	t.Helper()
 	var e editedEvent
 	require.NoError(t, db.Raw(`SELECT name, stage, COALESCE(is_paused, false) AS is_paused,
-		COALESCE(is_cancelled, false) AS is_cancelled, cover_color,
+		COALESCE(is_cancelled, false) AS is_cancelled, cover_color, category,
 		to_char(participation_estimated_end_date, 'YYYY-MM-DD') AS participation_estimated_end_date
 		FROM events WHERE id = ?`, id).Scan(&e).Error)
 	return e
@@ -163,6 +164,22 @@ func TestEditEventAgainstConcurrentChanges(t *testing.T) {
 		assert.Equal(t, "voting", stored.Stage, "the stage change is not undone")
 		assert.Equal(t, before.Name, stored.Name)
 		assert.Equal(t, before.CoverColor, stored.CoverColor)
+	})
+
+	t.Run("[EVE-06][EVE-E9] editing the category of an event that left participation while it was being edited answers 409 INVALID_UPDATE_STAGE and changes nothing", func(t *testing.T) {
+		db := committedDB(t)
+		id := seedParticipationEvent(t, db)
+		closes := time.Now().UTC().AddDate(0, 0, 14).Truncate(24 * time.Hour)
+
+		resp := editWhile(t, db, id, map[string]interface{}{"category": "science"}, func(other postgres.EventRepository) {
+			require.NoError(t, other.UpdateStageWithEstimatedDate(id.String(), event.StageVoting, &closes))
+		})
+
+		require.Equal(t, http.StatusConflict, resp["status"], resp)
+		assert.Equal(t, "INVALID_UPDATE_STAGE", resp["code"])
+		stored := storedEvent(t, db, id)
+		assert.Equal(t, "voting", stored.Stage)
+		assert.Equal(t, "other", stored.Category, "the category is not written")
 	})
 
 	t.Run("[EVE-06][EVE-E9] an edit of the data waits for a stage change in progress and, once it commits, is refused and writes nothing", func(t *testing.T) {

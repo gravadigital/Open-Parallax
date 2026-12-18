@@ -42,8 +42,8 @@ No hay procesos programados, workers ni colas. Lo único que corre fuera del ped
 ## Configuración
 
 Todo se configura con variables de entorno (ver `.env.example`). La api solo exige al arrancar `JWT_SECRET`, que
-los valores numéricos de email, verificación, límites de intentos y `MAX_EVENT_INVITATIONS` sean mayores que 0 y que `TRUSTED_PROXIES` sea válido; la base y el almacenamiento fallan al conectarse si están mal, y el resto (email, Google)
-solo falla cuando se usa. Un número o booleano mal escrito toma su default sin avisar.
+los valores numéricos de email, verificación, límites de intentos y `MAX_EVENT_INVITATIONS` sean mayores que 0, que los umbrales de las exigencias (`QUALITY_*_THRESHOLD`) sean válidos (el log dice cuál no lo es) y que `TRUSTED_PROXIES` sea válido; la base y el almacenamiento fallan al conectarse si están mal, y el resto (email, Google)
+solo falla cuando se usa. Un número o booleano mal escrito toma su default sin avisar, salvo los umbrales de las exigencias, que impiden arrancar.
 
 | Variable | Servicio | Para qué | Default |
 |---|---|---|---|
@@ -55,6 +55,7 @@ solo falla cuando se usa. Un número o booleano mal escrito toma su default sin 
 | `CORS_ALLOW_ORIGINS`, `CORS_ALLOW_METHODS`, `CORS_ALLOW_HEADERS` | api | CORS. Si se define `CORS_ALLOW_HEADERS`, tiene que incluir `X-Invitation-Code`: sin él, la web no puede abrir un evento privado con su enlace de invitación (#156) | `*`, los que usa la web (`Origin,Content-Length,Content-Type,Authorization,X-Invitation-Code`) |
 | `MAX_FILE_SIZE` | api | **Tamaño máximo de propuesta**, en bytes. Una subida que supera este tamaño más 64 KiB para el resto del formulario se corta sin recibir el resto (#648); un proxy inverso delante de la api tiene que admitir al menos ese tamaño de pedido | `10485760` (10 MB) |
 | `MAX_EVENT_INVITATIONS` | api | **Máximo de invitados por evento**: cuántos emails sin quitar puede tener la lista de invitados de un evento privado (#156) | `200` |
+| `QUALITY_FLEXIBLE_GOOD_THRESHOLD`, `QUALITY_FLEXIBLE_BAD_THRESHOLD`, `QUALITY_BALANCED_GOOD_THRESHOLD`, `QUALITY_BALANCED_BAD_THRESHOLD`, `QUALITY_STRICT_GOOD_THRESHOLD`, `QUALITY_STRICT_BAD_THRESHOLD` | api | **Umbrales de buen y mal evaluador de cada exigencia** (flexible, equilibrada, estricta) que el autor elige al abrir la votación (#779). Van de 0 a 1 y se leen en centésimos (un valor con más decimales se redondea); el bueno supera al malo por al menos 0,1 y ninguno baja de flexible a equilibrada a estricta: si no se cumple, o un valor no es un número, la api no arranca y el log nombra la variable. Al abrir la votación se guardan los umbrales de ese momento: cambiarlos solo afecta a las votaciones que se abran después | `0.6` y `0.35`, `0.7` y `0.45`, `0.8` y `0.55` |
 | `STORAGE_PROVIDER` | api | `s3` o `local` | `local` (Compose: `s3`) |
 | `STORAGE_LOCAL_PATH` | api | Carpeta con `STORAGE_PROVIDER=local` | `./uploads` |
 | `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | api | El almacenamiento S3; el bucket tiene que existir | `http://localhost:3900`, `garage`, `openparallax`, vacío, vacío |

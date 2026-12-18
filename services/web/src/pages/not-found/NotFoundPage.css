@@ -17,6 +17,9 @@
 .nf-page .ui-empty-state .ui-button {
   width: 100%;
 }
+.nf-page__column > .nf-page__secondary {
+  align-self: stretch;
+}
 .nf-page__column > .nf-page__link {
   align-self: center;
   min-height: 44px;
@@ -40,5 +43,8 @@
   }
   .nf-page .ui-empty-state .ui-button {
     width: auto;
+  }
+  .nf-page__column > .nf-page__secondary {
+    align-self: center;
   }
 }

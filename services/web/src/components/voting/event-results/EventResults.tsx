@@ -10,6 +10,8 @@ import './EventResults.css';
 export interface EventResultsProps {
   eventId: string;
   currentUserId: string | null;
+  /** The code of the invitation link the event page was opened with (private events, EXP-09). */
+  invitationCode?: string | null;
   onLoaded?: (results: VotingResults) => void;
   /**
    * Gestión (S-016): si los resultados no están calculados, los recalcula una vez
@@ -32,6 +34,7 @@ type State =
 const EventResults: React.FC<EventResultsProps> = ({
   eventId,
   currentUserId,
+  invitationCode,
   onLoaded,
   recalculateIfMissing = false,
 }) => {
@@ -59,7 +62,7 @@ const EventResults: React.FC<EventResultsProps> = ({
     const fail = () => {
       if (!cancelled) setState({ status: 'error' });
     };
-    DistributedVotingService.getDistributedResults(eventId)
+    DistributedVotingService.getDistributedResults(eventId, invitationCode)
       .then(show)
       .catch((err) => {
         if (cancelled) return;
@@ -85,7 +88,7 @@ const EventResults: React.FC<EventResultsProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [eventId, attempt, recalculateIfMissing]);
+  }, [eventId, invitationCode, attempt, recalculateIfMissing]);
 
   if (state.status === 'loading') {
     return (

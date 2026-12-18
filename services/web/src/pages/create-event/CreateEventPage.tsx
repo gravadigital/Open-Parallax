@@ -22,6 +22,7 @@ import type { CoverColorId, EventFormField, EventFormValues, FieldErrors } from 
 import { scopedMessageKeyForError, useT } from '../../i18n';
 import type { TranslationKey } from '../../i18n';
 import { EventService } from '../../services/api';
+import type { EventVisibility } from '../../types';
 import './CreateEventPage.css';
 
 type Step = 1 | 2 | 3;
@@ -47,8 +48,12 @@ const DRAFT_AGE_TICK_MS = 15000;
 interface EventDraft {
   values: EventFormValues;
   step: Step;
+  /** Public when missing (a draft from before private events). */
+  visibility?: EventVisibility;
   savedAt?: number;
 }
+
+const VISIBILITIES: readonly EventVisibility[] = ['public', 'private'];
 
 const isValidDraft = (raw: unknown): raw is EventDraft => {
   if (typeof raw !== 'object' || raw === null) return false;
@@ -89,6 +94,7 @@ const CreateEventPage: React.FC = () => {
 
   const [step, setStep] = useState<Step>(1);
   const [values, setValues] = useState<EventFormValues>(EMPTY_EVENT_FORM);
+  const [visibility, setVisibility] = useState<EventVisibility>('public');
   const [showErrors, setShowErrors] = useState(false);
   const [serverNameError, setServerNameError] = useState<TranslationKey | null>(null);
   const [submitError, setSubmitError] = useState<TranslationKey | null>(null);
@@ -98,9 +104,12 @@ const CreateEventPage: React.FC = () => {
   const [draftSavedAt, setDraftSavedAt] = useState<number | null>(null);
   const [, setDraftTick] = useState(0);
   const lastSavedRef = useRef<string | null>(null);
+  // A private event is a choice worth keeping, like any field filled in.
+  const hasData = hasEventFormData(values) || visibility === 'private';
   const draftTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const discardTextId = useId();
+  const visibilityId = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const keepEditingRef = useRef<HTMLButtonElement>(null);
   const firstRender = useRef(true);
@@ -136,9 +145,11 @@ const CreateEventPage: React.FC = () => {
           const restored = { ...EMPTY_EVENT_FORM, ...parsed.values };
           // Un borrador de antes del color, o con un valor que ya no es de la paleta, vuelve al default.
           if (!isCoverColor(restored.coverColor)) restored.coverColor = DEFAULT_COVER_COLOR;
+          const restoredVisibility: EventVisibility = parsed.visibility === 'private' ? 'private' : 'public';
           setValues(restored);
+          setVisibility(restoredVisibility);
           setStep(parsed.step);
-          lastSavedRef.current = JSON.stringify({ values: parsed.values, step: parsed.step });
+          lastSavedRef.current = JSON.stringify({ values: parsed.values, step: parsed.step, visibility: restoredVisibility });
           if (typeof parsed.savedAt === 'number') setDraftSavedAt(parsed.savedAt);
         }
       }
@@ -155,15 +166,15 @@ const CreateEventPage: React.FC = () => {
 
   // Autoguardado con debounce: solo si hay algo cargado y cambió desde el último guardado.
   useEffect(() => {
-    if (!hasEventFormData(values)) return;
-    const snapshot = JSON.stringify({ values, step });
+    if (!hasData) return;
+    const snapshot = JSON.stringify({ values, step, visibility });
     if (snapshot === lastSavedRef.current) return;
     setDraftSaving(true);
     if (draftTimerRef.current) clearTimeout(draftTimerRef.current);
     draftTimerRef.current = setTimeout(() => {
       const savedAt = Date.now();
       try {
-        localStorage.setItem(DRAFT_KEY, JSON.stringify({ values, step, savedAt }));
+        localStorage.setItem(DRAFT_KEY, JSON.stringify({ values, step, visibility, savedAt }));
       } catch {
         setDraftSaving(false);
         return;
@@ -176,7 +187,7 @@ const CreateEventPage: React.FC = () => {
       if (draftTimerRef.current) clearTimeout(draftTimerRef.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [values, step]);
+  }, [values, step, visibility]);
 
   const stepErrors: FieldErrors<EventFormField> =
     step === 3 ? {} : validateEventForm(values, { fields: STEP_FIELDS[step] });
@@ -209,7 +220,7 @@ const CreateEventPage: React.FC = () => {
     setCreating(true);
     setSubmitError(null);
     try {
-      const { id } = await EventService.createEvent(toEventInput(values));
+      const { id } = await EventService.createEvent({ ...toEventInput(values), visibility });
       localStorage.removeItem(DRAFT_KEY);
       navigate(`/events/${id}/manage`, { state: { notice: 'eventCreated' } });
     } catch (err) {
@@ -243,7 +254,7 @@ const CreateEventPage: React.FC = () => {
   };
 
   const handleCancel = (): void => {
-    if (hasEventFormData(values)) setConfirmDiscard(true);
+    if (hasData) setConfirmDiscard(true);
     else navigate('/events');
   };
 
@@ -257,12 +268,12 @@ const CreateEventPage: React.FC = () => {
     if (draftTimerRef.current) clearTimeout(draftTimerRef.current);
     const savedAt = Date.now();
     try {
-      localStorage.setItem(DRAFT_KEY, JSON.stringify({ values, step, savedAt }));
+      localStorage.setItem(DRAFT_KEY, JSON.stringify({ values, step, visibility, savedAt }));
     } catch {
       // Sin almacenamiento (modo privado): no se puede guardar.
       return;
     }
-    lastSavedRef.current = JSON.stringify({ values, step });
+    lastSavedRef.current = JSON.stringify({ values, step, visibility });
     setDraftSavedAt(savedAt);
     setDraftSaving(false);
   };
@@ -286,6 +297,7 @@ const CreateEventPage: React.FC = () => {
             t('createEvent.review.organizerFallback', { name: user?.name ?? '' }),
         },
         { label: t('createEvent.review.coverColor'), value: coverColorNames[values.coverColor] },
+        { label: t('createEvent.review.visibility'), value: t(`createEvent.visibility.${visibility}` as const) },
       ],
     },
     {
@@ -453,6 +465,38 @@ const CreateEventPage: React.FC = () => {
                   disabled={creating}
                   onChange={handleCoverColor}
                 />
+                <fieldset className="cev-visibility" aria-describedby={`${visibilityId}-fixed`}>
+                  <legend className="cev-visibility__legend">{t('createEvent.visibility.label')}</legend>
+                  <div className="cev-visibility__options">
+                    {VISIBILITIES.map((option) => (
+                      <label
+                        key={option}
+                        className={`cev-visibility__option${visibility === option ? ' cev-visibility__option--selected' : ''}`}
+                      >
+                        <input
+                          type="radio"
+                          className="cev-visibility__input"
+                          name="visibility"
+                          value={option}
+                          checked={visibility === option}
+                          disabled={creating}
+                          aria-labelledby={`${visibilityId}-${option}-name`}
+                          aria-describedby={`${visibilityId}-${option}`}
+                          onChange={() => setVisibility(option)}
+                        />
+                        <span className="cev-visibility__text">
+                          <span className="cev-visibility__name" id={`${visibilityId}-${option}-name`}>{t(`createEvent.visibility.${option}` as const)}</span>
+                          <span className="cev-visibility__help" id={`${visibilityId}-${option}`}>
+                            {t(`createEvent.visibility.${option}Help` as const)}
+                          </span>
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                  <p className="cev-visibility__fixed" id={`${visibilityId}-fixed`}>
+                    {t('createEvent.visibility.fixed')}
+                  </p>
+                </fieldset>
               </div>
             )}
 
@@ -549,7 +593,10 @@ const CreateEventPage: React.FC = () => {
           </div>
 
           <aside className="cev-aside">
-            <p className="cev-aside__title">{t('createEvent.preview.title')}</p>
+            {/* A private event is not in the list: its preview is only of the card (EVE-02). */}
+            <p className="cev-aside__title">
+              {t(visibility === 'private' ? 'createEvent.preview.titlePrivate' : 'createEvent.preview.title')}
+            </p>
             <EventPreview
               name={values.name}
               description={values.description}

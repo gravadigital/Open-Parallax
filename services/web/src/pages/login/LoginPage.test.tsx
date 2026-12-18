@@ -6,7 +6,8 @@ import LoginPage from './LoginPage';
 import ForgotPasswordPage from '../forgot-password/ForgotPasswordPage';
 import { renderWithProviders, sampleUser } from '../../test-utils/renderWithProviders';
 import { ApiError } from '../../config/api';
-import { GoogleAuthService, UserService } from '../../services/api';
+import { EventService, GoogleAuthService, UserService } from '../../services/api';
+import EventDetailPage from '../event-detail/EventDetailPage';
 
 const mockGoogleLogin = jest.fn();
 
@@ -120,6 +121,49 @@ describe('LoginPage', () => {
     expect(authenticate).toHaveBeenCalledTimes(1);
     expect(authenticate).toHaveBeenCalledWith('ana@example.com', 'secreto123');
     expect(view.auth.login).toHaveBeenCalledWith(sampleUser, 'jwt-abc');
+  });
+
+  describe('back to a private event', () => {
+    const renderWithEvent = (route: string) =>
+      renderWithProviders(
+        <Routes>
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/events/:eventId" element={<EventDetailPage />} />
+        </Routes>,
+        { route, auth: guest }
+      );
+
+    beforeEach(() => {
+      sessionStorage.clear();
+      sessionStorage.setItem('openparallax.invitation.e-1', 'Ab_9-x');
+      (EventService.getEventById as jest.Mock).mockResolvedValue({
+        id: 'e-1', title: 'Concurso privado', description: 'x', stage: 'participation', date: '2026-10-01',
+        participant_ids: [], creator_id: 'u-9', cover_color: 'lavender', visibility: 'private',
+      });
+    });
+
+    it('[EXP-10][INS-02] signing in comes back to the event, whose page sends again the code kept in the tab', async () => {
+      authenticate.mockResolvedValue({ user: sampleUser, token: 'jwt-abc' });
+      renderWithEvent('/login?next=%2Fevents%2Fe-1');
+      expect(screen.getByRole('link', { name: 'Crea una gratis' })).toHaveAttribute('href', '/register?next=%2Fevents%2Fe-1');
+      fillAndSubmit();
+      await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/events\/e-1$/));
+      expect(screen.getByTestId('location-hash')).toBeEmptyDOMElement();
+      await waitFor(() => expect(EventService.getEventById).toHaveBeenCalledWith('e-1', 'Ab_9-x'));
+    });
+
+    it('[EXP-10][INS-02] signing in with Google comes back to the event, whose page sends again the code kept in the tab', async () => {
+      googleResponds('g-access-token');
+      verify.mockResolvedValue({
+        status: 'existing_user',
+        token: 'jwt-g',
+        user: { id: 'u-9', email: 'leo@example.com', username: 'Leo', email_verified: true },
+      });
+      renderWithEvent('/login?next=%2Fevents%2Fe-1');
+      userEvent.click(screen.getByRole('button', { name: 'Continuar con Google' }));
+      await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/events\/e-1$/));
+      await waitFor(() => expect(EventService.getEventById).toHaveBeenCalledWith('e-1', 'Ab_9-x'));
+    });
   });
 
   it('TS-18: login sin next', async () => {

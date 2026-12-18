@@ -1,0 +1,147 @@
+/* «Invitaciones» de un evento privado en la gestión (EVE-19). Mobile primero; el corte es 768px. */
+.ev-invitations {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ref-space-md);
+  min-width: 0;
+  background: var(--ref-color-white);
+  border: 1px solid var(--ref-color-gray-200);
+  border-radius: var(--radius-surface);
+  padding: var(--ref-space-lg);
+}
+
+.ev-invitations__title {
+  margin: 0;
+  font: var(--type-heading-s);
+  color: var(--text-primary);
+}
+
+.ev-invitations__subtitle {
+  margin: 0;
+  font: var(--type-ui);
+  color: var(--text-primary);
+}
+
+.ev-invitations__intro,
+.ev-invitations__muted,
+.ev-invitations__dialog-text {
+  margin: 0;
+  font: var(--type-body);
+  color: var(--text-secondary);
+}
+
+.ev-invitations__muted {
+  font: var(--type-caption);
+}
+
+.ev-invitations__link {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-stack-sm);
+  min-width: 0;
+}
+
+.ev-invitations__field {
+  min-width: 0;
+}
+
+.ev-invitations__link-actions,
+.ev-invitations__form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-inline-sm);
+}
+
+.ev-invitations__link-actions .ui-button {
+  flex: 1 1 auto;
+}
+
+.ev-invitations__status:empty {
+  display: none;
+}
+
+.ev-invitations__list-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-inline-sm);
+  padding-top: var(--ref-space-md);
+  border-top: 1px solid var(--border-default);
+}
+
+.ev-invitations__count {
+  font: var(--type-caption);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+
+.ev-invitations__form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-stack-sm);
+  min-width: 0;
+}
+
+.ev-invitations__list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ev-invitations__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-inline-sm);
+  min-height: 44px;
+  padding: var(--ref-space-sm) 0;
+  border-bottom: 1px solid var(--border-default);
+}
+
+.ev-invitations__row:last-child {
+  border-bottom: 0;
+}
+
+.ev-invitations__email {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font: var(--type-body);
+  color: var(--text-primary);
+}
+
+.ev-invitations__row-end {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-inline-sm);
+}
+
+@media (min-width: 768px) {
+  .ev-invitations {
+    padding: var(--ref-space-xl);
+  }
+
+  .ev-invitations__link {
+    flex-direction: row;
+    align-items: flex-end;
+  }
+
+  .ev-invitations__field {
+    flex: 1 1 auto;
+  }
+
+  .ev-invitations__link-actions {
+    flex-wrap: nowrap;
+  }
+
+  .ev-invitations__link-actions .ui-button {
+    flex: 0 0 auto;
+  }
+
+  .ev-invitations__form-actions {
+    justify-content: flex-end;
+  }
+}

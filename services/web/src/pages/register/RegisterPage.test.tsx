@@ -5,7 +5,8 @@ import userEvent from '@testing-library/user-event';
 import RegisterPage from './RegisterPage';
 import { renderWithProviders, sampleUser } from '../../test-utils/renderWithProviders';
 import { ApiError } from '../../config/api';
-import { UserService } from '../../services/api';
+import { EventService, UserService } from '../../services/api';
+import EventDetailPage from '../event-detail/EventDetailPage';
 
 jest.mock('../../context/AuthContext');
 jest.mock('../../services/api');
@@ -83,6 +84,26 @@ describe('RegisterPage', () => {
     renderRegister('/register');
     fillAndSubmit();
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/events$/));
+  });
+
+  it('[INS-02] creating the account comes back to the event, whose page sends again the code kept in the tab', async () => {
+    sessionStorage.setItem('openparallax.invitation.e-1', 'Ab_9-x');
+    (EventService.getEventById as jest.Mock).mockResolvedValue({
+      id: 'e-1', title: 'Concurso privado', description: 'x', stage: 'participation', date: '2026-10-01',
+      participant_ids: [], creator_id: 'u-9', cover_color: 'lavender', visibility: 'private',
+    });
+    createUser.mockResolvedValue({ user: sampleUser, token: 'jwt-new' });
+    renderWithProviders(
+      <Routes>
+        <Route path="/register" element={<RegisterPage />} />
+        <Route path="/events/:eventId" element={<EventDetailPage />} />
+      </Routes>,
+      { route: '/register?next=%2Fevents%2Fe-1', auth: guest }
+    );
+    expect(screen.getByRole('link', { name: 'Inicia sesión' })).toHaveAttribute('href', '/login?next=%2Fevents%2Fe-1');
+    fillAndSubmit();
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/events\/e-1$/));
+    await waitFor(() => expect(EventService.getEventById).toHaveBeenCalledWith('e-1', 'Ab_9-x'));
   });
 
   it('[ACC-01] al crear la cuenta deja el aviso del enlace de verificación para el email de la cuenta', async () => {

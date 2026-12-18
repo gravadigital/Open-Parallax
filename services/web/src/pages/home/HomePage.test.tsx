@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import HomePage from './HomePage';
 import { renderWithProviders, sampleUser } from '../../test-utils/renderWithProviders';
 import { listItem, page } from '../../test-utils/eventFixtures';
-import { EventService } from '../../services/api';
+import { EventService, UserService } from '../../services/api';
 
 jest.mock('../../context/AuthContext');
 jest.mock('../../services/api');
@@ -73,6 +73,17 @@ describe('HomePage', () => {
     expect(screen.getByRole('link', { name: 'Ver todos los eventos →' })).toHaveAttribute('href', '/events');
     expect(screen.getByRole('link', { name: 'Crear mi primer evento' })).toBeInTheDocument();
     expect(screen.queryByText(/demo/i)).toBeNull();
+  });
+
+  it('[EXP-05] the home shows only the public list of the api, also with a session', async () => {
+    listEvents.mockResolvedValue(page(items()));
+    renderWithProviders(<HomePage />, { auth: signedIn });
+    await settle();
+    // The api list holds only public events; the home takes nothing from the user's own events.
+    expect(listEvents).toHaveBeenCalledTimes(1);
+    expect(listEvents).toHaveBeenCalledWith({ stage: 'participation', limit: 100 });
+    expect(UserService.getMyEvents).not.toHaveBeenCalled();
+    expect(screen.queryByText('Privado')).toBeNull();
   });
 
   it('TS-26: con sesión los CTA van directo', async () => {

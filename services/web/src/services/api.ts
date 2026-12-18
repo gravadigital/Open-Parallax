@@ -1,4 +1,4 @@
-import { apiRequest, checkApiHealth, downloadFile, fetchFile, saveBlob, getErrorCode, API_CONFIG } from "../config/api";
+import { apiRequest, checkApiHealth, downloadFile, fetchFile, saveBlob, getErrorCode, invitationHeaders, API_CONFIG } from "../config/api";
 import { withDeclaredType } from "../domain/files";
 import {
   Event,
@@ -7,6 +7,8 @@ import {
   EventListItem,
   EventListPage,
   EventStage,
+  EventVisibility,
+  InvitationList,
   MyEvent,
   User,
   EventParticipant,
@@ -75,6 +77,9 @@ const toSessionUser = (apiUser: ApiUser): User => ({
   emailVerified: apiUser.email_verified === true,
 });
 
+/** A missing or unknown visibility is public (EVE-01). */
+const toVisibility = (raw: unknown): EventVisibility => (raw === "private" ? "private" : "public");
+
 // Mapea el detalle de la api (`EventDetail`) al tipo del front.
 // `organizer` nunca se inventa: la api ya cae al nombre del autor.
 const toEvent = (raw: any): Event => ({
@@ -98,6 +103,24 @@ const toEvent = (raw: any): Event => ({
   is_paused: raw.is_paused || false,
   is_cancelled: raw.is_cancelled || false,
   cover_color: isCoverColor(raw.cover_color) ? raw.cover_color : DEFAULT_COVER_COLOR,
+  visibility: toVisibility(raw.visibility),
+  ...(typeof raw.invitation_code === "string" && raw.invitation_code
+    ? { invitation_code: raw.invitation_code }
+    : {}),
+});
+
+/** The api's invitees list (GET, POST and DELETE answer the same body). */
+const toInvitationList = (response: any): InvitationList => ({
+  invitations: Array.isArray(response?.data)
+    ? response.data.map((i: any) => ({
+        id: i.id,
+        email: i.email,
+        invited_at: i.invited_at,
+        notified: i.notified === true,
+        notified_at: i.notified_at ?? null,
+      }))
+    : [],
+  max: typeof response?.max === "number" ? response.max : 0,
 });
 
 export const EventService = {
@@ -136,6 +159,7 @@ export const EventService = {
           is_paused: e.is_paused ?? false,
           is_cancelled: e.is_cancelled ?? false,
           created_at: e.created_at,
+          visibility: toVisibility(e.visibility),
         };
       });
       const pagination = response.pagination ?? {};
@@ -174,9 +198,12 @@ export const EventService = {
     return toEvent(response.data);
   },
 
-  async getEventById(id: string): Promise<Event | null> {
+  /** `invitationCode`: the code of the invitation link the page was opened with, if any (EXP-09). */
+  async getEventById(id: string, invitationCode?: string | null): Promise<Event | null> {
     try {
-      const response = await apiRequest<{ data: any }>(`${API_CONFIG.ENDPOINTS.EVENTS}/${id}`);
+      const response = await apiRequest<{ data: any }>(`${API_CONFIG.ENDPOINTS.EVENTS}/${id}`, {
+        headers: invitationHeaders(invitationCode),
+      });
 
       if (!response || !response.data) {
         return null;
@@ -279,12 +306,15 @@ export const EventService = {
     }
   },
 
-  /** Inscribe a la cuenta de la sesión (INS-01): la api no recibe nombre ni email. */
-  async registerForEvent(eventId: string): Promise<void> {
+  /**
+   * Inscribe a la cuenta de la sesión (INS-01): la api no recibe nombre ni email. In a private event
+   * the invitation code of the link opens the registration to whoever has it (INS-02).
+   */
+  async registerForEvent(eventId: string, invitationCode?: string | null): Promise<void> {
     try {
       await apiRequest<any>(
         API_CONFIG.ENDPOINTS.EVENT_REGISTER(eventId),
-        { method: "POST" }
+        { method: "POST", headers: invitationHeaders(invitationCode) }
       );
     } catch (error) {
       console.error("❌ Failed to register for event:", error);
@@ -314,6 +344,38 @@ export const EventService = {
       throw error;
     }
   }
+};
+
+/** Invitations of a private event (EVE-19): only its author and the admins. */
+export const InvitationService = {
+  async list(eventId: string): Promise<InvitationList> {
+    return toInvitationList(await apiRequest<any>(API_CONFIG.ENDPOINTS.EVENT_INVITATIONS(eventId)));
+  },
+
+  /** Adds the emails to the list; one already in it changes nothing. Answers the whole list. */
+  async add(eventId: string, emails: string[]): Promise<InvitationList> {
+    return toInvitationList(
+      await apiRequest<any>(API_CONFIG.ENDPOINTS.EVENT_INVITATIONS(eventId), {
+        method: "POST",
+        body: JSON.stringify({ emails }),
+      })
+    );
+  },
+
+  async remove(eventId: string, invitationId: string): Promise<InvitationList> {
+    return toInvitationList(
+      await apiRequest<any>(API_CONFIG.ENDPOINTS.EVENT_INVITATION(eventId, invitationId), { method: "DELETE" })
+    );
+  },
+
+  /** A new invitation link: the previous one stops working. Answers the new code. */
+  async regenerateCode(eventId: string): Promise<string> {
+    const response = await apiRequest<{ data: { invitation_code: string } }>(
+      API_CONFIG.ENDPOINTS.EVENT_INVITATION_CODE(eventId),
+      { method: "POST" }
+    );
+    return response.data.invitation_code;
+  },
 };
 
 export const UserService = {
@@ -462,6 +524,7 @@ export const UserService = {
         is_paused: e.is_paused ?? false,
         is_cancelled: e.is_cancelled ?? false,
         created_at: e.created_at,
+        visibility: toVisibility(e.visibility),
         role: e.role,
         my_status: e.my_status ?? null,
       }));
@@ -660,10 +723,11 @@ export const DistributedVotingService = {
    * Obtener resultados calculados con Modified Borda Count
    * (lectura pura, no recalcula; público aunque no haya sesión)
    */
-  async getDistributedResults(eventId: string): Promise<VotingResults> {
+  async getDistributedResults(eventId: string, invitationCode?: string | null): Promise<VotingResults> {
     try {
       const response = await apiRequest<{ data: VotingResults }>(
-        API_CONFIG.ENDPOINTS.DISTRIBUTED_RESULTS(eventId)
+        API_CONFIG.ENDPOINTS.DISTRIBUTED_RESULTS(eventId),
+        { headers: invitationHeaders(invitationCode) }
       );
       console.log('✅ Distributed voting results loaded');
       return response.data;

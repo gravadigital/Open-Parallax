@@ -11,6 +11,10 @@
   color: var(--text-primary);
 }
 
+.ev-events-table__private {
+  display: flex;
+}
+
 .ev-events-table__desc {
   font: var(--type-caption);
   color: var(--text-secondary);

@@ -84,14 +84,18 @@ async function categoriesCut(select: ReturnType<Page['getByRole']>): Promise<str
   });
 }
 
-/** Whether the placeholder of the events search fits its field. */
+/**
+ * Whether the placeholder of the events search fits its field: the text is put in the field as its
+ * value for a moment and must not overflow it, with whatever the browser reserves inside the input.
+ */
 async function placeholderFits(page: Page): Promise<boolean> {
   return page.locator('.evl-search input').evaluate((el) => {
     const input = el as HTMLInputElement;
-    const style = getComputedStyle(input);
-    const ctx = document.createElement('canvas').getContext('2d') as CanvasRenderingContext2D;
-    ctx.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-    return ctx.measureText(input.placeholder).width <= input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    const before = input.value;
+    input.value = input.placeholder;
+    const fits = input.scrollWidth <= input.clientWidth;
+    input.value = before;
+    return fits;
   });
 }
 

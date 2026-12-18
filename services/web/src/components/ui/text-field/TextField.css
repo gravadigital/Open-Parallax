@@ -107,3 +107,12 @@
   font: var(--type-caption);
   color: var(--text-field-error);
 }
+
+/* La búsqueda tiene su propio botón para borrar: el del navegador no se dibuja ni reserva lugar,
+   así el texto de ayuda usa todo el ancho del campo. */
+.ui-text-field__control[type='search']::-webkit-search-cancel-button,
+.ui-text-field__control[type='search']::-webkit-search-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+  display: none;
+}

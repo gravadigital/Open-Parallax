@@ -669,8 +669,8 @@ paths:
   /api/v1/users/{user_id}/events:
     get:
       operationId: listUserEvents
-      x-requirements: [EXP-04]
-      x-origin: initial
+      x-requirements: [EXP-04, EXP-09]
+      x-origin: '#156'
       tags: [event]
       summary: Eventos del usuario (participa y, con scope=all, organiza)
       description: |
@@ -686,6 +686,9 @@ paths:
         `is_paused`, `is_cancelled`, `cover_color`, `my_status`) vienen **solo con `scope=all`**: sin `scope`
         (o con `participating`) la respuesta es la histórica. `scope=all` sobre otro usuario
         responde `403`, salvo que quien consulta sea `admin`.
+
+        Cada ítem trae `visibility` (`public` o `private`), con o sin `scope`: la web marca «Privado»
+        la tarjeta de un evento privado en «Mis eventos» (EXP-09). Nunca trae el código de invitación.
 
         **Las fechas acá salen en RFC3339 completo**, no en `YYYY-MM-DD` como en el resto
         de los endpoints de eventos.
@@ -729,6 +732,7 @@ paths:
                         is_paused: { type: boolean }
                         is_cancelled: { type: boolean }
                         cover_color: { $ref: '#/components/schemas/CoverColor', description: 'Solo con scope=all' }
+                        visibility: { $ref: '#/components/schemas/Visibility' }
                         my_status:
                           type: object
                           nullable: true
@@ -986,6 +990,7 @@ paths:
         es suyo, `403 FORBIDDEN`; un `admin` llega al `404 EVENT_NOT_FOUND` del handler.
       parameters:
         - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/InvitationCode'
       requestBody:
         required: true
         content:
@@ -1107,6 +1112,7 @@ paths:
       security: [{ bearerAuth: [] }]
       parameters:
         - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/InvitationCode'
       responses:
         '200':
           description: Código nuevo
@@ -1156,6 +1162,7 @@ paths:
       security: [{ bearerAuth: [] }]
       parameters:
         - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/InvitationCode'
       responses:
         '200':
           description: Invitados
@@ -1195,6 +1202,7 @@ paths:
       security: [{ bearerAuth: [] }]
       parameters:
         - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/InvitationCode'
       requestBody:
         required: true
         content:
@@ -1253,6 +1261,7 @@ paths:
       security: [{ bearerAuth: [] }]
       parameters:
         - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/InvitationCode'
         - $ref: '#/components/parameters/InvitationId'
       responses:
         '200':
@@ -1397,6 +1406,7 @@ paths:
         y notificaciones in-app `stage_changed`.
       parameters:
         - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/InvitationCode'
       requestBody:
         required: true
         content:
@@ -1512,6 +1522,7 @@ paths:
       description: 'Solo posponer. Efecto: email existente + notificación `deadline_changed` a los inscritos.'
       parameters:
         - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/InvitationCode'
       requestBody:
         required: true
         content:
@@ -1581,6 +1592,7 @@ paths:
       description: 'Sin body. Operación irreversible. Efecto: email existente + notificación `event_cancelled` a los inscritos.'
       parameters:
         - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/InvitationCode'
       responses:
         '200':
           description: Evento cancelado
@@ -1638,6 +1650,7 @@ paths:
         `event_paused` a los inscritos.
       parameters:
         - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/InvitationCode'
       responses:
         '200':
           description: Estado de pausa invertido
@@ -1693,6 +1706,7 @@ paths:
         inscrito. El `role` es el rol **dentro del evento**.
       parameters:
         - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/InvitationCode'
       responses:
         '200':
           description: Participantes
@@ -1775,6 +1789,7 @@ paths:
         `Content-Length` deja de leerse al pasar el límite.
       parameters:
         - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/InvitationCode'
         - $ref: '#/components/parameters/ParticipantId'
       requestBody:
         required: true
@@ -1872,6 +1887,7 @@ paths:
         cualquier otro usuario recibe solo las propias.
       parameters:
         - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/InvitationCode'
       responses:
         '200':
           description: Propuestas
@@ -2029,6 +2045,7 @@ paths:
         `min(3, m)`.
       parameters:
         - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/InvitationCode'
       responses:
         '200':
           description: Resumen del reparto
@@ -2100,6 +2117,7 @@ paths:
         todavía no abrió la votación no hay configuración y responde `404 CONFIG_NOT_FOUND`.
       parameters:
         - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/InvitationCode'
       responses:
         '200':
           description: Configuración aplicada
@@ -2168,6 +2186,7 @@ paths:
         `participation` se reemplaza al abrir la votación.
       parameters:
         - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/InvitationCode'
       requestBody:
         required: true
         content:
@@ -2287,6 +2306,7 @@ paths:
         hoy siempre responde `ASSIGNMENTS_EXIST`.
       parameters:
         - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/InvitationCode'
       responses:
         '201':
           description: Asignaciones generadas
@@ -2357,6 +2377,7 @@ paths:
         conflictos declaró el evaluador y su tope (`conflicts_declared`, `conflict_limit`).
       parameters:
         - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/InvitationCode'
         - $ref: '#/components/parameters/ParticipantId'
       responses:
         '200':
@@ -2430,6 +2451,7 @@ paths:
         Respuesta plana, sin envelope `data` ni `code`.
       parameters:
         - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/InvitationCode'
         - $ref: '#/components/parameters/ParticipantId'
       requestBody:
         required: true
@@ -2519,6 +2541,7 @@ paths:
         encima del tope, y una asignación que vuelva a incluir la propuesta del conflicto (GAR-28).
       parameters:
         - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/InvitationCode'
         - $ref: '#/components/parameters/ParticipantId'
       requestBody:
         required: true
@@ -2740,6 +2763,7 @@ paths:
       security: []
       parameters:
         - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/InvitationCode'
         - name: include_metrics
           in: query
           schema: { type: string, enum: ['true'] }
@@ -2810,6 +2834,7 @@ paths:
         por otros no tiene Q y no aparece (RES-03).
       parameters:
         - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/InvitationCode'
         - name: include_metrics
           in: query
           schema: { type: string, enum: ['true'] }
@@ -2862,6 +2887,7 @@ paths:
         cuántos y con qué motivo, **sin quién los declaró**.
       parameters:
         - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/InvitationCode'
       responses:
         '200':
           description: Estadísticas
@@ -2935,6 +2961,7 @@ paths:
         de pendientes; no depende de que la inserción de notificaciones funcione.
       parameters:
         - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/InvitationCode'
       requestBody:
         required: true
         content:
